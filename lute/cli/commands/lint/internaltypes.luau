@@ -11,7 +11,7 @@ export type RuleConfig = {
 	suppressible: boolean?, -- false makes suppression comments not apply to the rule
 }
 
-export type LintConfig = {
+export type LintConfigData = {
 	ignores: { string }?, -- globs/paths to ignore as we walk lintee files
 	globals: types.GlobalsConfig?, -- globals to pass down to all rules via context
 	rulepaths: { path.Pathlike }?, -- paths to local rules to use
@@ -19,6 +19,25 @@ export type LintConfig = {
 		[string]: RuleConfig?,
 	}?,
 }
+
+export type LintConfigOverride = {
+	paths: { string },
+} & LintConfigData
+
+export type LintConfigOverrides = { LintConfigOverride }
+
+export type ResolvedFileConfig = RuleConfigData & {
+	ignoreData: parseIgnores.GitignoreData?,
+	rules: { types.LintRule },
+}
+
+export type ResolvedOverride = RuleConfigData & {
+	ignoreData: parseIgnores.GitignoreData?,
+	paths: { parseIgnores.Glob },
+	rules: { types.LintRule },
+}
+
+export type LintConfig = LintConfigData & { overrides: LintConfigOverrides? }
 
 export type RuleConfigurations = { [string]: RuleConfig }
 
@@ -28,6 +47,10 @@ export type RuleConfigData = {
 	globals: types.GlobalsConfig,
 	ruleConfigs: RuleConfigurations,
 	ruleIgnores: RuleIgnores,
+}
+
+export type GlobalRuleConfigData = RuleConfigData & {
+	overrides: { ResolvedOverride },
 }
 
 export type fix = {
