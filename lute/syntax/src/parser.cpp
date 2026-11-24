@@ -2022,10 +2022,15 @@ struct AstSerialize : public Luau::AstVisitor
             {
                 LUTE_ASSERT(node->indexer);
 
-                lua_createtable(L, 0, 8);
+                lua_createtable(L, 0, 9);
 
                 lua_pushstring(L, "indexer");
                 lua_setfield(L, -2, "kind");
+
+                withLocation(Luau::Location{
+                    node->indexer->accessLocation ? node->indexer->accessLocation->begin : item.indexerOpenPosition,
+                    node->indexer->resultType->location.end
+                });
 
                 if (node->indexer->accessLocation)
                 {
@@ -2059,10 +2064,17 @@ struct AstSerialize : public Luau::AstVisitor
             }
             else
             {
-                lua_createtable(L, 0, 9);
+                lua_createtable(L, 0, 10);
 
                 lua_pushstring(L, "property");
                 lua_setfield(L, -2, "kind");
+
+                Luau::Position itemBegin = prop->location.begin;
+                if (prop->accessLocation)
+                    itemBegin = prop->accessLocation->begin;
+                else if (item.kind == Luau::CstTypeTable::Item::Kind::StringProperty)
+                    itemBegin = item.indexerOpenPosition;
+                withLocation(Luau::Location{itemBegin, prop->type->location.end});
 
                 if (prop->accessLocation)
                 {
