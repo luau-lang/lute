@@ -714,6 +714,7 @@ export type CstTypeArray = {
 
 --- A computed-key indexer entry in a table type (e.g., `[K]: V`).
 export type CstTableTypeItemIndexer = {
+	location: Span,
 	kind: "indexer",
 	access: CstToken<"read" | "write">?,
 	indexerOpen: CstToken<"[">,
@@ -726,6 +727,7 @@ export type CstTableTypeItemIndexer = {
 
 --- A named property entry in a table type (e.g., `key: T`).
 export type CstTableTypeItemProperty = {
+	location: Span,
 	kind: "property",
 	access: CstToken<"read" | "write">?,
 	indexerOpen: CstToken<"[">?,
