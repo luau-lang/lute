@@ -3,6 +3,7 @@
 #include "lute/configresolver.h"
 #include "lute/result.h"
 #include "lute/tcmoduleresolver.h"
+#include "lute/userlandvfs.h"
 
 #include "Luau/BuiltinDefinitions.h"
 #include "Luau/Error.h"
@@ -78,6 +79,16 @@ static std::string getExtension(const std::string& path)
     return path.substr(dot);
 }
 
+static bool isMountSourceFile(const std::string& path)
+{
+    UserlandVfs vfs;
+    if (vfs.resetToPath(path) != NavigationStatus::Success)
+        return false;
+
+    const LoadedMountsFile* entry = vfs.getMountsFile();
+    return entry && isInsideMountSource(*entry, vfs.getAbsoluteFilePath());
+}
+
 std::vector<std::string> processSourceFiles(const std::vector<std::string>& sourceFilesInput)
 {
     std::vector<std::string> files;
@@ -94,7 +105,7 @@ std::vector<std::string> processSourceFiles(const std::vector<std::string>& sour
                 {
                     std::string ext = getExtension(name);
 
-                    if (ext == ".lua" || ext == ".luau")
+                    if ((ext == ".lua" || ext == ".luau") && !isMountSourceFile(name))
                         files.push_back(name);
                 }
             );

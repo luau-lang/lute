@@ -94,3 +94,21 @@ std::string getMountRoot(std::string source)
 
     return source;
 }
+
+bool isInsideMountSource(const LoadedMountsFile& entry, const std::string& path)
+{
+    std::string normalizedPath = normalizePath(path);
+
+    for (const auto& [_, mount] : entry.file.mounts)
+    {
+        std::optional<std::string> source = resolveMountSource(entry, mount);
+        if (!source)
+            continue;
+
+        std::string root = getMountRoot(*source);
+        if (normalizedPath.rfind(root + "/", 0) == 0 || getMountRoot(normalizedPath) == root)
+            return true;
+    }
+
+    return false;
+}

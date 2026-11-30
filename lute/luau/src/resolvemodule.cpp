@@ -5,6 +5,7 @@
 #include "lute/lutevfs.h"
 #include "lute/modulepath.h"
 #include "lute/stdlibvfs.h"
+#include "lute/userlandvfs.h"
 
 #include "Luau/FileUtils.h"
 #include "Luau/RequireNavigator.h"
@@ -119,7 +120,7 @@ std::optional<std::string> FileVfsContext::getConfig() const
 
 struct LuteTypeCheckVfs
 {
-    FileVfs fileVfs;
+    UserlandVfs userlandVfs;
     StdLibVfs stdLibVfs;
     LuteVfs luteVfs;
     BatteriesVfs batteriesVfs;
@@ -137,7 +138,7 @@ struct LuteTypeCheckVfs
     {
         if (vfsType == VFSType::Disk)
         {
-            return fileVfs.jumpToAlias(path);
+            return userlandVfs.jumpToAlias(path);
         }
         return resetToPath(path);
     }
@@ -165,7 +166,7 @@ struct LuteTypeCheckVfs
             std::string diskPath = path;
             if (!diskPath.empty() && diskPath[0] == '@')
                 diskPath = diskPath.substr(1);
-            return fileVfs.resetToPath(diskPath);
+            return userlandVfs.resetToPath(diskPath);
         }
     }
 
@@ -174,7 +175,7 @@ struct LuteTypeCheckVfs
         switch (vfsType)
         {
         case VFSType::Disk:
-            return fileVfs.toParent();
+            return userlandVfs.toParent();
         case VFSType::Std:
             return stdLibVfs.toParent();
         case VFSType::Lute:
@@ -190,7 +191,7 @@ struct LuteTypeCheckVfs
         switch (vfsType)
         {
         case VFSType::Disk:
-            return fileVfs.toChild(component);
+            return userlandVfs.toChild(component);
         case VFSType::Std:
             return stdLibVfs.toChild(component);
         case VFSType::Lute:
@@ -206,7 +207,7 @@ struct LuteTypeCheckVfs
         switch (vfsType)
         {
         case VFSType::Disk:
-            return fileVfs.getAbsoluteFilePath();
+            return userlandVfs.getCacheKey();
         case VFSType::Std:
             return stdLibVfs.getIdentifier();
         case VFSType::Lute:
@@ -232,7 +233,7 @@ struct LuteTypeCheckVfs
         case VFSType::Batteries:
             return batteriesVfs.getContents(identifier);
         default:
-            return readFile(identifier);
+            return userlandVfs.getContents(userlandVfs.getAbsoluteFilePath());
         }
     }
 };
@@ -285,10 +286,22 @@ public:
         return NC::NavigateResult::NotFound;
     }
 
+    NavigateResult toAliasFallback(const std::string& aliasUnprefixed) override
+    {
+        if (vfs.vfsType != LuteTypeCheckVfs::VFSType::Disk)
+            return NC::NavigateResult::NotFound;
+
+        AliasFallbackResult result = vfs.userlandVfs.toAliasFallback(aliasUnprefixed);
+        if (result.builtinPath)
+            return convert(vfs.resetToPath(*result.builtinPath));
+
+        return convert(result.status);
+    }
+
     ConfigStatus getConfigStatus() const override
     {
         if (vfs.vfsType == LuteTypeCheckVfs::VFSType::Disk)
-            return convert(vfs.fileVfs.getConfigStatus());
+            return convert(vfs.userlandVfs.getConfigStatus());
         return NC::ConfigStatus::Absent;
     }
 
@@ -300,7 +313,7 @@ public:
     std::optional<std::string> getConfig() const override
     {
         if (vfs.vfsType == LuteTypeCheckVfs::VFSType::Disk)
-            return vfs.fileVfs.getConfig();
+            return vfs.userlandVfs.getConfig();
         return std::nullopt;
     }
 
