@@ -1,0 +1,1 @@
+assert(require("@Here") == "here")

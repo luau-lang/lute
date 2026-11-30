@@ -8,6 +8,7 @@
 #include "lute/modulepath.h"
 #include "lute/require.h"
 #include "lute/stdlibvfs.h"
+#include "lute/userlandvfs.h"
 
 #include "lua.h"
 
@@ -59,7 +60,9 @@ private:
 
     VFSType vfsType = VFSType::Disk;
 
-    FileVfs fileVfs;
+    NavigationStatus jumpToBuiltin(const std::string& path);
+
+    UserlandVfs userlandVfs;
     StdLibVfs stdLibVfs;
     LuteVfs luteVfs;
     BatteriesVfs batteriesVfs;
