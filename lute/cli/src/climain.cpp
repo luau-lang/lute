@@ -626,7 +626,8 @@ int handleCompileCommand(int argc, char** argv, int argOffset, LuteReporter& rep
 
     // Perform static require trace
     StaticRequireTracer tracer{reporter};
-    tracer.trace(absoluteEntryPoint);
+    if (!tracer.trace(absoluteEntryPoint))
+        return 1;
 
     if (showRequireGraph)
         tracer.printRequireGraph();
