@@ -108,8 +108,8 @@ int typeofModule_luau(lua_State* L)
 {
     std::string modulePath = luaL_checkstring(L, 1);
 
-    Luau::LuteTypeCheckModuleResolver moduleResolver{getRuntime(L)->reporter};
-    Luau::LuteConfigResolver configResolver(Luau::Mode::NoCheck);
+    Luau::LuteTypeCheckModuleResolver moduleResolver{getRuntime(L)->reporter, getRuntime(L)->mounts};
+    Luau::LuteConfigResolver configResolver(Luau::Mode::NoCheck, getRuntime(L)->mounts);
     Luau::FrontendOptions fopts;
     fopts.retainFullTypeGraphs = true;
 

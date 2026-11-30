@@ -8,8 +8,9 @@
 namespace Luau
 {
 
-LuteTypeCheckModuleResolver::LuteTypeCheckModuleResolver(LuteReporter& reporter)
+LuteTypeCheckModuleResolver::LuteTypeCheckModuleResolver(LuteReporter& reporter, MountTable& mountTable)
     : reporter(reporter)
+    , mountTable(mountTable)
 {
 }
 
@@ -48,7 +49,7 @@ std::optional<Luau::ModuleInfo> LuteTypeCheckModuleResolver::resolveModule(
         if (requirerChunkname.empty() || requirerChunkname[0] != '@')
             requirerChunkname = "@" + requirerChunkname;
 
-        std::optional<ResolvedModule> resolved = ::resolveForTypeCheck(requirePath, std::move(requirerChunkname), &error);
+        std::optional<ResolvedModule> resolved = ::resolveForTypeCheck(mountTable, requirePath, std::move(requirerChunkname), &error);
         if (!resolved)
         {
             reporter.formatError("Failed to resolve require: %s\n", error.c_str());

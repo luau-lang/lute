@@ -20,3 +20,4 @@ std::optional<MountIdentifier> parseMountIdentifier(std::string_view identifier)
 
 std::optional<std::string> resolveMountSource(const LoadedMountsFile& entry, const Mount& mount);
 std::string getMountRoot(std::string source);
+bool isInsideMountSource(const LoadedMountsFile& entry, std::string_view path);

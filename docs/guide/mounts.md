@@ -109,7 +109,6 @@ broken entry raises an error when a require navigates into it. If the whole
 file fails to parse, aliases from it fail, but relative requires still work.
 
 `lute run` doesn't report problems in `.mounts.json` until a require reaches
-them.
+them. Run `lute check` to see every problem in each `.mounts.json` it reads.
 
-`lute check`, `lute compile` and `@std/luau.resolveModule` don't support mounts
-yet.
+`lute compile` and `@std/luau.resolveModule` don't support mounts yet.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lute/mounttable.h"
 #include "lute/reporter.h"
 
 #include "Luau/DenseHash.h"
@@ -14,7 +15,7 @@ namespace Luau
 // Based on CliFileResolver in Analyze.cpp.
 struct LuteTypeCheckModuleResolver : Luau::FileResolver
 {
-    LuteTypeCheckModuleResolver(LuteReporter& reporter);
+    LuteTypeCheckModuleResolver(LuteReporter& reporter, MountTable& mountTable);
 
     std::optional<Luau::SourceCode> readSource(const Luau::ModuleName& name) override;
 
@@ -24,6 +25,7 @@ struct LuteTypeCheckModuleResolver : Luau::FileResolver
 
     Luau::DenseHashMap<std::string, std::string> sourceCache;
     LuteReporter& reporter;
+    MountTable& mountTable;
 };
 
 } // namespace Luau

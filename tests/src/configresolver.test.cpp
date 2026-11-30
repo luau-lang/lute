@@ -1,5 +1,6 @@
 // Tests for configuration resolver inheritance and ambiguity.
 #include "lute/configresolver.h"
+#include "lute/mounttable.h"
 
 #include "Luau/FileUtils.h"
 
@@ -12,8 +13,9 @@ TEST_CASE("configresolver")
     std::string baseDir = joinPaths(root, "tests/src/resolver");
     std::string file = joinPaths(baseDir, "mainmodule.luau");
 
+    MountTable mountTable{RuntimeSharedState::get()};
     // There is a .luaurc in tests/src/resolver; verify resolver reads it without crashing
-    Luau::LuteConfigResolver configResolver(Luau::Mode::Nonstrict);
+    Luau::LuteConfigResolver configResolver(Luau::Mode::Nonstrict, mountTable);
     const Luau::Config& cfg = configResolver.getConfig(file, {});
 
     // check that mode was set to strict per .luaurc
