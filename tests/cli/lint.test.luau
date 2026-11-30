@@ -1185,7 +1185,6 @@ violator.luau:6:12-18 ──
 		})
 	end)
 
-	-- `local` declarations and `for` loops have `...End` visitor callbacks, which run after the node's children.
 	suite:case("luteLintReportDirectiveInsideIgnoredLocalAndFor", function(assert)
 		lintTestHelper(assert, {
 			content = [[

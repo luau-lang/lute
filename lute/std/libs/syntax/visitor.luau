@@ -87,7 +87,6 @@ export type Visitor = {
 	visitAttribute: (types.CstAttribute) -> boolean,
 }
 
---- Options for `create`.
 export type CreateOptions = {
 	--- Whether the `...End` callbacks, which run after a node's children, call `visit`. Defaults to true.
 	visitOnEnd: boolean?,
