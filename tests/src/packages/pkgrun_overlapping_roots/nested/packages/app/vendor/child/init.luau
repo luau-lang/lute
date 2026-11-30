@@ -1,1 +1,0 @@
-return "child:" .. require("@shared")
