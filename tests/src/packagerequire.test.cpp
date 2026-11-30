@@ -1,9 +1,9 @@
 #include "lute/climain.h"
 #include "lute/options.h"
 #include "lute/packagerequirevfs.h"
+#include "lute/packagevfs.h"
 #include "lute/require.h"
 #include "lute/runtime.h"
-#include "lute/userlandvfs.h"
 
 #include "Luau/FileUtils.h"
 #include "Luau/Require.h"
