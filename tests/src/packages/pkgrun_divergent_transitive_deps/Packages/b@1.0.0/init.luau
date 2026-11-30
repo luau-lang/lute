@@ -1,1 +1,0 @@
-return "b:" .. require("@c")

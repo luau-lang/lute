@@ -1,1 +1,0 @@
-return "inner+" .. require("./sibling")
