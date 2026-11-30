@@ -189,3 +189,8 @@ std::optional<std::string> FileVfs::getConfig() const
     LUTE_ASSERT(modulePath);
     return getModuleConfig(*modulePath);
 }
+
+const std::optional<ModulePath>& FileVfs::getModulePath() const
+{
+    return modulePath;
+}

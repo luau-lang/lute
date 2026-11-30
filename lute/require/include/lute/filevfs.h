@@ -27,6 +27,8 @@ public:
     ConfigStatus getConfigStatus() const;
     std::optional<std::string> getConfig() const;
 
+    const std::optional<ModulePath>& getModulePath() const;
+
 private:
     std::optional<ModulePath> modulePath;
 

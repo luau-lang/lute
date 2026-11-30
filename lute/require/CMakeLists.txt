@@ -8,12 +8,14 @@ target_sources(Lute.Require PRIVATE
     include/lute/lutevfs.h
     include/lute/modulepath.h
     include/lute/mountsfile.h
+    include/lute/mounttable.h
     include/lute/options.h
     include/lute/packagerequirevfs.h
     include/lute/packagevfs.h
     include/lute/require.h
     include/lute/requirevfs.h
     include/lute/stdlibvfs.h
+    include/lute/userlandvfs.h
 
     src/batteriesvfs.cpp
     src/bundlevfs.cpp
@@ -22,12 +24,14 @@ target_sources(Lute.Require PRIVATE
     src/lutevfs.cpp
     src/modulepath.cpp
     src/mountsfile.cpp
+    src/mounttable.cpp
     src/options.cpp
     src/packagerequirevfs.cpp
     src/packagevfs.cpp
     src/require.cpp
     src/requirevfs.cpp
     src/stdlibvfs.cpp
+    src/userlandvfs.cpp
 )
 
 target_compile_features(Lute.Require PUBLIC cxx_std_17)
