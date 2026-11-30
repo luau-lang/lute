@@ -1,6 +1,11 @@
+local function fails(alias: string)
+	local ok, err = pcall(require, alias)
+	assert(not ok and string.find(tostring(err), "is not a valid alias", 1, true), `{alias}: {err}`)
+end
+
 assert(require("@Good") == "good")
-assert(not pcall(require, "@NoSource"))
-assert(not pcall(require, "@Duplicate"))
-assert(not pcall(require, "@Self"))
-assert(not pcall(require, "@Unknown"))
-assert(not pcall(require, "@Twice"))
+fails("@NoSource")
+fails("@Duplicate")
+fails("@SelfReference")
+fails("@Unknown")
+fails("@Twice")

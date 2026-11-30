@@ -10,7 +10,7 @@
         "Good": "@mounts/Good",
         "NoSource": "@mounts/NoSource",
         "Duplicate": "@mounts/Duplicate",
-        "Self": "@self/good",
+        "SelfReference": "@self/good",
         "Unknown": "@mounts/Unknown",
         "Twice": "./good",
         "twice": "./good"
