@@ -210,7 +210,7 @@ local function violationIsSuppressed(
 		return true
 	end
 
-	local suppressionVisitor = visitor.create(nodeIsSuppressed)
+	local suppressionVisitor = visitor.create(nodeIsSuppressed, { visitOnEnd = false })
 
 	visitor.visitBlock(cst, suppressionVisitor)
 
