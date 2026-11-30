@@ -12,7 +12,7 @@ It's also built on top of the official Luau language stack, allowing it to lever
 This collection of builtin default lint rules is under active development.
 We're also working on [Mandolin](https://github.com/luau-lang/mandolin), a VSCode extension to surface lint violations in the editor, rather than just on the command line.
 
-## Contributing to `lute lint` ✨
+## ✨ Contributing to `lute lint`
 
 This section is for people changing `lute lint` itself: adding a bundled rule, fixing one, or changing the engine that runs them. If you want to write rules for your own project, see the [`lute lint` docs](https://lute.luau.org/cli/lint/) instead.
 
