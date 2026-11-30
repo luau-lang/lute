@@ -9,6 +9,9 @@ isolated modules called *mounts*. Each mount has its own identity and its own
 aliases, so two mounts can share the same source on disk and still load as
 separate modules.
 
+Package managers and other tools can write `.mounts.json` to tell Lute where
+code lives, and Lute doesn't depend on any one of them.
+
 ## Example
 
 Two services depend on the same version of `MySQL`, but each needs a different
@@ -46,6 +49,10 @@ version of `OpenSSL`. Both `MySQL` mounts read from one folder:
 Each module looks for `.mounts.json` the same way it looks for `.config.luau`,
 starting from the folder that contains it and walking up. Lute uses the first
 `.mounts.json` it finds. A `.mounts.json` inside a mount is ignored.
+
+A project usually has one `.mounts.json` at its root. Modules in different
+projects can still require each other, and each one uses the `.mounts.json`
+above it.
 
 When a module looks up an alias, Lute ignores any `.config.luau` or `.luaurc`
 above the folder that holds its `.mounts.json`.
