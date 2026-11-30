@@ -245,6 +245,72 @@ violator.luau:1:11-16 ──
 		})
 	end)
 
+	-- Fixes on one line are applied last-to-first so the columns of the earlier ones stay valid
+	suite:case("autofixes many fixes on one line", function(assert)
+		lintTestHelper(assert, {
+			content = "local _t = {1 / 0, 2 / 0, 3 / 0, 4 / 0, 5 / 0, 6 / 0, 7 / 0, 8 / 0, 9 / 0, 10 / 0, 11 / 0, 12 / 0, 13 / 0, 14 / 0, 15 / 0, 16 / 0, 17 / 0, 18 / 0, 19 / 0, 20 / 0, 21 / 0, 22 / 0, 23 / 0, 24 / 0}\n",
+			expectedExitCode = 0,
+			expectedAutofixContents = "local _t = {math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge}\n",
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
+		})
+	end)
+
+	suite:case("autofixes two shortening fixes on each of several lines", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local compact = true
+local v1 = if compact then UDim2.new(0, 1, 0, 1) else UDim2.new(0, 11, 0, 21)
+local v2 = if compact then UDim2.new(0, 2, 0, 2) else UDim2.new(0, 12, 0, 22)
+return { v1, v2 }
+]],
+			expectedExitCode = 0,
+			expectedAutofixContents = [[
+local compact = true
+local v1 = if compact then UDim2.fromOffset(1, 1) else UDim2.fromOffset(11, 21)
+local v2 = if compact then UDim2.fromOffset(2, 2) else UDim2.fromOffset(12, 22)
+return { v1, v2 }
+]],
+			customRuleContents = [[
+local query = require("@std/syntax/query")
+local utils = require("@std/syntax/utils")
+
+local function isZero(expr)
+	return expr.tag == "number" and expr.value == 0
+end
+
+return table.freeze({
+	name = "prefer_from_offset",
+	lint = function(cst, sourcepath)
+		return query
+			.findAllFromRoot(cst, utils.isExprCall)
+			:filter(function(call)
+				local func, args = call.func, call.arguments
+				return func.tag == "indexname"
+					and func.expression.tag == "global"
+					and func.expression.name.text == "UDim2"
+					and func.index.text == "new"
+					and #args == 4
+					and isZero(args[1])
+					and isZero(args[3])
+			end)
+			:mapToArray(function(call)
+				return {
+					lintname = "prefer_from_offset",
+					location = call.location,
+					message = "Use UDim2.fromOffset for an offset-only UDim2.",
+					severity = "warning",
+					sourcepath = sourcepath,
+					suggestedfix = { fix = `UDim2.fromOffset({call.arguments[2].value}, {call.arguments[4].value})` },
+				}
+			end)
+	end,
+})
+]],
+			disableDefaultLints = true,
+		})
+	end)
+
 	suite:case("divideByZeroAutoFix", function(assert)
 		lintTestHelper(assert, {
 			content = [[
