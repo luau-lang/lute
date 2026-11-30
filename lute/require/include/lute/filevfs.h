@@ -2,7 +2,12 @@
 
 #include "lute/modulepath.h"
 
+#include <optional>
 #include <string>
+
+std::optional<std::string> expandHomeDirectory(const std::string& path);
+ConfigStatus getModuleConfigStatus(const ModulePath& modulePath);
+std::optional<std::string> getModuleConfig(const ModulePath& modulePath);
 
 class FileVfs
 {
@@ -21,6 +26,8 @@ public:
 
     ConfigStatus getConfigStatus() const;
     std::optional<std::string> getConfig() const;
+
+    const std::optional<ModulePath>& getModulePath() const;
 
 private:
     std::optional<ModulePath> modulePath;

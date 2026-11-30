@@ -2,115 +2,59 @@
 
 #include "lute/filevfs.h"
 #include "lute/modulepath.h"
-
-#include "Luau/DenseHash.h"
-#include "Luau/StringUtils.h"
+#include "lute/mounttable.h"
 
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
-namespace Package
+struct AliasFallbackResult
 {
-
-struct Identifier
-{
-    std::string name;
-    std::string version;
-    std::string lockfileKey;
-
-    bool operator==(const Identifier& other) const
-    {
-        return std::tie(name, version, lockfileKey) == std::tie(other.name, other.version, other.lockfileKey);
-    }
-    bool operator!=(const Identifier& other) const
-    {
-        return !(*this == other);
-    }
-};
-
-struct IdentifierHashDefault
-{
-    size_t operator()(const Identifier& id) const
-    {
-        return Luau::detail::DenseHashDefault<std::string>()(
-            Luau::format("%s:%s:%s", id.name.c_str(), id.version.c_str(), id.lockfileKey.c_str())
-        );
-    }
-};
-
-struct Info
-{
-    std::string rootDirectory;
-    std::vector<Identifier> dependencies;
-};
-
-class Subtree
-{
-public:
-    static std::optional<Subtree> create(Info info, const std::string& pathInRoot);
-
-    NavigationStatus toParent();
-    NavigationStatus toChild(const std::string& name);
-
-    ConfigStatus getConfigStatus() const;
-    std::optional<std::string> getConfig() const;
-
-    bool isModulePresent() const;
-
-    std::string getCurrentPath() const;
-    Info getInfo() const;
-
-private:
-    Subtree(ModulePath currentModulePath, Info info);
-
-    ModulePath currentModulePath;
-    Info info;
+    NavigationStatus status = NavigationStatus::NotFound;
+    std::optional<std::string> builtinPath;
 };
 
 class UserlandVfs
 {
 public:
-    static UserlandVfs create(std::vector<Identifier> directDependencies, std::vector<std::pair<Identifier, Info>> allDependencies);
-
+    NavigationStatus resetToStdIn();
     NavigationStatus resetToPath(const std::string& path);
     NavigationStatus jumpToAlias(const std::string& path);
-    NavigationStatus toAliasFallback(std::string_view aliasUnprefixed);
+    AliasFallbackResult toAliasFallback(std::string_view aliasUnprefixed);
 
     NavigationStatus toParent();
     NavigationStatus toChild(const std::string& name);
 
+    bool isModulePresent() const;
+    bool isMounted() const;
+    std::optional<std::string> getContents(const std::string& path) const;
+
+    std::string getIdentifier() const;
+    std::string getCacheKey() const;
+    std::string getAbsoluteFilePath() const;
+    std::optional<std::string> getMountDirectory() const;
+    const MountsEntry* getMountsEntry() const;
+
     ConfigStatus getConfigStatus() const;
     std::optional<std::string> getConfig() const;
 
-    bool isModulePresent() const;
-    std::optional<std::string> getContents(const std::string& path) const;
-
-    std::string getCurrentPath() const;
-
 private:
-    using DependencyMap = Luau::DenseHashMap<Identifier, Info, IdentifierHashDefault>;
-
-    UserlandVfs(std::vector<Identifier> directDependencies, DependencyMap allDependencies);
-
-    const Identifier* findOwningDependency(const std::string& path) const;
-    NavigationStatus jumpToDependencySubtree(const Identifier& dependency, std::optional<std::string_view> absolutePath = std::nullopt);
-
-    enum class VFSType
+    struct MountPosition
     {
-        Disk,
-        Subtree,
+        const MountsEntry* entry = nullptr;
+        std::string key;
+        std::string root;
+        std::optional<ModulePath> modulePath;
+        std::optional<std::string> file;
     };
 
-    VFSType vfsType = VFSType::Disk;
-
     FileVfs fileVfs;
-    std::optional<Subtree> currentSubtree = std::nullopt;
+    std::optional<MountPosition> mount;
+    std::optional<ModulePath> requirer;
+    mutable std::optional<const MountsEntry*> governingEntry;
 
-    std::vector<Identifier> directDependencies;
-    DependencyMap allDependencies;
+    NavigationStatus resetToMount(const MountsEntry& entry, std::string_view key, std::optional<std::string_view> path);
+    NavigationStatus resetToDisk(NavigationStatus status);
+    AliasFallbackResult navigateToAliasValue(const MountsEntry& entry, const MountsAliasMap& scope, const std::string& value, size_t depth);
+    NavigationStatus navigateThroughPath(std::string_view path);
 };
-
-} // namespace Package

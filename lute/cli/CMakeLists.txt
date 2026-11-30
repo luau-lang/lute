@@ -34,7 +34,6 @@ target_sources(Lute.CLI.lib PRIVATE
     include/lute/compile.h
     include/lute/coverage.h
     include/lute/luauflags.h
-    include/lute/packagerun.h
     include/lute/profiler.h
     include/lute/requiresetup.h
     include/lute/staticrequires.h
@@ -45,7 +44,6 @@ target_sources(Lute.CLI.lib PRIVATE
     src/compile.cpp
     src/coverage.cpp
     src/luauflags.cpp
-    src/packagerun.cpp
     src/profiler.cpp
     src/requiresetup.cpp
     src/staticrequires.cpp

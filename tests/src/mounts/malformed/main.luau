@@ -1,0 +1,6 @@
+assert(require("@Good") == "good")
+assert(not pcall(require, "@NoSource"))
+assert(not pcall(require, "@Duplicate"))
+assert(not pcall(require, "@Self"))
+assert(not pcall(require, "@Unknown"))
+assert(not pcall(require, "@Twice"))
