@@ -169,6 +169,36 @@ local function maybeParseDirectives(
 	return directives
 end
 
+-- True when `a` ends before `b` begins.
+local function endsBefore(a: syntax.Span, b: syntax.Span): boolean
+	return a.endLine < b.beginLine or (a.endLine == b.beginLine and a.endColumn < b.beginColumn)
+end
+
+-- The statements in `block` that overlap `span`. A block's statements are in source order, so a binary search finds
+-- the first one that doesn't end before `span`, and the rest follow until one begins after it.
+local function statementsOverlapping(block: syntax.CstStatBlock, span: syntax.Span): { syntax.CstStat }
+	local statements = block.statements
+	local low, high = 1, #statements + 1
+	while low < high do
+		local middle = (low + high) // 2
+		if endsBefore(statements[middle].location, span) then
+			low = middle + 1
+		else
+			high = middle
+		end
+	end
+
+	local overlapping = {}
+	for index = low, #statements do
+		local statement = statements[index]
+		if endsBefore(span, statement.location) then
+			break
+		end
+		table.insert(overlapping, statement)
+	end
+	return overlapping
+end
+
 local function violationIsSuppressed(
 	violation: types.LintViolation,
 	cst: syntax.CstStatBlock,
@@ -176,6 +206,8 @@ local function violationIsSuppressed(
 	globalIgnores: { [string]: true }
 ): boolean
 	local violationSuppressed = globalIgnores[violation.lintname] == true
+
+	local suppressionVisitor: visitor.Visitor
 
 	-- We want to find the lint directive with the tightest scope that applies to this violation
 	local function nodeIsSuppressed(node: syntax.CstNode): boolean
@@ -196,9 +228,13 @@ local function violationIsSuppressed(
 
 		local directives = maybeParseDirectives(node, directiveCache)
 
-		-- CstStatBlock suppressions should only apply to the first statement, not the block itself
+		-- CstStatBlock suppressions should only apply to the first statement, not the block itself. Only statements that
+		-- overlap the violation can affect it, so skip the rest.
 		if node.kind == "stat" and node.tag == "block" then
-			return true
+			for _, statement in statementsOverlapping(node :: syntax.CstStatBlock, violation.location) do
+				visitor.visitStatement(statement, suppressionVisitor)
+			end
+			return false
 		end
 
 		-- Use any directives found on this node to update suppression status
@@ -210,7 +246,7 @@ local function violationIsSuppressed(
 		return true
 	end
 
-	local suppressionVisitor = visitor.create(nodeIsSuppressed)
+	suppressionVisitor = visitor.create(nodeIsSuppressed)
 
 	visitor.visitBlock(cst, suppressionVisitor)
 
