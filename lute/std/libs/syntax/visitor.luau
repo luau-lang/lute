@@ -87,6 +87,12 @@ export type Visitor = {
 	visitAttribute: (types.CstAttribute) -> boolean,
 }
 
+--- Options for `create`.
+export type CreateOptions = {
+	--- Whether the `...End` callbacks, which run after a node's children, call `visit`. Defaults to true.
+	visitOnEnd: boolean?,
+}
+
 local function alwaysVisit(...: types.CstNode)
 	return true
 end
@@ -1043,14 +1049,18 @@ function visitTypePack(type: types.CstTypePack, visitor: Visitor)
 end
 
 --- Creates a `Visitor` where every callback delegates to `visit`. If `visit` is omitted, all callbacks default to visiting every node.
-local function create(visit: ((types.CstNode) -> boolean)?): Visitor
+--- Set `options.visitOnEnd` to false to stop the `...End` callbacks, which run after a node's children, from calling `visit`.
+local function create(visit: ((types.CstNode) -> boolean)?, options: CreateOptions?): Visitor
 	if visit then
+		local visitEnd = if options and options.visitOnEnd == false
+			then function(_) end
+			else function(node: types.CstNode)
+				visit(node)
+			end
 		return {
 			visitStat = visit,
 			visitStatBlock = visit,
-			visitStatBlockEnd = function(s)
-				visit(s)
-			end,
+			visitStatBlockEnd = visitEnd,
 			visitStatDo = visit,
 			visitStatIf = visit,
 			visitStatWhile = visit,
@@ -1059,21 +1069,13 @@ local function create(visit: ((types.CstNode) -> boolean)?): Visitor
 			visitStatContinue = visit,
 			visitStatReturn = visit,
 			visitStatLocalDeclaration = visit,
-			visitStatLocalDeclarationEnd = function(s)
-				visit(s)
-			end,
+			visitStatLocalDeclarationEnd = visitEnd,
 			visitStatConstDeclaration = visit,
-			visitStatConstDeclarationEnd = function(s)
-				visit(s)
-			end,
+			visitStatConstDeclarationEnd = visitEnd,
 			visitStatFor = visit,
-			visitStatForEnd = function(s)
-				visit(s)
-			end,
+			visitStatForEnd = visitEnd,
 			visitStatForIn = visit,
-			visitStatForInEnd = function(s)
-				visit(s)
-			end,
+			visitStatForInEnd = visitEnd,
 			visitStatAssign = visit,
 			visitStatCompoundAssign = visit,
 			visitStatFunction = visit,
@@ -1083,18 +1085,14 @@ local function create(visit: ((types.CstNode) -> boolean)?): Visitor
 			visitStatExpr = visit,
 
 			visitExpr = visit,
-			visitExprEnd = function(s)
-				visit(s)
-			end,
+			visitExprEnd = visitEnd,
 			visitExprLocal = visit,
 			visitExprGlobal = visit,
 			visitExprCall = visit,
 			visitExprUnary = visit,
 			visitExprBinary = visit,
 			visitExprFunction = visit,
-			visitExprFunctionEnd = function(s)
-				visit(s)
-			end,
+			visitExprFunctionEnd = visitEnd,
 			visitExprInstantiate = visit,
 			visitTableExprItem = visit :: (types.CstTableExprItem) -> boolean,
 			visitExprTable = visit,
@@ -1163,6 +1161,7 @@ local function visit(node: types.CstNode, visitor: Visitor)
 end
 
 --- Creates a `Visitor` where every callback delegates to `visit`. If `visit` is omitted, all callbacks default to visiting every node.
+--- Set `options.visitOnEnd` to false to stop the `...End` callbacks, which run after a node's children, from calling `visit`.
 visitorlib.create = create
 --- Visits all statements in a block.
 visitorlib.visitBlock = visitStatBlock
