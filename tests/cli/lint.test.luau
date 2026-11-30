@@ -1069,6 +1069,95 @@ violator.luau:3:1-4:6 ──
 		})
 	end)
 
+	suite:case("suppressionOfOneStatementAmongMany", function(assert)
+		local lines = {}
+		local reported: { { expectedOutput: string, count: number? } } = {}
+		for index = 1, 60 do
+			if index == 30 then
+				table.insert(lines, "-- lute-lint-ignore(divide_by_zero)")
+			end
+			if index == 10 or index == 30 or index == 31 or index == 50 then
+				table.insert(lines, "print(n / 0)")
+				if index ~= 30 then
+					table.insert(reported, { expectedOutput = `violator.luau:{#lines}:7-12 ──`, count = 1 })
+				end
+			else
+				table.insert(lines, "print(n)")
+			end
+		end
+		table.insert(reported, { expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 3 })
+
+		lintTestHelper(assert, {
+			content = table.concat(lines, "\n") .. "\n",
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
+			outputExpectations = reported,
+		})
+	end)
+
+	suite:case("suppressionForMultiNodeViolationAmongMany", function(assert)
+		local lines = {}
+		local reportedLine = 0
+		for index = 1, 60 do
+			if index == 20 then
+				table.insert(lines, "-- lute-lint-ignore(almost_swapped)")
+			end
+			if index == 20 or index == 40 then
+				table.insert(lines, "a = b")
+				if index == 40 then
+					reportedLine = #lines
+				end
+				table.insert(lines, "b = a")
+			else
+				table.insert(lines, "print(n)")
+			end
+		end
+
+		lintTestHelper(assert, {
+			content = table.concat(lines, "\n") .. "\n",
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.almost_swapped,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.almost_swapped, count = 1 },
+				{ expectedOutput = `violator.luau:{reportedLine}:1-{reportedLine + 1}:6 ──`, count = 1 },
+			},
+		})
+	end)
+
+	suite:case("suppressionInsideAFunctionAmongMany", function(assert)
+		local lines = {}
+		for _ = 1, 30 do
+			table.insert(lines, "print(n)")
+		end
+		table.insert(lines, "local function _f()")
+		local reportedLine = 0
+		for index = 1, 40 do
+			if index == 20 then
+				table.insert(lines, "\t-- lute-lint-ignore(divide_by_zero)")
+				table.insert(lines, "\tprint(n / 0)")
+			elseif index == 21 then
+				table.insert(lines, "\tprint(n / 0)")
+				reportedLine = #lines
+			else
+				table.insert(lines, "\tprint(n)")
+			end
+		end
+		table.insert(lines, "end")
+
+		lintTestHelper(assert, {
+			content = table.concat(lines, "\n") .. "\n",
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 1 },
+				{ expectedOutput = `violator.luau:{reportedLine}:8-13 ──`, count = 1 },
+			},
+		})
+	end)
+
 	suite:case("nestedSuppressions", function(assert)
 		lintTestHelper(assert, {
 			content = [[
