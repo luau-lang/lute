@@ -15,7 +15,7 @@ public:
 
     // Trace dependencies starting from an entry point file
     // entryPoint: absolute path to entry point file
-    void trace(const std::string& entryPoint);
+    bool trace(const std::string& entryPoint);
 
     // Get discovered files as pairs of (bundlePath, absolutePath)
     // bundlePath is the absolute path with the lowest common prefix stripped
