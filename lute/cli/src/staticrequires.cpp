@@ -41,7 +41,7 @@ StaticRequireTracer::StaticRequireTracer(LuteReporter& reporter)
 {
 }
 
-void StaticRequireTracer::trace(const std::string& entryPoint)
+bool StaticRequireTracer::trace(const std::string& entryPoint)
 {
     visited.clear();
     discovered.clear();
@@ -51,12 +51,13 @@ void StaticRequireTracer::trace(const std::string& entryPoint)
     if (!isAbsolutePath(entryPoint))
     {
         fprintf(stderr, "Error: %s isn't an absolute path\n", entryPoint.c_str());
-        return;
+        return false;
     }
 
     // Temporary set to collect absolute paths to .luaurc files
     Luau::DenseHashSet<std::string> configAbsolutePaths;
 
+    bool success = true;
     Luau::VecDeque<std::string> toProcess;
     toProcess.push_back(entryPoint);
 
@@ -139,9 +140,17 @@ void StaticRequireTracer::trace(const std::string& entryPoint)
             if (req.find("@std/") == 0 || req.find("@lute/") == 0)
                 continue;
             std::string err = "";
-            std::optional<std::string> resolvedPath = ::resolveModule(req, "@" + filePath, &err);
+            bool isMounted = false;
+            std::optional<std::string> resolvedPath = ::resolveModule(mountTable, req, "@" + filePath, &err, &isMounted);
 
-            if (resolvedPath)
+            if (resolvedPath && isMounted)
+            {
+                reporter.formatError(
+                    "Error: require('%s') from '%s' uses a mount, and lute compile doesn't support mounts yet\n", req.c_str(), filePath.c_str()
+                );
+                success = false;
+            }
+            else if (resolvedPath)
             {
                 toProcess.push_back(*resolvedPath);
                 resolvedDeps.push_back(*resolvedPath);
@@ -205,6 +214,8 @@ void StaticRequireTracer::trace(const std::string& entryPoint)
             reporter.formatError("Warning: Could not read config file '%s'\n", absolutePath.c_str());
         }
     }
+
+    return success;
 }
 
 std::vector<std::string> StaticRequireTracer::extractRequires(const std::string& source)

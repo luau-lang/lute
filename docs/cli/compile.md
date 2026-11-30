@@ -1,6 +1,7 @@
 # compile
 
 Compile a Luau script, along with its dependencies, into a standalone executable.
+`lute compile` doesn't support [mounts](../guide/mounts) yet, and fails when a require uses one.
 
 ## Usage
 
