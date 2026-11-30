@@ -245,8 +245,7 @@ violator.luau:1:11-16 ──
 		})
 	end)
 
-	-- Fixes on one line are applied last-to-first so the columns of the earlier ones stay valid. A sort that mis-ordered
-	-- them (it did, once there were enough) wrote `math.hugemath.huge`-style output.
+	-- Fixes on one line are applied last-to-first so the columns of the earlier ones stay valid
 	suite:case("autofixes many fixes on one line", function(assert)
 		lintTestHelper(assert, {
 			content = "local _t = {1 / 0, 2 / 0, 3 / 0, 4 / 0, 5 / 0, 6 / 0, 7 / 0, 8 / 0, 9 / 0, 10 / 0, 11 / 0, 12 / 0, 13 / 0, 14 / 0, 15 / 0, 16 / 0, 17 / 0, 18 / 0, 19 / 0, 20 / 0, 21 / 0, 22 / 0, 23 / 0, 24 / 0}\n",
@@ -257,8 +256,6 @@ violator.luau:1:11-16 ──
 		})
 	end)
 
-	-- Two fixes on each of two lines, each replacement shorter than the code it replaces. The old sort applied the
-	-- first line's fixes in the wrong order and wrote `elseUDim2.fromOffset(11, 21))`.
 	suite:case("autofixes two shortening fixes on each of several lines", function(assert)
 		lintTestHelper(assert, {
 			content = [[
