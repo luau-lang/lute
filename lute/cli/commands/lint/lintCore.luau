@@ -210,7 +210,9 @@ local function violationIsSuppressed(
 		return true
 	end
 
-	local suppressionVisitor = visitor.create(nodeIsSuppressed)
+	-- The End callbacks run after a node's children, so they would apply an enclosing node's directive again after a
+	-- tighter one inside it.
+	local suppressionVisitor = visitor.create(nodeIsSuppressed, { visitOnEnd = false })
 
 	visitor.visitBlock(cst, suppressionVisitor)
 

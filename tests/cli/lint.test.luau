@@ -1185,6 +1185,33 @@ violator.luau:6:12-18 ──
 		})
 	end)
 
+	-- `local` declarations and `for` loops have `...End` visitor callbacks, which run after the node's children.
+	suite:case("luteLintReportDirectiveInsideIgnoredLocalAndFor", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+-- lute-lint-ignore(divide_by_zero)
+local f = function()
+	-- lute-lint-report(divide_by_zero)
+	print(1 / 0)
+end
+
+-- lute-lint-ignore(divide_by_zero)
+for _ = 1, 2 do
+	-- lute-lint-report(divide_by_zero)
+	print(2 / 0)
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 2 },
+				{ expectedOutput = "violator.luau:4:8-13", count = 1 },
+				{ expectedOutput = "violator.luau:10:8-13", count = 1 },
+			},
+		})
+	end)
+
 	suite:case("luteLintGlobalIgnoreDirective", function(assert)
 		lintTestHelper(assert, {
 			content = [[
