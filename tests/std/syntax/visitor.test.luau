@@ -2,28 +2,49 @@ local syntax = require("@std/syntax")
 local test = require("@std/test")
 local visitor = require("@std/syntax/visitor")
 
--- The tags of the statements and expressions `visitor.create(visit, options)` passes to `visit`, in order.
-local function visitedTags(source: string, options: visitor.CreateOptions?): { string }
-	local tags = {}
+-- Every node `visitor.create(visit, options)` passes to `visit`, in order, as `kind` or `kind:tag`.
+local function visitedNodes(source: string, options: visitor.CreateOptions?): { string }
+	local nodes = {}
 	local function visit(node: syntax.CstNode): boolean
-		if node.kind == "stat" or node.kind == "expr" then
-			table.insert(tags, node.tag)
-		end
+		local tag = (node :: any).tag
+		table.insert(nodes, if tag then `{node.kind}:{tag}` else node.kind)
 		return true
 	end
 	visitor.visitBlock(syntax.parse(source).root, visitor.create(visit, options))
-	return tags
+	return nodes
 end
 
 test.suite("visitor.create", function(suite)
 	suite:case("calls visit on the way into a node and again from its End callback", function(assert)
-		assert.eq(
-			visitedTags("local x = 1"),
-			{ "block", "local", "local", "number", "number", "number", "local", "block" }
-		)
+		assert.eq(visitedNodes("local x = 1"), {
+			"stat:block",
+			"stat:local",
+			"stat:local",
+			"token",
+			"local",
+			"token",
+			"token",
+			"expr:number",
+			"expr:number",
+			"token",
+			"expr:number",
+			"stat:local",
+			"stat:block",
+		})
 	end)
 
 	suite:case("with visitOnEnd = false, calls visit only on the way into a node", function(assert)
-		assert.eq(visitedTags("local x = 1", { visitOnEnd = false }), { "block", "local", "local", "number", "number" })
+		assert.eq(visitedNodes("local x = 1", { visitOnEnd = false }), {
+			"stat:block",
+			"stat:local",
+			"stat:local",
+			"token",
+			"local",
+			"token",
+			"token",
+			"expr:number",
+			"expr:number",
+			"token",
+		})
 	end)
 end)

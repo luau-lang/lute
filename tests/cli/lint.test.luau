@@ -1185,7 +1185,7 @@ violator.luau:6:12-18 ──
 		})
 	end)
 
-	suite:case("luteLintReportDirectiveInsideIgnoredLocalAndFor", function(assert)
+	suite:case("luteLintReportDirectiveInsideIgnoredStatements", function(assert)
 		lintTestHelper(assert, {
 			content = [[
 -- lute-lint-ignore(divide_by_zero)
@@ -1199,14 +1199,28 @@ for _ = 1, 2 do
 	-- lute-lint-report(divide_by_zero)
 	print(2 / 0)
 end
+
+-- lute-lint-ignore(divide_by_zero)
+function g()
+	-- lute-lint-report(divide_by_zero)
+	print(3 / 0)
+end
+
+-- lute-lint-ignore(divide_by_zero)
+do
+	-- lute-lint-report(divide_by_zero)
+	print(4 / 0)
+end
 ]],
 			expectedExitCode = 1,
 			rulePath = defaultRulesPaths.divide_by_zero,
 			disableDefaultLints = true,
 			outputExpectations = {
-				{ expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 2 },
+				{ expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 4 },
 				{ expectedOutput = "violator.luau:4:8-13", count = 1 },
 				{ expectedOutput = "violator.luau:10:8-13", count = 1 },
+				{ expectedOutput = "violator.luau:16:8-13", count = 1 },
+				{ expectedOutput = "violator.luau:22:8-13", count = 1 },
 			},
 		})
 	end)
