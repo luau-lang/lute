@@ -570,6 +570,24 @@ foo = bar,
 		assert.eq(tableExpr.entries[3].location.endLine, 4)
 		assert.eq(tableExpr.entries[3].location.endColumn, 10)
 	end)
+
+	suite:case("typeTableItemSerializedWithLocationField", function(assert)
+		local block = parser.parseBlock([[
+type T = {
+a: number,
+["b"]: string;
+read c: boolean,
+read [string]: any
+}
+		]])
+		local typeAlias = block.statements[1] :: syntax.CstStatTypeAlias
+		local tableType = typeAlias.type :: syntax.CstTypeTable
+		assert.eq(#tableType.entries, 4)
+		assertEqualsLocation(assert, tableType.entries[1].location, 2, 1, 2, 10)
+		assertEqualsLocation(assert, tableType.entries[2].location, 3, 1, 3, 14)
+		assertEqualsLocation(assert, tableType.entries[3].location, 4, 1, 4, 16)
+		assertEqualsLocation(assert, tableType.entries[4].location, 5, 1, 5, 19)
+	end)
 end)
 
 local function checkIsBlock(node: any, assert: testTypes.Asserts)

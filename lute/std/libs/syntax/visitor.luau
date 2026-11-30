@@ -1157,6 +1157,10 @@ local function visit(node: types.CstNode, visitor: Visitor)
 		visitToken(node, visitor)
 	elseif (node :: types.CstTableExprItem).isTableItem then
 		visitTableExprItem(node :: types.CstTableExprItem, visitor)
+	elseif
+		(node :: types.CstTableTypeItem).kind == "indexer" or (node :: types.CstTableTypeItem).kind == "property"
+	then
+		visitTableTypeItem(node :: types.CstTableTypeItem, visitor)
 	else
 		exhaustiveMatch(node.kind)
 	end

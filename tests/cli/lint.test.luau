@@ -1798,6 +1798,43 @@ end
 		})
 	end)
 
+	suite:case("noAnyInTableType", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+type _Property = { x: any }
+type _Indexer = { [string]: any }
+type _Quoted = { ["y"]: any }
+type _Access = { read z: any }
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.no_any,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.no_any, count = 4 },
+				{ expectedOutput = "Error linting file", count = 0 },
+			},
+		})
+	end)
+
+	suite:case("noAnyInTableTypeIgnoreComment", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+type _T = {
+	-- lute-lint-ignore(no_any)
+	x: any,
+	y: any,
+}
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.no_any,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.no_any, count = 1 },
+				{ expectedOutput = "Error linting file", count = 0 },
+			},
+		})
+	end)
+
 	suite:case("noAnyAutoFix", function(assert)
 		lintTestHelper(assert, {
 			content = [[
