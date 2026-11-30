@@ -6,7 +6,6 @@ local function span(beginLine: number, beginColumn: number, endLine: number, end
 	return { beginLine = beginLine, beginColumn = beginColumn, endLine = endLine, endColumn = endColumn } :: any
 end
 
--- The 1-based positions, within `source`'s top-level statements, of the ones `statementsOverlapping` returns for `s`.
 local function overlapping(source: string, s: syntax.Span): { number }
 	local block = syntax.parse(source).root
 	local positions = {}
@@ -16,7 +15,6 @@ local function overlapping(source: string, s: syntax.Span): { number }
 	return positions
 end
 
--- Four statements, one per line, each spanning columns 1 to 12 (end exclusive).
 local FOUR_LINES = "local a = 1\nlocal b = 2\nlocal c = 3\nlocal d = 4"
 
 test.suite("lint spans.endsBefore", function(suite)

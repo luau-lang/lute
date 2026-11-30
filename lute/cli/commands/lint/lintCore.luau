@@ -199,8 +199,7 @@ local function violationIsSuppressed(
 
 		local directives = maybeParseDirectives(node, directiveCache)
 
-		-- CstStatBlock suppressions should only apply to the first statement, not the block itself.
-		-- Only statements that overlap the violation can affect it, so skip the rest.
+		-- CstStatBlock suppressions should only apply to the first statement, not the block itself
 		if node.kind == "stat" and node.tag == "block" then
 			for _, statement in spans.statementsOverlapping(node :: syntax.CstStatBlock, violation.location) do
 				visitor.visitStatement(statement, suppressionVisitor)

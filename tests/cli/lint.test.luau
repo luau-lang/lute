@@ -1003,8 +1003,6 @@ violator.luau:3:1-4:6 ──
 		})
 	end)
 
-	-- The next three tests give the suppression check blocks with many statements, so it has to find the statements a
-	-- violation overlaps among the ones it doesn't.
 	suite:case("suppressionOfOneStatementAmongMany", function(assert)
 		local lines = {}
 		local reported: { { expectedOutput: string, count: number? } } = {}

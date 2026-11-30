@@ -1,12 +1,7 @@
--- Benchmark `lute lint`'s handling of suppression comments (lute-lint-ignore, lute-lint-report and
--- lute-lint-global-ignore), which runs once per violation. Run from the repo root:
---   lute tools/bench-lint-suppression.luau
-
 local fs = require("@std/fs")
 local internalTypes = require("../lute/cli/commands/lint/internaltypes")
 local lintCore = require("../lute/cli/commands/lint/lintCore")
 
--- lute lint's default rules.
 local rules = {
 	require("../lute/cli/commands/lint/rules/almost_swapped"),
 	require("../lute/cli/commands/lint/rules/constant_table_comparison"),
@@ -24,8 +19,6 @@ for _, rule in rules do
 	configData.ruleConfigs[rule.name] = {}
 end
 
--- `count` top-level statements; every `every`th one divides by zero, and every `directiveEvery`th
--- violation (if set) has a lute-lint-ignore comment above it.
 local function generated(count: number, every: number, directiveEvery: number?): string
 	local lines = {}
 	local violations = 0
