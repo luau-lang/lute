@@ -1,1 +1,0 @@
-return "application:" .. require("@shared")
