@@ -178,8 +178,6 @@ local function violationIsSuppressed(
 ): boolean
 	local violationSuppressed = globalIgnores[violation.lintname] == true
 
-	local suppressionVisitor: visitor.Visitor
-
 	-- We want to find the lint directive with the tightest scope that applies to this violation
 	local function nodeIsSuppressed(node: syntax.CstNode): boolean
 		if syntax.span.subsumes(violation.location, node.location) then
@@ -201,10 +199,7 @@ local function violationIsSuppressed(
 
 		-- CstStatBlock suppressions should only apply to the first statement, not the block itself
 		if node.kind == "stat" and node.tag == "block" then
-			for _, statement in spans.statementsOverlapping(node :: syntax.CstStatBlock, violation.location) do
-				visitor.visitStatement(statement, suppressionVisitor)
-			end
-			return false
+			return true
 		end
 
 		-- Use any directives found on this node to update suppression status
@@ -216,7 +211,15 @@ local function violationIsSuppressed(
 		return true
 	end
 
-	suppressionVisitor = visitor.create(nodeIsSuppressed, { visitOnEnd = false })
+	local suppressionVisitor = visitor.create(nodeIsSuppressed, { visitOnEnd = false })
+	suppressionVisitor.visitStatBlock = function(block: syntax.CstStatBlock): boolean
+		if nodeIsSuppressed(block) then
+			for _, statement in spans.statementsOverlapping(block, violation.location) do
+				visitor.visitStatement(statement, suppressionVisitor)
+			end
+		end
+		return false
+	end
 
 	visitor.visitBlock(cst, suppressionVisitor)
 
