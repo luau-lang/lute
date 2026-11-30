@@ -28,6 +28,7 @@ target_sources(Lute.Test PRIVATE
     src/compile.test.cpp
     src/runsource.test.cpp
     src/configresolver.test.cpp
+    src/json.test.cpp
     src/lutefs.test.cpp
     src/modulepath.test.cpp
     src/moduleresolver.test.cpp
