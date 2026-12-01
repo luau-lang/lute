@@ -14,7 +14,7 @@ TEST_CASE("mountsfile_parses_mounts_and_aliases")
         "aliases": { "Database": "@mounts/MySQL-1/src", "Db": "@Database" }
     })");
 
-    CHECK(file.problems.empty());
+    CHECK(file.errors.empty());
 
     const Mount* mysql = file.mounts.find("mysql-1");
     REQUIRE(mysql);
@@ -32,19 +32,19 @@ TEST_CASE("mountsfile_treats_invalid_json_as_a_broken_file")
     {
         CAPTURE(contents);
         MountsFile file = parseMountsFile(contents);
-        CHECK_EQ(file.problems.size(), 1);
+        CHECK_EQ(file.errors.size(), 1);
         CHECK(file.mounts.empty());
         CHECK(file.aliases.empty());
     }
 }
 
-TEST_CASE("mountsfile_reports_problem_locations")
+TEST_CASE("mountsfile_reports_error_locations")
 {
     MountsFile file = parseMountsFile("{\n    \"aliases\": {\n        \"a\": \"./a\",\n    }\n}");
 
-    REQUIRE_EQ(file.problems.size(), 1);
-    CHECK_EQ(file.problems[0].line, 4);
-    CHECK_EQ(file.problems[0].column, 5);
+    REQUIRE_EQ(file.errors.size(), 1);
+    CHECK_EQ(file.errors[0].line, 4);
+    CHECK_EQ(file.errors[0].column, 5);
 }
 
 TEST_CASE("mountsfile_accepts_any_json_values_and_ignores_unknown_fields")
@@ -54,7 +54,7 @@ TEST_CASE("mountsfile_accepts_any_json_values_and_ignores_unknown_fields")
         "mounts": { "A": { "source": "./a", "integrity": null, "tags": [true, false, -0.25] } }
     })");
 
-    CHECK(file.problems.empty());
+    CHECK(file.errors.empty());
     CHECK_EQ(file.mounts.find("a")->source, "./a");
 }
 
@@ -64,7 +64,7 @@ TEST_CASE("mountsfile_rejects_wrongly_shaped_files")
     {
         CAPTURE(contents);
         MountsFile file = parseMountsFile(contents);
-        CHECK_EQ(file.problems.size(), 1);
+        CHECK_EQ(file.errors.size(), 1);
         CHECK(file.mounts.empty());
         CHECK(file.aliases.empty());
     }
@@ -83,7 +83,7 @@ TEST_CASE("mountsfile_breaks_only_malformed_entries")
         "aliases": { "Good": "@mounts/Good", "Number": 5 }
     })");
 
-    CHECK_EQ(file.problems.size(), 5);
+    CHECK_EQ(file.errors.size(), 5);
     CHECK_EQ(file.mounts.find("good")->source, "./good");
     CHECK_FALSE(file.mounts.contains("bad/key"));
     CHECK_FALSE(file.mounts.find("numbersource")->source);
@@ -100,7 +100,7 @@ TEST_CASE("mountsfile_treats_case_insensitive_duplicates_as_errors")
         "aliases": { "Db": "./a", "DB": "./b" }
     })");
 
-    CHECK_EQ(file.problems.size(), 2);
+    CHECK_EQ(file.errors.size(), 2);
     CHECK_FALSE(file.mounts.find("mysql")->source);
     CHECK_EQ(file.mounts.find("mysql")->key, "MySQL");
     CHECK_FALSE(*file.aliases.find("db"));
@@ -123,7 +123,7 @@ TEST_CASE("mountsfile_validates_alias_references")
         }
     })");
 
-    CHECK_EQ(file.problems.size(), 6);
+    CHECK_EQ(file.errors.size(), 6);
     CHECK_FALSE(file.aliases.contains("mounts"));
     CHECK_FALSE(*file.aliases.find("missing"));
     CHECK_FALSE(*file.aliases.find("bare"));

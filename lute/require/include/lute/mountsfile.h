@@ -16,7 +16,7 @@ struct Mount
     MountsAliasMap aliases;
 };
 
-struct MountsFileProblem
+struct MountsFileError
 {
     size_t line = 0;
     size_t column = 0;
@@ -27,7 +27,7 @@ struct MountsFile
 {
     Luau::DenseHashMap<std::string, Mount> mounts;
     MountsAliasMap aliases;
-    std::vector<MountsFileProblem> problems;
+    std::vector<MountsFileError> errors;
 };
 
 MountsFile parseMountsFile(std::string_view contents);

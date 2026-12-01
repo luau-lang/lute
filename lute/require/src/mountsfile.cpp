@@ -22,7 +22,7 @@ std::string toLower(std::string_view str)
     return result;
 }
 
-static void addProblem(MountsFile& file, std::string_view contents, size_t offset, std::string message)
+static void addError(MountsFile& file, std::string_view contents, size_t offset, std::string message)
 {
     size_t line = 1;
     size_t column = 1;
@@ -38,7 +38,7 @@ static void addProblem(MountsFile& file, std::string_view contents, size_t offse
             column++;
         }
     }
-    file.problems.push_back({line, column, std::move(message)});
+    file.errors.push_back({line, column, std::move(message)});
 }
 
 static void readAliases(MountsFile& file, std::string_view contents, const JsonValue& value, MountsAliasMap& aliases)
@@ -49,26 +49,26 @@ static void readAliases(MountsFile& file, std::string_view contents, const JsonV
 
         if (name == "mounts")
         {
-            addProblem(file, contents, member.offset, "alias 'mounts' is reserved");
+            addError(file, contents, member.offset, "alias 'mounts' is reserved");
             continue;
         }
 
         if (!Luau::isValidAlias(member.key))
         {
-            addProblem(file, contents, member.offset, "invalid alias '" + member.key + "'");
+            addError(file, contents, member.offset, "invalid alias '" + member.key + "'");
             continue;
         }
 
         if (aliases.contains(name))
         {
-            addProblem(file, contents, member.offset, "duplicate alias '" + member.key + "'");
+            addError(file, contents, member.offset, "duplicate alias '" + member.key + "'");
             aliases[name] = std::nullopt;
             continue;
         }
 
         if (member.value.kind != JsonValue::Kind::String)
         {
-            addProblem(file, contents, member.value.offset, "alias '" + member.key + "' must be a string");
+            addError(file, contents, member.value.offset, "alias '" + member.key + "' must be a string");
             aliases[name] = std::nullopt;
             continue;
         }
@@ -77,7 +77,7 @@ static void readAliases(MountsFile& file, std::string_view contents, const JsonV
     }
 }
 
-static std::optional<std::string> findReferenceProblem(const MountsFile& file, const MountsAliasMap& aliases, std::string_view value)
+static std::optional<std::string> findReferenceError(const MountsFile& file, const MountsAliasMap& aliases, std::string_view value)
 {
     if (value.empty() || value[0] != '@')
         return std::nullopt;
@@ -119,9 +119,9 @@ static void checkAliasReferences(MountsFile& file, std::string_view contents, co
         if (!aliasValue || !*aliasValue || member.value.kind != JsonValue::Kind::String)
             continue;
 
-        if (std::optional<std::string> problem = findReferenceProblem(file, aliases, **aliasValue))
+        if (std::optional<std::string> error = findReferenceError(file, aliases, **aliasValue))
         {
-            addProblem(file, contents, member.value.offset, "alias '" + member.key + "' " + *problem);
+            addError(file, contents, member.value.offset, "alias '" + member.key + "' " + *error);
             *aliasValue = std::nullopt;
         }
     }
@@ -134,13 +134,13 @@ static Mount readMount(MountsFile& file, std::string_view contents, const JsonMe
 
     if (member.value.kind != JsonValue::Kind::Object)
     {
-        addProblem(file, contents, member.value.offset, "mount '" + member.key + "' must be an object");
+        addError(file, contents, member.value.offset, "mount '" + member.key + "' must be an object");
         return mount;
     }
 
     const JsonValue* source = member.value.find("source");
     if (!source || source->kind != JsonValue::Kind::String)
-        addProblem(file, contents, source ? source->offset : member.value.offset, "mount '" + member.key + "' must have a string 'source'");
+        addError(file, contents, source ? source->offset : member.value.offset, "mount '" + member.key + "' must have a string 'source'");
     else
         mount.source = source->string;
 
@@ -150,7 +150,7 @@ static Mount readMount(MountsFile& file, std::string_view contents, const JsonMe
 
     if (aliases->kind != JsonValue::Kind::Object)
     {
-        addProblem(file, contents, aliases->offset, "'aliases' of mount '" + member.key + "' must be an object");
+        addError(file, contents, aliases->offset, "'aliases' of mount '" + member.key + "' must be an object");
         mount.source = std::nullopt;
         return mount;
     }
@@ -167,13 +167,13 @@ static void readMounts(MountsFile& file, std::string_view contents, const JsonVa
 
         if (!Luau::isValidAlias(member.key))
         {
-            addProblem(file, contents, member.offset, "invalid mount key '" + member.key + "'");
+            addError(file, contents, member.offset, "invalid mount key '" + member.key + "'");
             continue;
         }
 
         if (Mount* existing = file.mounts.find(key))
         {
-            addProblem(file, contents, member.offset, "duplicate mount key '" + member.key + "'");
+            addError(file, contents, member.offset, "duplicate mount key '" + member.key + "'");
             existing->source = std::nullopt;
             continue;
         }
@@ -202,28 +202,28 @@ MountsFile parseMountsFile(std::string_view contents)
     Lute::Result<JsonValue, Lute::JsonError> parsed = Lute::parseJson(contents);
     if (!parsed.ok())
     {
-        addProblem(file, contents, parsed.error().offset, parsed.error().message);
+        addError(file, contents, parsed.error().offset, parsed.error().message);
         return file;
     }
 
     const JsonValue& root = parsed.value();
     if (root.kind != JsonValue::Kind::Object)
     {
-        addProblem(file, contents, root.offset, "expected an object");
+        addError(file, contents, root.offset, "expected an object");
         return file;
     }
 
     const JsonValue* mounts = root.find("mounts");
     if (mounts && mounts->kind != JsonValue::Kind::Object)
     {
-        addProblem(file, contents, mounts->offset, "'mounts' must be an object");
+        addError(file, contents, mounts->offset, "'mounts' must be an object");
         return file;
     }
 
     const JsonValue* aliases = root.find("aliases");
     if (aliases && aliases->kind != JsonValue::Kind::Object)
     {
-        addProblem(file, contents, aliases->offset, "'aliases' must be an object");
+        addError(file, contents, aliases->offset, "'aliases' must be an object");
         return file;
     }
 
