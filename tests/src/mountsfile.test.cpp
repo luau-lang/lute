@@ -106,6 +106,34 @@ TEST_CASE("mountsfile_treats_case_insensitive_duplicates_as_errors")
     CHECK_FALSE(*file.aliases.find("db"));
 }
 
+TEST_CASE("mountsfile_broken_entries_still_catch_later_duplicates")
+{
+    MountsFile file = parseMountsFile(R"({
+        "mounts": { "A": "./a", "a": { "source": "./b" } },
+        "aliases": { "B": 5, "b": "./b" }
+    })");
+
+    REQUIRE_EQ(file.errors.size(), 4);
+    CHECK_EQ(file.errors[1].message, "duplicate mount key 'a'");
+    CHECK_EQ(file.errors[3].message, "duplicate alias 'b'");
+    CHECK_FALSE(file.mounts.find("a")->source);
+    CHECK_FALSE(*file.aliases.find("b"));
+}
+
+TEST_CASE("mountsfile_reports_each_broken_alias_once")
+{
+    MountsFile file = parseMountsFile(R"({
+        "mounts": { "A": { "source": "./a", "aliases": { "Number": 5, "Chain": "@Number/x" } } },
+        "aliases": { "Number": 5, "Chain": "@Number/x" }
+    })");
+
+    REQUIRE_EQ(file.errors.size(), 2);
+    CHECK_EQ(file.errors[0].message, "alias 'Number' must be a string");
+    CHECK_EQ(file.errors[1].message, "alias 'Number' must be a string");
+    CHECK_EQ(*file.aliases.find("chain"), "@Number/x");
+    CHECK_EQ(*file.mounts.find("a")->aliases.find("chain"), "@Number/x");
+}
+
 TEST_CASE("mountsfile_validates_alias_references")
 {
     MountsFile file = parseMountsFile(R"({
