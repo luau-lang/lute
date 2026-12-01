@@ -1,5 +1,5 @@
-local divideByZero = require("../../lute/cli/commands/lint/rules/divide_by_zero")
-local suppression = require("../../lute/cli/commands/lint/suppression")
+local divideByZero = require("../../../lute/cli/commands/lint/rules/divide_by_zero")
+local suppression = require("../../../lute/cli/commands/lint/suppression")
 local syntax = require("@std/syntax")
 local test = require("@std/test")
 
