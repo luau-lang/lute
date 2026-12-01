@@ -38,6 +38,7 @@ target_sources(Lute.Test PRIVATE
     src/staticrequires.test.cpp
     src/stdsystem.test.cpp
     src/typecheck.test.cpp
+    src/typechecker.test.cpp
     src/debug.test.cpp)
 
 set_target_properties(Lute.Test PROPERTIES OUTPUT_NAME lute-tests)

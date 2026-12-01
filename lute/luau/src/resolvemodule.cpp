@@ -119,10 +119,33 @@ std::optional<std::string> FileVfsContext::getConfig() const
 
 struct LuteTypeCheckVfs
 {
+    explicit LuteTypeCheckVfs(const SourceOverrides* sources)
+        : fileVfs(
+              [sources](const std::string& path)
+              {
+                  return (sources && sources->count(path)) || isFile(path);
+              },
+              [sources](const std::string& path)
+              {
+                  if (sources)
+                  {
+                      const std::string prefix = path + "/";
+                      for (const auto& [name, _] : *sources)
+                          if (name.compare(0, prefix.size(), prefix) == 0)
+                              return true;
+                  }
+                  return isDirectory(path);
+              }
+          )
+        , sources(sources)
+    {
+    }
+
     FileVfs fileVfs;
     StdLibVfs stdLibVfs;
     LuteVfs luteVfs;
     BatteriesVfs batteriesVfs;
+    const SourceOverrides* sources;
 
     enum class VFSType
     {
@@ -223,6 +246,13 @@ struct LuteTypeCheckVfs
         if (identifier.empty())
             return std::nullopt;
 
+        if (sources)
+        {
+            auto it = sources->find(identifier);
+            if (it != sources->end())
+                return it->second;
+        }
+
         switch (vfsType)
         {
         case VFSType::Std:
@@ -240,8 +270,9 @@ struct LuteTypeCheckVfs
 class LuteTypeCheckContext : public Luau::Require::NavigationContext
 {
 public:
-    LuteTypeCheckContext(std::string requirerChunkname)
-        : requirerChunkname(std::move(requirerChunkname))
+    LuteTypeCheckContext(std::string requirerChunkname, const SourceOverrides* sources)
+        : vfs(sources)
+        , requirerChunkname(std::move(requirerChunkname))
     {
     }
 
@@ -348,7 +379,12 @@ std::optional<std::string> resolveModule(std::string requirePath, std::string re
     return absolutePath;
 }
 
-std::optional<ResolvedModule> resolveForTypeCheck(std::string requirePath, std::string requirerChunkname, std::string* error)
+std::optional<ResolvedModule> resolveForTypeCheck(
+    std::string requirePath,
+    std::string requirerChunkname,
+    std::string* error,
+    const SourceOverrides* sources
+)
 {
     if (requirerChunkname.empty() || requirerChunkname[0] != '@')
     {
@@ -357,7 +393,7 @@ std::optional<ResolvedModule> resolveForTypeCheck(std::string requirePath, std::
         return std::nullopt;
     }
 
-    LuteTypeCheckContext context{requirerChunkname};
+    LuteTypeCheckContext context{requirerChunkname, sources};
     ErrorCapturer errorCapturer{};
 
     Luau::Require::Navigator navigator{context, errorCapturer};

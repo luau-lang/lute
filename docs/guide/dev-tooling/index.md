@@ -8,6 +8,13 @@ We've invested considerable effort in the developer tooling experience for users
 writing Luau with Lute. This section summarizes some of the tools you may want
 to consider using on a day to day basis.
 
+## [Language Server](../../cli/lsp)
+
+`lute lsp` provides diagnostics, go to definition, hover, completion, signature
+help, document symbols, and local references and rename. Configure your editor's
+LSP client to run `lute lsp` for Luau files. Lute's builtin libraries and project
+require aliases work without a separate setup step.
+
 ## [Testing](../../cli/test)
 
 `lute test` is a builtin utility for discovering and running tests. Tests are

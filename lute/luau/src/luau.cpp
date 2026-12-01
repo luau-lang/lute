@@ -5,6 +5,7 @@
 #include "lute/runtime.h"
 #include "lute/tcmoduleresolver.h"
 #include "lute/type.h"
+#include "lute/typechecker.h"
 
 #include "Luau/Ast.h"
 #include "Luau/BuiltinDefinitions.h"
@@ -135,6 +136,7 @@ int typeofModule_luau(lua_State* L)
 // perform type mt registration, etc
 static int initLuauLibrary(lua_State* L)
 {
+    registerTypeChecker(L);
     luaL_newmetatable(L, kCompileResultType);
 
     // Set __type
@@ -160,6 +162,7 @@ const luaL_Reg LuauLib::lib[] = {
     {"load", luau::load_luau},
     {"resolveModule", resolveModule_luau},
     {"typeofModule", luau::typeofModule_luau},
+    {"typechecker", newTypeChecker},
     {nullptr, nullptr},
 };
 

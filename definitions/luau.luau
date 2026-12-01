@@ -92,4 +92,57 @@ function luau.typeofModule(modulepath: string): TypePack?
 	error("not implemented")
 end
 
+--- A zero-based source position. Columns count UTF-8 bytes, as in the Luau AST.
+export type position = { line: number, column: number }
+--- A half-open source range (the end position is excluded).
+export type range = { begin: position, ["end"]: position }
+export type location = { module: string, range: range }
+export type diagnostic = {
+	module: string,
+	range: range,
+	message: string,
+	code: string,
+	severity: "error" | "warning",
+}
+export type hover = { type: string, range: range }
+export type binding = { name: string, range: range }
+export type completion = {
+	label: string,
+	kind: "variable" | "function" | "property" | "type" | "keyword" | "module" | "string",
+	detail: string,
+	deprecated: boolean,
+}
+export type symbol = { name: string, kind: "variable" | "function" | "type", range: range, selection: range }
+export type signature = { label: string, parameters: { string }, activeparameter: number }
+export type typecheckeroptions = { rootpath: string?, configpath: string? }
+
+--- A persistent analysis session. Results are snapshots and remain valid after edits.
+--- Paths are absolute or relative to the current directory; embedded modules use @std/... or @lute/....
+export type typechecker = {
+	--- Overrides a module's source, invalidating its dependents. Pass nil to read it from disk again.
+	setsource: (self: typechecker, path: string, source: string?) -> (),
+	--- Invalidates cached analysis after a filesystem change. Open source overrides take precedence over disk.
+	invalidate: (self: typechecker, path: string) -> (),
+	--- Reads the effective source, including overrides and embedded library modules.
+	source: (self: typechecker, path: string) -> string?,
+	--- Checks a module and its dependencies; returns this module's diagnostics and configuration errors.
+	check: (self: typechecker, path: string) -> { diagnostic },
+	hover: (self: typechecker, path: string, position: position) -> hover?,
+	definition: (self: typechecker, path: string, position: position) -> { location },
+	complete: (self: typechecker, path: string, position: position) -> { completion },
+	--- Finds references to a local binding, respecting shadowing and imported type prefixes.
+	references: (self: typechecker, path: string, position: position, includedeclaration: boolean?) -> { location },
+	localbinding: (self: typechecker, path: string, position: position) -> binding?,
+	--- Returns local binding occurrences to edit. Rejects invalid identifiers and conflicting names.
+	rename: (self: typechecker, path: string, position: position, newname: string) -> { location },
+	symbols: (self: typechecker, path: string) -> { symbol },
+	signatures: (self: typechecker, path: string, position: position) -> { signature },
+}
+
+--- Creates a typechecker using Lute's builtins, require resolution, and project configuration.
+--- rootpath selects where to search for lute.check.definitions; configpath explicitly selects its config file.
+function luau.typechecker(options: typecheckeroptions?): typechecker
+	error("not implemented")
+end
+
 return luau

@@ -47,6 +47,7 @@ Commands:
 	debug           Debug a Luau script.
 	format          Format specified Luau files. (experimental)
 	lint            Run linting rules on specified Luau files.
+	lsp             Start the Luau language server over stdio.
 	self            Manage the host lute installation in ~/.lute (install/update/uninstall).
 	setup           Generate type definition files for the language server.
 	transform       Run a specified code transformation on specified Luau files.
@@ -66,6 +67,10 @@ Compile Options:
 Debug Options:
 	lute debug serve
 		Serves a DAP server for Luau for use with a development environment.
+
+Language Server Options:
+	lute lsp [--stdio]
+		Serves the Language Server Protocol for Luau editors over standard input/output.
 
 Format Options: (experimental)
 	lute format [options...] [paths...]
