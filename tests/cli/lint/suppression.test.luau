@@ -25,6 +25,23 @@ local function reportedLines(source: string, otherRule: string?): ({ number }, {
 	return lines, otherLines
 end
 
+local function isSuppressedAt(
+	source: string,
+	beginLine: number,
+	beginColumn: number,
+	endLine: number,
+	endColumn: number
+): boolean
+	local isSuppressed = suppression.checker(syntax.parse(source).root)
+	local location = syntax.span.create({
+		beginLine = beginLine,
+		beginColumn = beginColumn,
+		endLine = endLine,
+		endColumn = endColumn,
+	})
+	return isSuppressed({ lintname = "divide_by_zero", location = location, message = "", severity = "warning" })
+end
+
 test.suite("lint suppression", function(suite)
 	suite:case("lute-lint-ignore covers the next statement, for the rule it names", function(assert)
 		local lines, otherLines = reportedLines(
@@ -111,14 +128,18 @@ local b = 2 / 0
 		assert.eq(lines[120], 122)
 	end)
 
-	suite:case("a zero-width violation at the end of a statement belongs to that statement", function(assert)
-		local parsed = syntax.parse("-- lute-lint-ignore(divide_by_zero)\nlocal a = 1\nlocal b = 2")
-		local isSuppressed = suppression.checker(parsed.root)
-		local location = syntax.span.create({ beginLine = 2, beginColumn = 12, endLine = 2, endColumn = 12 })
+	suite:case("a zero-width violation at the start or end of a statement belongs to that statement", function(assert)
+		local source = "local a = 1\n-- lute-lint-ignore(divide_by_zero)\nlocal b = 2\nlocal c = 3"
 
-		assert.eq(
-			isSuppressed({ lintname = "divide_by_zero", location = location, message = "", severity = "warning" }),
-			true
-		)
+		assert.eq(isSuppressedAt(source, 3, 1, 3, 1), true)
+		assert.eq(isSuppressedAt(source, 3, 12, 3, 12), true)
+	end)
+
+	suite:case("a violation covering several statements uses the directive on any of them", function(assert)
+		local onFirst = "local a = 1\n-- lute-lint-ignore(divide_by_zero)\nlocal b = 2\nlocal c = 3"
+		local onSecond = "local a = 1\nlocal b = 2\n-- lute-lint-ignore(divide_by_zero)\nlocal c = 3"
+
+		assert.eq(isSuppressedAt(onFirst, 3, 1, 4, 12), true)
+		assert.eq(isSuppressedAt(onSecond, 2, 1, 4, 12), true)
 	end)
 end)
