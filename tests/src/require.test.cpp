@@ -235,24 +235,13 @@ TEST_CASE_FIXTURE(LuteFixture, "require_by_string_semantics_in_cli")
     }
 }
 
-static bool createSymlink(const std::string& target, const std::string& linkPath, bool isDirectory)
-{
-    uv_fs_t req;
-    int result = uv_fs_symlink(uv_default_loop(), &req, target.c_str(), linkPath.c_str(), isDirectory ? UV_FS_SYMLINK_DIR : 0, nullptr);
-    uv_fs_req_cleanup(&req);
-    return result == 0;
-}
-
 TEST_CASE_FIXTURE(LuteFixture, "require_through_symlinks")
 {
     auto tmpDirResult = uvutils::getStringFromUv(uv_os_tmpdir);
     REQUIRE(tmpDirResult.get_if<std::string>() != nullptr);
 
-    std::string rootTemplate = joinPaths(*tmpDirResult.get_if<std::string>(), "lute_require_symlinks_XXXXXX");
-    uv_fs_t mkdtempReq;
-    REQUIRE(uv_fs_mkdtemp(uv_default_loop(), &mkdtempReq, rootTemplate.c_str(), nullptr) == 0);
-    std::string root = mkdtempReq.path;
-    uv_fs_req_cleanup(&mkdtempReq);
+    std::string root = joinPaths(*tmpDirResult.get_if<std::string>(), "lute_require_symlinks_" + std::to_string(uv_os_getpid()));
+    REQUIRE(Lute::createDirectory(root));
 
     std::string store = joinPaths(root, "store");
     std::string project = joinPaths(root, "project");
@@ -276,9 +265,9 @@ TEST_CASE_FIXTURE(LuteFixture, "require_through_symlinks")
 
     std::string packageLink = joinPaths(project, "Packages/dep");
     std::string moduleLink = joinPaths(project, "module.luau");
-    REQUIRE(createSymlink(joinPaths(store, "dep"), packageLink, true));
-    REQUIRE(createSymlink(joinPaths(store, "module.luau"), moduleLink, false));
-    REQUIRE(createSymlink(project, projectLink, true));
+    REQUIRE(Lute::createSymlink(joinPaths(store, "dep"), packageLink, true));
+    REQUIRE(Lute::createSymlink(joinPaths(store, "module.luau"), moduleLink, false));
+    REQUIRE(Lute::createSymlink(project, projectLink, true));
 
     char executablePlaceholder[] = "lute";
     auto runEntry = [&](std::string entry)
