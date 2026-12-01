@@ -24,23 +24,21 @@ std::string toLower(std::string_view str)
 
 static void addProblem(MountsFile& file, std::string_view contents, size_t offset, std::string message)
 {
-    MountsFileProblem problem;
-    problem.line = 1;
-    problem.column = 1;
+    size_t line = 1;
+    size_t column = 1;
     for (size_t i = 0; i < offset && i < contents.size(); i++)
     {
         if (contents[i] == '\n')
         {
-            problem.line++;
-            problem.column = 1;
+            line++;
+            column = 1;
         }
         else
         {
-            problem.column++;
+            column++;
         }
     }
-    problem.message = std::move(message);
-    file.problems.push_back(std::move(problem));
+    file.problems.push_back({line, column, std::move(message)});
 }
 
 static void readAliases(MountsFile& file, std::string_view contents, const JsonValue& value, MountsAliasMap& aliases)
