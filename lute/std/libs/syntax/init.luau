@@ -23,6 +23,11 @@ function span.subsumes(haystack: Span, needle: Span): boolean
 		)
 end
 
+--- Returns `true` if `a` ends before `b` begins. Spans that touch, where `a` ends at the position `b` begins, return `false`.
+function span.endsBefore(a: Span, b: Span): boolean
+	return a.endLine < b.beginLine or (a.endLine == b.beginLine and a.endColumn < b.beginColumn)
+end
+
 export type Whitespace = cst.Whitespace
 export type SingleLineComment = cst.SingleLineComment
 export type MultiLineComment = cst.MultiLineComment

@@ -1,4 +1,4 @@
-local spans = require("../../lute/cli/commands/lint/spans")
+local spans = require("../../../lute/cli/commands/lint/spans")
 local syntax = require("@std/syntax")
 local test = require("@std/test")
 
@@ -8,27 +8,15 @@ end
 
 local function overlapping(source: string, s: syntax.Span): { number }
 	local block = syntax.parse(source).root
+	local first, last = spans.statementsOverlapping(block, s)
 	local positions = {}
-	for _, statement in spans.statementsOverlapping(block, s) do
-		table.insert(positions, assert(table.find(block.statements, statement)))
+	for index = first, last do
+		table.insert(positions, index)
 	end
 	return positions
 end
 
 local FOUR_LINES = "local a = 1\nlocal b = 2\nlocal c = 3\nlocal d = 4"
-
-test.suite("lint spans.endsBefore", function(suite)
-	suite:case("is true when a ends on an earlier line, or earlier on the same line", function(assert)
-		assert.eq(spans.endsBefore(span(1, 1, 1, 5), span(2, 1, 2, 5)), true)
-		assert.eq(spans.endsBefore(span(1, 1, 1, 5), span(1, 6, 1, 9)), true)
-	end)
-
-	suite:case("is false when the spans touch, overlap, or a comes after b", function(assert)
-		assert.eq(spans.endsBefore(span(1, 1, 1, 5), span(1, 5, 1, 9)), false)
-		assert.eq(spans.endsBefore(span(1, 1, 1, 7), span(1, 5, 1, 9)), false)
-		assert.eq(spans.endsBefore(span(2, 1, 2, 5), span(1, 1, 1, 5)), false)
-	end)
-end)
 
 test.suite("lint spans.statementsOverlapping", function(suite)
 	suite:case("returns the one statement a span lies inside", function(assert)

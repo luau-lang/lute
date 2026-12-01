@@ -89,9 +89,12 @@ local function violationIsSuppressed(
 	local suppressionVisitor = visitor.create(nodeIsSuppressed, { visitOnEnd = false })
 	suppressionVisitor.visitStatBlock = function(block: syntax.CstStatBlock): boolean
 		if nodeIsSuppressed(block) then
-			for _, statement in spans.statementsOverlapping(block, violation.location) do
-				visitor.visitStatement(statement, suppressionVisitor)
+			-- Statements that don't overlap the violation can't change whether it's suppressed, so skipping them is safe.
+			local first, last = spans.statementsOverlapping(block, violation.location)
+			for index = first, last do
+				visitor.visitStatement(block.statements[index], suppressionVisitor)
 			end
+			suppressionVisitor.visitStatBlockEnd(block)
 		end
 		return false
 	end
