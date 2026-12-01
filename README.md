@@ -63,13 +63,21 @@ page, and place it wherever you'd like.
 
 The simplest way to build `lute` without a version of `lute` already present is by bootstrapping it yourself. Toward
 that end, we provide a small, easily auditable shell script `./tools/bootstrap.sh` that will perform the entire build
-process in sequence for a totally fresh build. This entails first building a debug version of `lute` called `lute0`
+process in sequence for a totally fresh build. This entails first building a minimal version of `lute` called `lute0`
 without any of the CLI commands implemented in Luau, and without the standard library embedded into the executable. We
 can then use `lute0` to run `luthier`, perform the requisite code generation step, and then build a fresh release
-version of `lute`. The script supports a single command-line option `--install` which can be used to install this
+version of `lute`. The `--install` option can be used to install this
 release executable to a desired location on your machine. By default, this is `$HOME/.lute/bin/lute`, but the script
 will provide a prompt during its execution about where `lute` should be placed. In order to then use this `lute`
 executable, please ensure that it is accessible on your `$PATH`.
+
+The `--bootstrap-only` option stops after producing `build/lute0` (`build/lute0.exe` on Windows). CI uses this option
+for the `ci` configuration, then uses `lute0` to build the final target directly:
+
+```bash
+./tools/bootstrap.sh --with-ccache --build-debug --bootstrap-only
+./build/lute0 tools/luthier.luau build Lute.CLI --config ci --with-ccache
+```
 
 For subsequent builds, you can use your current copy of `lute` to invoke `luthier` directly to perform clean or
 incremental builds of the CLI executable or the test suite:
@@ -80,6 +88,14 @@ lute tools/luthier.luau build --clean {lute | Lute.CLI | Lute.Test}
 # or referring directly to a specific location...
 /path/to/lute tools/luthier.luau build --clean {lute | Lute.CLI | Lute.Test}
 # you can also use `run`, instead of `build`, to also invoke the appropriate executable afterwards!
+```
+
+Use `--config ci` for optimized test builds with address and undefined-behavior sanitizers on supported compilers
+(currently GCC and Clang, excluding MSVC). This configuration uses Release compiler flags without the size/LTO
+optimizations and keeps its artifacts in a separate `ci` build directory:
+
+```bash
+lute tools/luthier.luau build Lute.CLI --config ci
 ```
 
 ### Building Lute with a toolchain manager
