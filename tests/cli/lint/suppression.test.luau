@@ -110,4 +110,15 @@ local b = 2 / 0
 		assert.eq(lines[119], 119)
 		assert.eq(lines[120], 122)
 	end)
+
+	suite:case("a zero-width violation at the end of a statement belongs to that statement", function(assert)
+		local parsed = syntax.parse("-- lute-lint-ignore(divide_by_zero)\nlocal a = 1\nlocal b = 2")
+		local isSuppressed = suppression.checker(parsed.root)
+		local location = syntax.span.create({ beginLine = 2, beginColumn = 12, endLine = 2, endColumn = 12 })
+
+		assert.eq(
+			isSuppressed({ lintname = "divide_by_zero", location = location, message = "", severity = "warning" }),
+			true
+		)
+	end)
 end)
