@@ -1,8 +1,26 @@
-local spans = require("./spans")
 local syntax = require("@std/syntax")
 local triviaUtils = require("@std/syntax/utils/trivia")
 local types = require("@lint")
 local visitor = require("@std/syntax/visitor")
+
+local function statementsOverlapping(block: syntax.CstStatBlock, span: syntax.Span): (number, number)
+	local statements = block.statements
+	local low, high = 1, #statements + 1
+	while low < high do
+		local middle = (low + high) // 2
+		if syntax.span.endsBefore(statements[middle].location, span) then
+			low = middle + 1
+		else
+			high = middle
+		end
+	end
+
+	local last = low - 1
+	while last < #statements and not syntax.span.endsBefore(span, statements[last + 1].location) do
+		last += 1
+	end
+	return low, last
+end
 
 local function parseDirectives(node: syntax.CstNode): { [string]: boolean }
 	local directives: { [string]: boolean } = {}
@@ -89,9 +107,12 @@ local function violationIsSuppressed(
 	local suppressionVisitor = visitor.create(nodeIsSuppressed, { visitOnEnd = false })
 	suppressionVisitor.visitStatBlock = function(block: syntax.CstStatBlock): boolean
 		if nodeIsSuppressed(block) then
-			for _, statement in spans.statementsOverlapping(block, violation.location) do
-				visitor.visitStatement(statement, suppressionVisitor)
+			-- Statements that don't overlap the violation can't change whether it's suppressed, so skipping them is safe.
+			local first, last = statementsOverlapping(block, violation.location)
+			for index = first, last do
+				visitor.visitStatement(block.statements[index], suppressionVisitor)
 			end
+			suppressionVisitor.visitStatBlockEnd(block)
 		end
 		return false
 	end
