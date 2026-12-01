@@ -11,7 +11,7 @@
 using Lute::JsonMember;
 using Lute::JsonValue;
 
-static std::string toLower(std::string_view str)
+std::string toLower(std::string_view str)
 {
     std::string result(str);
     for (char& c : result)

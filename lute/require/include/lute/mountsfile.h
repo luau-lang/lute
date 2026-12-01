@@ -31,3 +31,4 @@ struct MountsFile
 };
 
 MountsFile parseMountsFile(std::string_view contents);
+std::string toLower(std::string_view str);
