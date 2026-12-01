@@ -1,23 +1,9 @@
 local fs = require("@std/fs")
-local internalTypes = require("../lute/cli/commands/lint/internaltypes")
 local lintCore = require("../lute/cli/commands/lint/lintCore")
 
-local rules = {
-	require("../lute/cli/commands/lint/rules/almost_swapped"),
-	require("../lute/cli/commands/lint/rules/constant_table_comparison"),
-	require("../lute/cli/commands/lint/rules/divide_by_zero"),
-	require("../lute/cli/commands/lint/rules/duplicate_keys"),
-	require("../lute/cli/commands/lint/rules/empty_if_block"),
-	require("../lute/cli/commands/lint/rules/global_function_in_scope"),
-	require("../lute/cli/commands/lint/rules/parenthesized_conditions"),
-	require("../lute/cli/commands/lint/rules/unused_variable"),
-}
 local RUNS = 5
 
-local configData: internalTypes.RuleConfigData = { ruleConfigs = {}, ruleIgnores = {}, globals = {} }
-for _, rule in rules do
-	configData.ruleConfigs[rule.name] = {}
-end
+local rules, configData = lintCore.initialize(nil, false, nil, false)
 
 local function generated(count: number, every: number, directiveEvery: number?): string
 	local lines = {}
