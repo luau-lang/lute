@@ -12,7 +12,7 @@ using MountsAliasMap = Luau::DenseHashMap<std::string, std::optional<std::string
 struct Mount
 {
     std::string key;
-    std::optional<std::string> source;
+    std::optional<std::string> source = std::nullopt;
     MountsAliasMap aliases;
 };
 
