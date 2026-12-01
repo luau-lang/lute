@@ -14,7 +14,6 @@ TEST_CASE("mountsfile_parses_mounts_and_aliases")
         "aliases": { "Database": "@mounts/MySQL-1/src", "Db": "@Database" }
     })");
 
-    CHECK(file.isValid);
     CHECK(file.problems.empty());
 
     const Mount* mysql = file.mounts.find("mysql-1");
@@ -33,8 +32,8 @@ TEST_CASE("mountsfile_treats_invalid_json_as_a_broken_file")
     {
         CAPTURE(contents);
         MountsFile file = parseMountsFile(contents);
-        CHECK_FALSE(file.isValid);
         CHECK_EQ(file.problems.size(), 1);
+        CHECK(file.mounts.empty());
         CHECK(file.aliases.empty());
     }
 }
@@ -55,7 +54,6 @@ TEST_CASE("mountsfile_accepts_any_json_values_and_ignores_unknown_fields")
         "mounts": { "A": { "source": "./a", "integrity": null, "tags": [true, false, -0.25] } }
     })");
 
-    CHECK(file.isValid);
     CHECK(file.problems.empty());
     CHECK_EQ(file.mounts.find("a")->source, "./a");
 }
@@ -66,8 +64,9 @@ TEST_CASE("mountsfile_rejects_wrongly_shaped_files")
     {
         CAPTURE(contents);
         MountsFile file = parseMountsFile(contents);
-        CHECK_FALSE(file.isValid);
         CHECK_EQ(file.problems.size(), 1);
+        CHECK(file.mounts.empty());
+        CHECK(file.aliases.empty());
     }
 }
 
@@ -84,7 +83,6 @@ TEST_CASE("mountsfile_breaks_only_malformed_entries")
         "aliases": { "Good": "@mounts/Good", "Number": 5 }
     })");
 
-    CHECK(file.isValid);
     CHECK_EQ(file.problems.size(), 5);
     CHECK_EQ(file.mounts.find("good")->source, "./good");
     CHECK_FALSE(file.mounts.contains("bad/key"));

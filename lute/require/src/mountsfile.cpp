@@ -43,14 +43,6 @@ static void addProblem(MountsFile& file, std::string_view contents, size_t offse
     file.problems.push_back(std::move(problem));
 }
 
-static void invalidate(MountsFile& file, std::string_view contents, size_t offset, std::string message)
-{
-    addProblem(file, contents, offset, std::move(message));
-    file.isValid = false;
-    file.mounts.clear();
-    file.aliases.clear();
-}
-
 static void readAliases(MountsFile& file, std::string_view contents, const JsonValue& value, MountsAliasMap& aliases)
 {
     for (const JsonMember& member : value.object)
@@ -206,28 +198,28 @@ MountsFile parseMountsFile(std::string_view contents)
     Lute::Result<JsonValue, Lute::JsonError> parsed = Lute::parseJson(contents);
     if (!parsed.ok())
     {
-        invalidate(file, contents, parsed.error().offset, parsed.error().message);
+        addProblem(file, contents, parsed.error().offset, parsed.error().message);
         return file;
     }
 
     const JsonValue& root = parsed.value();
     if (root.kind != JsonValue::Kind::Object)
     {
-        invalidate(file, contents, root.offset, "expected an object");
+        addProblem(file, contents, root.offset, "expected an object");
         return file;
     }
 
     const JsonValue* mounts = root.find("mounts");
     if (mounts && mounts->kind != JsonValue::Kind::Object)
     {
-        invalidate(file, contents, mounts->offset, "'mounts' must be an object");
+        addProblem(file, contents, mounts->offset, "'mounts' must be an object");
         return file;
     }
 
     const JsonValue* aliases = root.find("aliases");
     if (aliases && aliases->kind != JsonValue::Kind::Object)
     {
-        invalidate(file, contents, aliases->offset, "'aliases' must be an object");
+        addProblem(file, contents, aliases->offset, "'aliases' must be an object");
         return file;
     }
 

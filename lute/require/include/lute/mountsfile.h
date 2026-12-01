@@ -25,7 +25,6 @@ struct MountsFileProblem
 
 struct MountsFile
 {
-    bool isValid = true;
     Luau::DenseHashMap<std::string, Mount> mounts;
     MountsAliasMap aliases;
     std::vector<MountsFileProblem> problems;
