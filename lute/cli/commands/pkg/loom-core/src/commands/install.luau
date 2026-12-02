@@ -119,6 +119,15 @@ local function install(...: string)
 		end
 	end
 
+	if locked then
+		local rootManifestPath = path.format(path.join(rootDirectory, "pkg.luau"))
+		local satisfied, reason =
+			lockfile.satisfiesManifest(lock, manifest.parseFile(rootManifestPath), rootDirectory, excludeDev)
+		if not satisfied then
+			error(`--locked: lockfile does not satisfy manifest ({reason}). Run \`lute pkg install\` to update.`)
+		end
+	end
+
 	if not locked then
 		lock = lockfile.withExports(lock, registryExports)
 		lockfile.writeFile(path.format(path.join(rootDirectory, "pkg.lock.luau")), lock)

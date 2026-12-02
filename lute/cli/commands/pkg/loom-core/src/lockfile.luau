@@ -1,5 +1,4 @@
 local fs = require("@std/fs")
-local exportValidation = require("./exportvalidation")
 local luau = require("@std/luau")
 local manifest = require("./manifest")
 local path = require("@std/path")
@@ -294,7 +293,8 @@ local function expectedSourceInstallPath(
 			return nil, `github revision missing: {key}`, nil
 		end
 		checkoutDirectory = store.getPackagePath(store.getGitHubCheckoutKey(pkg.source, pkg.rev))
-		-- verify checkout directory actually exists
+		-- If local github cache is missing, don't treat exports as nil, use the locked map. 
+		-- then verify export after install step.
 		if not fs.exists(checkoutDirectory) then
 			local checkoutPath = store.toStorePath(store.getGitHubCheckoutKey(pkg.source, pkg.rev))
 			if
@@ -303,7 +303,7 @@ local function expectedSourceInstallPath(
 			then
 				return nil, `github store path changed: {key}`, nil
 			end
-			return pkg.installPath, nil, nil
+			return pkg.installPath, nil, pkg.exports
 		end
 		selectedDirectory = checkoutDirectory
 		-- revalidate target not changed to leave checkout
@@ -341,8 +341,6 @@ local function expectedSourceInstallPath(
 	if not fs.exists(importRoot) or fs.type(importRoot) ~= "dir" then
 		return nil, `package '{pkg.name}' content root is not a directory: {importRoot}`, nil
 	end
-	exportValidation.validateDirectory(packageManifest.package.exports, importRoot, manifestPath)
-
 	-- for path, return import root relative to the project "../pathpkg/src"
 	if pkg.sourceKind == "path" then
 		return path.posix.format({

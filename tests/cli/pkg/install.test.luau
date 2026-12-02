@@ -288,7 +288,7 @@ test.suite("LutePkgInstall", function(suite)
 		assert.strContains(result.stderr, "--locked: lockfile does not satisfy manifest (new dependency: lib)")
 	end)
 
-	suite:case("restoresMissingGitHubArtifactFromReusedLockfile", function(assert)
+	suite:case("materializesMissingGitHubArtifactBeforeValidatingLockedExports", function(assert)
 		local source = "https://github.com"
 		local rev = "missing-artifact"
 		local key = `github@{rev}`
@@ -316,6 +316,7 @@ test.suite("LutePkgInstall", function(suite)
 				'\t\t\tsourceKind = "github",\n',
 				`\t\t\tinstallPath = "{store.getGitHubInstallPath(source, rev, nil)}",\n`,
 				"\t\t\tdependencies = {},\n",
+				'\t\t\texports = { Public = "implementation" },\n',
 				"\t\t},\n",
 				"\t},\n",
 				"\tdependencies = {\n",
@@ -334,7 +335,7 @@ test.suite("LutePkgInstall", function(suite)
 
 		-- This source is deliberately not a valid GitHub repository URL. A successful
 		-- install would mean the reused-lockfile path skipped restoring the GitHub artifact.
-		local result = runWithEnv(workingDirectory, env)
+		local result = runWithEnv(workingDirectory, env, { "--locked" })
 		assert.eq(result.exitcode, 1)
 		assert.strContains(result.stderr, "Unsupported GitHub source URL")
 	end)
