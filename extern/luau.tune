@@ -1,6 +1,6 @@
 [dependency]
 name = "luau"
-remote = "https://github.com/luau-lang/luau.git"
-branch = "0.748"
-revision = "3d91c9d5c280c95bfc4be63aac46012cf861d394"
+remote = "https://github.com/BitwiseAndrea/luau.git"
+branch = "require-memory-source"
+revision = "fd37216eefd7eb7b4edf8e32d482456ca622e866"
 patches = []
