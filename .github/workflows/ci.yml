@@ -299,6 +299,11 @@ jobs:
             "https://api.github.com/repos/luau-lang/lute/actions/workflows/ci.yml/runs?branch=primary&status=completed&per_page=1" \
             | jq -r '.workflow_runs[0].conclusion')
 
+          # Treat a cancelled run the same as a failed one
+          if [[ "$LAST_STATUS" == "cancelled" ]]; then
+            LAST_STATUS="failure"
+          fi
+
           if [[ "$LAST_STATUS" == "${{ steps.aggregator.outputs.result }}" ]]; then
             echo "No status change detected. Skipping notification."
             exit 0
