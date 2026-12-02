@@ -573,6 +573,10 @@ local function getConfigureArguments()
 	if isCi then
 		-- Keep release optimization without the size/LTO pass, including on MSVC which skips our sanitizer flags.
 		table.insert(configArgs, "-DLUTE_OPTIMIZE_SIZE=OFF")
+		-- CMake applies this debug format only to MSVC-compatible compilers
+		-- We need to pass compiler flag /Z7 to enable embedded debug information on MSVC for use by ccache
+		table.insert(configArgs, "-DCMAKE_POLICY_DEFAULT_CMP0141=NEW")
+		table.insert(configArgs, "-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded")
 	end
 
 	if isCi or args:has("enable-sanitizers") then

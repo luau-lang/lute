@@ -129,7 +129,7 @@ jobs:
         uses: ./.github/actions/setup-and-build
         with:
           target: Lute.Test
-          config: debug
+          config: ci
           options: ${{ matrix.options }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -163,7 +163,7 @@ jobs:
         uses: ./.github/actions/setup-and-build
         with:
           target: Lute.CLI
-          config: debug
+          config: ci
           options: ${{ matrix.options }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -198,7 +198,7 @@ jobs:
         uses: ./.github/actions/setup-and-build
         with:
           target: Lute.CLI
-          config: debug
+          config: ci
           options: ${{ matrix.options }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -217,7 +217,7 @@ jobs:
         uses: ./.github/actions/setup-and-build
         with:
           target: Lute.CLI
-          config: debug
+          config: ci
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run Lute Check
@@ -247,7 +247,7 @@ jobs:
         uses: ./.github/actions/setup-and-build
         with:
           target: Lute.CLI
-          config: debug
+          config: ci
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run Lute Format
