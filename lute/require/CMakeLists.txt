@@ -6,6 +6,7 @@ target_sources(Lute.Require PRIVATE
     include/lute/clivfs.h
     include/lute/filevfs.h
     include/lute/lutevfs.h
+    include/lute/memoryvfs.h
     include/lute/modulepath.h
     include/lute/options.h
     include/lute/packagerequirevfs.h
@@ -19,6 +20,7 @@ target_sources(Lute.Require PRIVATE
     src/clivfs.cpp
     src/filevfs.cpp
     src/lutevfs.cpp
+    src/memoryvfs.cpp
     src/modulepath.cpp
     src/options.cpp
     src/packagerequirevfs.cpp

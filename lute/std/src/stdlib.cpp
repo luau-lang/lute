@@ -22,3 +22,14 @@ StdLibModuleResult getStdLibModule(std::string_view path)
 
     return {StdLibModuleType::NotFound};
 }
+
+std::vector<StdLibFile> getStdLibFiles()
+{
+    std::vector<StdLibFile> files;
+    for (const auto& [path, contents] : lutestdlib)
+    {
+        if (contents != "#directory")
+            files.push_back({path, contents});
+    }
+    return files;
+}

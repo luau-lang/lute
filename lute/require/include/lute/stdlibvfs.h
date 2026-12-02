@@ -1,24 +1,9 @@
 #pragma once
 
-#include "lute/modulepath.h"
+#include "lute/memoryvfs.h"
 
-#include <optional>
-
-class StdLibVfs
+class StdLibVfs : public MemoryVfs
 {
 public:
-    NavigationStatus resetToPath(const std::string& path);
-
-    NavigationStatus toParent();
-    NavigationStatus toChild(const std::string& name);
-
-    bool isModulePresent() const;
-    std::string getIdentifier() const;
-    std::optional<std::string> getContents(const std::string& path) const;
-
-    ConfigStatus getConfigStatus() const;
-    std::optional<std::string> getConfig() const;
-
-private:
-    std::optional<ModulePath> modulePath;
+    StdLibVfs();
 };
