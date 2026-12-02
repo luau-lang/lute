@@ -15,6 +15,7 @@ return {
 			exports = {
 				Base64 = "base64",
 				DiffText = "difftext",
+				Missing = "missing",
 				["nested/Deep"] = "nested/deep",
 			},
 		},

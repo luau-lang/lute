@@ -484,7 +484,7 @@ test.suite("LutePkgInstall", function(suite)
 		instance.close()
 	end)
 
-	suite:case("rejectsRegistryExportsMissingFromTheExtractedArtifact", function(assert)
+	suite:case("recordsRegistryExportsWithoutValidatingTheirTargets", function(assert)
 		local exportArchive = buffer.tostring(zipWriter.write({
 			{
 				name = "pkg.luau",
@@ -544,12 +544,12 @@ test.suite("LutePkgInstall", function(suite)
 		local result = runWithEnv(workingDirectory, env)
 		instance.close()
 
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stderr, "Export 'Public' must resolve to exactly one module: pkg")
-		assert.that(not fs.exists(path.join(workingDirectory, "pkg.lock.luau")))
+		assert.eq(result.exitcode, 0)
+		local parsedLock = lockfile.parseFile(path.format(path.join(workingDirectory, "pkg.lock.luau")))
+		assert.eq(parsedLock.packages["citrus@1.0.0"].exports, { Public = "pkg" })
 	end)
 
-	suite:case("rejectsGitHubExportsMissingFromTheSelectedContentRoot", function(assert)
+	suite:case("recordsGitHubExportsWithoutValidatingTheirTargets", function(assert)
 		local source = "https://github.com/owner/fruits"
 		local rev = "v1.0.0"
 		local homeDirectory = path.join(workingDirectory, "home")
@@ -586,8 +586,8 @@ test.suite("LutePkgInstall", function(suite)
 
 		local result = runWithEnv(workingDirectory, env)
 
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stderr, "Export 'Public' must resolve to exactly one module: missing")
-		assert.that(not fs.exists(path.join(workingDirectory, "pkg.lock.luau")))
+		assert.eq(result.exitcode, 0)
+		local parsedLock = lockfile.parseFile(path.format(path.join(workingDirectory, "pkg.lock.luau")))
+		assert.eq(parsedLock.packages["apple@v1.0.0"].exports, { Public = "missing" })
 	end)
 end)

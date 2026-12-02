@@ -293,8 +293,9 @@ local function expectedSourceInstallPath(
 			return nil, `github revision missing: {key}`, nil
 		end
 		checkoutDirectory = store.getPackagePath(store.getGitHubCheckoutKey(pkg.source, pkg.rev))
-		-- If local github cache is missing, don't treat exports as nil, use the locked map. 
-		-- then verify export after install step.
+		-- If the local GitHub cache is missing, retain the locked map until install
+		-- materializes it. The subsequent manifest comparison checks that the
+		-- declared exports have not changed.
 		if not fs.exists(checkoutDirectory) then
 			local checkoutPath = store.toStorePath(store.getGitHubCheckoutKey(pkg.source, pkg.rev))
 			if

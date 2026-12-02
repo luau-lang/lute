@@ -34,7 +34,7 @@ local ChatEventReceiver = require("@app-chat/ChatEventReceiver")
 local base64 = require("@app-chat/base64")
 ```
 
-Targets are normalized, extensionless module paths relative to `content_root`. They can resolve to a file module (`base64` → `base64.luau` or `base64.lua`) or a directory module (`difftext` → `difftext/init.luau` or `difftext/init.lua`). They cannot be absolute, escape the content root, contain an `init` component, or name an ambiguous file and directory module.
+Targets are normalized, extensionless module paths relative to `content_root`. They cannot be absolute, escape the content root, or contain an `init` component. When a consumer requires an export, its target resolves to a file module (`base64` → `base64.luau` or `base64.lua`) or a directory module (`difftext` → `difftext/init.luau` or `difftext/init.lua`); the import fails if neither, or both, exist.
 
 Consumers may require only an exact exported name. In the example above, consumers must import `@app-chat/ChatEventReceiver`; they cannot import the module by its physical path, `@app-chat/Components/EventReceivers/ChatEventReceiver`. Relative imports and `@self` imports within the package still use physical paths. An omitted `exports` field and `exports = {}` both expose no package subpaths. A root `init.luau` remains independently importable as `require("@app-chat")`.
 

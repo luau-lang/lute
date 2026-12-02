@@ -1500,7 +1500,7 @@ test.suite("LockfileReuse", function(suite)
 		assert.eq(second.packages.lib.exports, { Renamed = "implementation" })
 	end)
 
-	suite:case("validatesPathDependencyExportsAgainstItsContentRoot", function(assert)
+	suite:case("recordsPathDependencyExportsWithoutValidatingTheirTargets", function(assert)
 		local libDir = path.join(workingDirectory, "lib")
 		fs.createDirectory(libDir)
 		writeConfig(
@@ -1529,9 +1529,13 @@ test.suite("LockfileReuse", function(suite)
 		)
 		fs.createDirectory(path.join(libDir, "src"))
 
-		assert.throwsWith("Export 'Public' must resolve to exactly one module: missing", function()
-			resolution.resolve(path.format(workingDirectory), nil)
-		end)
+		local lock = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(lock.packages.lib.exports, { Public = "missing" })
+
+		-- Reuse compares the declared map. Target resolution is deferred until an
+		-- importer actually asks for this export.
+		local reused = resolution.resolve(path.format(workingDirectory), nil, { locked = true })
+		assert.eq(reused.packages.lib.exports, { Public = "missing" })
 	end)
 
 	suite:case("allowsAPkgModuleInsideAPathContentRoot", function(assert)

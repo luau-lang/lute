@@ -82,7 +82,6 @@ local function collectFilteredPackage(packageDirectory: string): { VendorFile }
 		contentRoot = package.contentRoot,
 		files = package.files,
 	})
-	publishArtifact.validateCollectedExports(package.exports, collectedFiles)
 
 	local files: { VendorFile } = {}
 	for _, file in collectedFiles do

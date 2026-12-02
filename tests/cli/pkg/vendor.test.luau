@@ -270,7 +270,7 @@ test.suite("LutePkgInstallVendor", function(suite)
 		assert.that(not fs.exists(vendored("apple@feature")))
 	end)
 
-	suite:case("rejectsGitHubExportsExcludedByTheVendorFilter", function(assert)
+	suite:case("vendorsGitHubExportsExcludedByTheVendorFilter", function(assert)
 		local source = "https://github.com/owner/fruits"
 		local rev = "v1.0.0"
 		local checkout = path.join(homeDirectory, ".loom", "store", store.getGitHubCheckoutKey(source, rev))
@@ -301,8 +301,8 @@ test.suite("LutePkgInstallVendor", function(suite)
 
 		local result = run("--vendor")
 
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stderr, "Export 'Public' must resolve to exactly one published module: impl")
-		assert.that(not fs.exists(vendored("apple@v1.0.0")))
+		assert.eq(result.exitcode, 0)
+		assert.eq(fs.readFileToString(vendored("apple@v1.0.0", "init.luau")), "return 'apple'\n")
+		assert.that(not fs.exists(vendored("apple@v1.0.0", "impl.luau")))
 	end)
 end)

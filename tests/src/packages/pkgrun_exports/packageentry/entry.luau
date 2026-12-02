@@ -4,6 +4,7 @@ assert(require("@batteries/DiffText") == "difftext")
 assert(require("@batteries/nested/Deep") == "deep")
 
 assert(not pcall(require, "@batteries/base64"), "exports are case-sensitive")
+assert(not pcall(require, "@batteries/Missing"), "a missing export target fails when required")
 assert(not pcall(require, "@batteries/difftext"), "physical targets are private")
 assert(not pcall(require, "@batteries/nested"), "an export prefix is not itself public")
 assert(not pcall(require, "@batteries/nested/Deep/private"), "export descendants are not public")
