@@ -1,0 +1,29 @@
+return {
+	version = 5,
+	dependencies = {
+		batteries = "batteries",
+		empty = "empty",
+	},
+	packages = {
+		batteries = {
+			name = "batteries",
+			sourceKind = "path",
+			source = "packages/batteries",
+			installPath = "packages/batteries",
+			dependencies = {},
+			exports = {
+				Base64 = "base64",
+				DiffText = "difftext",
+				["nested/Deep"] = "nested/deep",
+			},
+		},
+		empty = {
+			name = "empty",
+			sourceKind = "path",
+			source = "packages/empty",
+			installPath = "packages/empty",
+			dependencies = {},
+			exports = {},
+		},
+	},
+}

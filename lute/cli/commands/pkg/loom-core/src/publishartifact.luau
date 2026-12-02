@@ -178,6 +178,31 @@ local function collectReadme(packageDirectory: string, options: BuildOptions?): 
 	}
 end
 
+local function validateExports(
+	packageDirectory: string,
+	sourceManifestPath: string,
+	exports: { [string]: string }?,
+	options: BuildOptions?
+)
+	if exports == nil then
+		return
+	end
+
+	local names: { [string]: boolean } = {}
+	for _, file in collectPublishableFiles(packageDirectory, sourceManifestPath, options) do
+		names[file.name] = true
+	end
+	for publicName, target in exports do
+		local matches = 0
+		for _, candidate in { `{target}.luau`, `{target}.lua`, `{target}/init.luau`, `{target}/init.lua` } do
+			if names[candidate] then
+				matches += 1
+			end
+		end
+		assert(matches == 1, `Export '{publicName}' must resolve to exactly one published module: {target}`)
+	end
+end
+
 local function build(
 	packageDirectory: string,
 	sourceManifestPath: string,
@@ -225,4 +250,5 @@ return table.freeze({
 	build = build,
 	collect = collectPublishableFiles,
 	list = list,
+	validateExports = validateExports,
 })

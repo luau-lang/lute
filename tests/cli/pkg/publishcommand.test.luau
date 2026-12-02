@@ -154,6 +154,28 @@ test.suite("LutePkgPublish", function(suite)
 		assert.eq(string.gsub(result.stdout, "\r\n", "\n"), "assets/data.bin\ninit.luau\npkg.luau\n")
 	end)
 
+	suite:case("validatesExportsBeforeListingBuildingOrUploading", function(assert)
+		writeManifest(
+			workingDirectory,
+			[[return {
+	package = {
+		name = "example",
+		version = "1.0.0",
+		exports = {
+			Public = "missing",
+		},
+	},
+}
+]]
+		)
+
+		for _, arguments in { { "--list" }, { "--dry-run" }, {} } do
+			local result = run(workingDirectory, table.unpack(arguments))
+			assert.eq(result.exitcode, 1)
+			assert.strContains(result.stderr, "Export 'Public' must resolve to exactly one published module: missing")
+		end
+	end)
+
 	suite:case("dryRunBuildsStandaloneArchiveWithoutChangingPackageFiles", function(assert)
 		writePackage(workingDirectory, "standalone")
 		writeFile(path.join(workingDirectory, "init.luau"), "return 42\n")

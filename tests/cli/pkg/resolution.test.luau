@@ -1452,6 +1452,49 @@ test.suite("LockfileReuse", function(suite)
 		)
 	end)
 
+	suite:case("reResolvesWhenPathDependencyExportsChange", function(assert)
+		local libDir = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDir)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},]]
+		)
+
+		local function writeLib(publicName: string)
+			fs.writeStringToFile(path.join(libDir, "pkg.luau"), [[return {
+	package = {
+		name = "lib",
+		version = "0.0.0",
+		exports = {
+]] .. publicName .. [[ = "implementation",
+		},
+	},
+}
+]])
+		end
+
+		writeLib("Public")
+		local first = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(first.packages.lib.exports, { Public = "implementation" })
+
+		writeLib("Renamed")
+		assert.throwsWith(
+			"lockfile does not satisfy manifest (package exports changed: lib). Run `lute pkg install` to update.",
+			function()
+				resolution.resolve(path.format(workingDirectory), nil, { locked = true })
+			end
+		)
+
+		local second = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(second.packages.lib.exports, { Renamed = "implementation" })
+	end)
+
 	suite:case("reResolvesWhenPathDepManifestChanges", function(assert)
 		local libDir = path.join(workingDirectory, "lib")
 		local utilDir = path.join(workingDirectory, "util")

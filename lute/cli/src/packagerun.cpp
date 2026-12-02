@@ -93,6 +93,56 @@ static void readAliasMap(const Luau::ConfigTable& table, const char* field, std:
     }
 }
 
+static bool isValidExportModulePath(std::string_view path)
+{
+    if (path.empty() || path.front() == '/' || path.front() == '\\' || path.back() == '/' || path.find('\\') != std::string_view::npos)
+        return false;
+    auto hasSuffix = [](std::string_view value, std::string_view suffix)
+    {
+        return value.size() >= suffix.size() && value.substr(value.size() - suffix.size()) == suffix;
+    };
+    if (hasSuffix(path, ".luau") || hasSuffix(path, ".lua"))
+        return false;
+
+    size_t start = 0;
+    while (start < path.size())
+    {
+        size_t end = path.find('/', start);
+        std::string_view component = path.substr(start, end == std::string_view::npos ? path.size() - start : end - start);
+        if (component.empty() || component == "." || component == ".." || component == "init")
+            return false;
+        if (end == std::string_view::npos)
+            break;
+        start = end + 1;
+    }
+    return true;
+}
+
+static std::optional<std::string> readExports(const Luau::ConfigTable& entry, const std::string& packageKey, Package::Info& info)
+{
+    if (!entry.contains("exports"))
+        return std::nullopt;
+
+    const Luau::ConfigTable* exports = entry.find("exports")->get_if<Luau::ConfigTable>();
+    if (!exports)
+        return "field 'exports' of package '" + packageKey + "' must be a table";
+
+    std::unordered_map<std::string, std::string> parsed;
+    for (const auto& [k, v] : *exports)
+    {
+        const std::string* publicName = k.get_if<std::string>();
+        const std::string* target = v.get_if<std::string>();
+        if (!publicName || !target)
+            return "field 'exports' of package '" + packageKey + "' must be a map of strings";
+        if (!isValidExportModulePath(*publicName) || !isValidExportModulePath(*target))
+            return "field 'exports' of package '" + packageKey + "' contains an invalid module path";
+        parsed[*publicName] = *target;
+    }
+
+    info.exports = std::move(parsed);
+    return std::nullopt;
+}
+
 Lute::Result<LockfileDependencies> getDependenciesFromLockfile(const std::string& lockfilePath)
 {
     using Result = Lute::Result<LockfileDependencies>;
@@ -179,6 +229,9 @@ Lute::Result<LockfileDependencies> getDependenciesFromLockfile(const std::string
         {
             info.rootDirectory = joinPaths(*lockfileParentDir, "Packages/" + *packageKey);
         }
+
+        if (std::optional<std::string> exportsError = readExports(*entry, *packageKey, info))
+            return Result::failure(std::move(*exportsError));
 
         keyToInfo[*packageKey] = std::move(info);
 

@@ -4,7 +4,9 @@ local process = require("@std/process")
 local system = require("@std/system")
 local test = require("@std/test")
 local server = require("@lute/net/server")
+local lockfile = require("@commands/pkg/loom-core/src/lockfile")
 local store = require("@commands/pkg/loom-core/src/store")
+local zipWriter = require("@commands/pkg/loom-core/src/zipwriter")
 
 local temporaryDirectory = system.tmpdir()
 local workingDirectory = path.join(temporaryDirectory, "lute-pkg")
@@ -29,40 +31,29 @@ end
 
 local function runWithEnv(
 	cwd: path.Path,
-	env: { [string]: string }
+	env: { [string]: string },
+	args: { string }?
 ): { exitcode: number, stdout: string, stderr: string }
-	return process.run({ lutePath, "pkg", "install" }, { cwd = path.format(cwd), env = env })
-end
-
-local function decodeBase64(encoded: string): string
-	local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-	local output = {}
-	local value = 0
-	local bits = 0
-
-	for index = 1, #encoded do
-		local character = string.sub(encoded, index, index)
-		if character == "=" then
-			break
-		end
-
-		local alphabetIndex = string.find(alphabet, character, 1, true)
-		assert(alphabetIndex ~= nil, `Invalid base64 character: {character}`)
-		value = bit32.bor(bit32.lshift(value, 6), alphabetIndex - 1)
-		bits += 6
-
-		while bits >= 8 do
-			bits -= 8
-			table.insert(output, string.char(bit32.band(bit32.rshift(value, bits), 0xff)))
-		end
+	local command = { lutePath, "pkg", "install" }
+	for _, arg in args or {} do
+		table.insert(command, arg)
 	end
-
-	return table.concat(output)
+	return process.run(command, { cwd = path.format(cwd), env = env })
 end
 
-local archive = decodeBase64(
-	"UEsDBAoAAAAAAEGBNV0AAAAAAAAAAAAAAAAEABwAc3JjL1VUCQADSrmxakq5sWp1eAsAAQT1AQAABBQAAABQSwMECgAAAAAAQYE1XQAAAAAAAAAAAAAAAA0AHABzcmMvaW5pdC5sdWF1VVQJAANKubFqSrmxanV4CwABBPUBAAAEFAAAAFBLAQIeAwoAAAAAAEGBNV0AAAAAAAAAAAAAAAAEABgAAAAAAAAAEADtQQAAAABzcmMvVVQFAANKubFqdXgLAAEE9QEAAAQUAAAAUEsBAh4DCgAAAAAAQYE1XQAAAAAAAAAAAAAAAA0AGAAAAAAAAAAAAKSBPgAAAHNyYy9pbml0Lmx1YXVVVAUAA0q5sWp1eAsAAQT1AQAABBQAAABQSwUGAAAAAAIAAgCdAAAAhQAAAAAA"
-)
+local archive = buffer.tostring(zipWriter.write({
+	{ name = "src/init.luau", contents = buffer.fromstring("return 'citrus'\\n") },
+	{
+		name = "pkg.luau",
+		contents = buffer.fromstring([[return {
+	package = {
+		name = "citrus",
+		version = "1.0.0",
+	},
+}
+]]),
+	},
+}))
 
 test.suite("LutePkgInstall", function(suite)
 	suite:beforeEach(function()
@@ -414,6 +405,77 @@ test.suite("LutePkgInstall", function(suite)
 		assert.eq(contentUrlRequests, 1)
 		assert.eq(archiveRequests, 1)
 
+		instance.close()
+	end)
+
+	suite:case("recordsRegistryArtifactExportsAndVerifiesThemWhenLocked", function(assert)
+		local exportArchive = buffer.tostring(zipWriter.write({
+			{ name = "impl.luau", contents = buffer.fromstring("return 'implementation'\\n") },
+			{
+				name = "pkg.luau",
+				contents = buffer.fromstring([[return {
+	package = {
+		name = "citrus",
+		version = "1.0.0",
+		exports = {
+			Public = "impl",
+		},
+	},
+}
+]]),
+			},
+		}))
+		local instance: any
+		instance = server.serve({
+			port = 0,
+			handler = function(req: server.ReceivedRequest): server.ServerResponse
+				if req.path == "/api/v1/package-index/citrus" then
+					return { status = 200, body = '[{"name":"citrus","version":"1.0.0","yanked":false,"dependencies":[]}]' }
+				elseif req.path == "/api/v1/package-content-url/citrus/1.0.0" then
+					return {
+						status = 200,
+						body = `\{"contentUrl":"http://{instance.hostname}:{instance.port}/archive"\}`,
+					}
+				elseif req.path == "/archive" then
+					return { status = 200, body = exportArchive }
+				end
+				return { status = 404, body = "not found" }
+			end,
+		})
+
+		local registryUrl = `http://{instance.hostname}:{instance.port}`
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			registryUrl
+		)
+		local homeDirectory = path.join(workingDirectory, "home")
+		fs.createDirectory(homeDirectory)
+		local env = setmetatable({
+			HOME = path.format(homeDirectory),
+			USERPROFILE = path.format(homeDirectory),
+		}, { __index = process.env })
+
+		assert.eq(runWithEnv(workingDirectory, env).exitcode, 0)
+		local parsedLock = lockfile.parseFile(path.format(path.join(workingDirectory, "pkg.lock.luau")))
+		assert.eq(parsedLock.packages["citrus@1.0.0"].exports, { Public = "impl" })
+		assert.eq(runWithEnv(workingDirectory, env, { "--locked" }).exitcode, 0)
+
+		local storeKey = store.qualifyRegistryKey("citrus@1.0.0", registryUrl)
+		fs.writeStringToFile(
+			path.join(homeDirectory, ".loom", "store", storeKey, "pkg.luau"),
+			[[return { package = { name = "citrus", version = "1.0.0", exports = { Public = "changed" } } }]]
+		)
+		local mismatch = runWithEnv(workingDirectory, env, { "--locked" })
+		assert.eq(mismatch.exitcode, 1)
+		assert.strContains(mismatch.stderr, "exports in registry package 'citrus' do not match")
 		instance.close()
 	end)
 end)

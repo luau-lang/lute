@@ -71,6 +71,47 @@ test.suite("PackageManifest", function(suite)
 		assert.eq(package.files, { "*.luau", "!**/*.spec.luau", "!**/__tests__/" })
 	end)
 
+	suite:case("parsesNamedExports", function(assert)
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		exports = {
+			ChatEventReceiver = "Components/EventReceivers/ChatEventReceiver",
+			["ui/ChatWindow"] = "Components/ChatWindow",
+		},
+	},
+}
+]])
+
+		local exports = manifest.parseFile(path.format(manifestPath)).package.exports :: manifest.Exports
+		assert.eq(exports.ChatEventReceiver, "Components/EventReceivers/ChatEventReceiver")
+		assert.eq(exports["ui/ChatWindow"], "Components/ChatWindow")
+	end)
+
+	suite:case("distinguishesAnEmptyExportsMapFromNoExports", function(assert)
+		writeManifest([[return { package = { name = "root", version = "0.0.0", exports = {} } }]])
+		assert.neq(manifest.parseFile(path.format(manifestPath)).package.exports, nil)
+
+		writeManifest([[return { package = { name = "root", version = "0.0.0" } }]])
+		assert.eq(manifest.parseFile(path.format(manifestPath)).package.exports, nil)
+	end)
+
+	suite:case("rejectsInvalidNamedExports", function(assert)
+		for _, exports in {
+			[[{ bad = "../private" }]],
+			[[{ ["nested//name"] = "target" }]],
+			[[{ Public = "target.luau" }]],
+			[[{ Public = "folder/init" }]],
+			[[{ "not-a-map" }]],
+		} do
+			writeManifest(`return \{ package = \{ name = "root", version = "0.0.0", exports = {exports} \} \}`)
+			assert.throws(function()
+				manifest.parseFile(path.format(manifestPath))
+			end)
+		end
+	end)
+
 	suite:case("normalizesPackageReadme", function(assert)
 		fs.createDirectory(path.join(workingDirectory, "docs"))
 		fs.writeStringToFile(path.join(workingDirectory, "docs", "overview.md"), "overview\n")
@@ -355,6 +396,13 @@ test.suite("PackageManifest", function(suite)
 		assert.eq(parsed.package.name, nil)
 		assert.eq(parsed.package.version, nil)
 		assert.eq(apple.target, "package")
+	end)
+
+	suite:case("rejectsExportsOnAVirtualPackage", function(assert)
+		writeManifest([[return { package = { exports = { Public = "target" } } }]])
+		assert.throwsWith("Virtual package manifests may not declare 'exports'", function()
+			manifest.parseFile(path.format(manifestPath))
+		end)
 	end)
 
 	suite:case("rejectsGitHubTargetOutsideTheRepository", function(assert)

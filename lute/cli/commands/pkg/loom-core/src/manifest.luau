@@ -49,6 +49,9 @@ export type PackageManifest = {
 	-- Publish filters relative to contentRoot. Positive patterns include files;
 	-- patterns prefixed with ! exclude them.
 	read files: { string }?,
+	-- Optional public import specifier -> content-root-relative module path map.
+	-- A present empty map intentionally exports no subpaths.
+	read exports: { [string]: string }?,
 	read dependencies: { [string]: DependencySpec },
 	read devDependencies: { [string]: DependencySpec },
 }
@@ -150,6 +153,62 @@ local function parseFiles(files: unknown): { string }?
 		assert(patterns[index] ~= nil, "Expected 'files' field in package manifest to be an array of strings")
 	end
 	return table.freeze(table.clone(patterns :: { string }))
+end
+
+local function normalizeModulePath(value: unknown, field: string): string
+	assert(typeof(value) == "string" and #value > 0, `Expected '{field}' to be a non-empty string`)
+	assert(not string.find(value, "\\", 1, true), `'{field}' must use forward slashes`)
+	assert(not path.posix.isAbsolute(value), `'{field}' must be relative`)
+
+	local normalized = path.posix.normalize(value)
+	assert(#normalized.parts > 0 and normalized.parts[1] ~= "..", `'{field}' must stay inside the package content root`)
+	assert(
+		path.posix.format({ parts = normalized.parts, absolute = false }) == value,
+		`'{field}' must be a normalized module path`
+	)
+	for _, part in normalized.parts do
+		assert(part ~= "init", `'{field}' must not contain an 'init' component`)
+	end
+	assert(
+		not string.match(value, "%.luau$") and not string.match(value, "%.lua$"),
+		`'{field}' must not include a module extension`
+	)
+	return value
+end
+
+export type Exports = { [string]: string }
+
+local function normalizeExports(exports: unknown, field: string): Exports?
+	if exports == nil then
+		return nil
+	end
+
+	assert(typeof(exports) == "table", `Expected '{field}' field in package manifest to be a map of strings`)
+	local result: { [string]: string } = {}
+	for publicName, target in exports do
+		local normalizedName = normalizeModulePath(publicName, `{field} key`)
+		local normalizedTarget = normalizeModulePath(target, `{field}[{normalizedName}]`)
+		assert(result[normalizedName] == nil, `Duplicate normalized export name '{normalizedName}'`)
+		result[normalizedName] = normalizedTarget
+	end
+	return table.freeze(result)
+end
+
+local function exportsEqual(a: Exports?, b: Exports?): boolean
+	if a == nil or b == nil then
+		return a == nil and b == nil
+	end
+	for name, target in a do
+		if b[name] ~= target then
+			return false
+		end
+	end
+	for name in b do
+		if a[name] == nil then
+			return false
+		end
+	end
+	return true
 end
 
 local function parseDependencyMap(
@@ -263,6 +322,8 @@ local function parseManifest(t: unknown, manifestDirectory: string): ProjectMani
 	local contentRoot = parseContentRoot((pkg :: any).content_root)
 	local readme = parseReadme((pkg :: any).readme)
 	local files = parseFiles((pkg :: any).files)
+	local exports = normalizeExports((pkg :: any).exports, "exports")
+	assert(hasName or exports == nil, "Virtual package manifests may not declare 'exports'")
 	local metadata = (pkg :: any).metadata
 	assert(
 		metadata == nil or typeof(metadata) == "table",
@@ -290,6 +351,7 @@ local function parseManifest(t: unknown, manifestDirectory: string): ProjectMani
 			readme = readme,
 			metadata = metadata,
 			files = files,
+			exports = exports,
 			name = pkg.name,
 			version = pkg.version,
 			dependencies = dependencies,
@@ -313,6 +375,8 @@ end
 return {
 	isSourceKind = isSourceKind,
 	parseSourceKind = parseSourceKind,
+	normalizeExports = normalizeExports,
+	exportsEqual = exportsEqual,
 	parseFile = parseFile,
 	parseString = parseString,
 }

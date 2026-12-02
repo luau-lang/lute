@@ -1,6 +1,8 @@
 local cli = require("@batteries/cli")
+local fs = require("@std/fs")
 local github = require("../github")
 local lockfile = require("../lockfile")
+local manifest = require("../manifest")
 local registry = require("../registry")
 local resolution = require("../resolution")
 local path = require("@std/path")
@@ -64,8 +66,10 @@ local function install(...: string)
 	local lock = resolution.resolve(rootDirectory, nil, {
 		excludeDev = excludeDev,
 		locked = locked,
+		deferWrite = true,
 	})
 	local reachablePackages = lockfile.getReachablePackageKeys(lock, not excludeDev)
+	local registryExports: { [string]: lockfile.ExportsUpdate } = {}
 
 	for key, pkg in lock.packages do
 		if not reachablePackages[key] then
@@ -80,6 +84,25 @@ local function install(...: string)
 			if not store.hasPackage(storeKey) then
 				registry.installPackage(registryUrl, pkg.source, pkg.rev, store.getPackagePath(storeKey))
 			end
+			local installedManifestPath = path.join(store.getPackagePath(storeKey), "pkg.luau")
+			assert(
+				fs.exists(installedManifestPath) and fs.type(installedManifestPath) == "file",
+				`Registry package '{pkg.name}' is missing its generated pkg.luau manifest`
+			)
+			local installedManifest = manifest.parseFile(path.format(installedManifestPath))
+			assert(
+				installedManifest.package.name ~= nil,
+				`Registry package '{pkg.name}' has a virtual generated manifest`
+			)
+			local installedExports = installedManifest.package.exports
+			if locked then
+				assert(
+					manifest.exportsEqual(pkg.exports, installedExports),
+					`--locked: exports in registry package '{pkg.name}' do not match pkg.lock.luau. Run \`lute pkg install\` to update.`
+				)
+			else
+				registryExports[key] = { exports = installedExports }
+			end
 		elseif pkg.sourceKind == "github" then
 			local rev = assert(pkg.rev, `No GitHub revision for package '{pkg.name}'`)
 			store.ensureStoreDirectory()
@@ -88,6 +111,11 @@ local function install(...: string)
 				github.installPackage(pkg.source, rev, store.getPackagePath(storeKey))
 			end
 		end
+	end
+
+	if not locked then
+		lock = lockfile.withExports(lock, registryExports)
+		lockfile.writeFile(path.format(path.join(rootDirectory, "pkg.lock.luau")), lock)
 	end
 
 	printDiagnostics(lock, not excludeDev)

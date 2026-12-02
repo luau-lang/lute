@@ -2,7 +2,6 @@ local fs = require("@std/fs")
 local github = require("./github")
 local lockfile = require("./lockfile")
 local path = require("@std/path")
-local pp = require("@batteries/pp")
 local manifest = require("./manifest")
 local registry = require("./registry")
 local registryUrlUtil = require("./registryurl")
@@ -159,6 +158,7 @@ end
 export type ResolveOptions = {
 	read excludeDev: boolean?,
 	read locked: boolean?,
+	read deferWrite: boolean?,
 }
 
 type RootRegistryAlias = {
@@ -420,6 +420,7 @@ local function resolveSourcePackage(
 		dependencies = transitiveDependencies,
 		devDependencies = transitiveDevDependencies,
 		registry = nil,
+		exports = dependencyManifest.package.exports,
 	})
 
 	return key
@@ -972,6 +973,7 @@ local function resolveRegistryDependencies(
 			dependencies = table.freeze(transitiveDependencies),
 			devDependencies = nil,
 			registry = registryUrl,
+			exports = nil,
 		})
 	end
 
@@ -1007,7 +1009,8 @@ local function buildLockfile(
 	state: ResolutionState,
 	overrides: { [string]: manifest.DependencySpec },
 	lockfilePath: string,
-	registryUrl: string?
+	registryUrl: string?,
+	write: boolean
 ): lockfile.Lockfile
 	for _, packageDependencies in state.openDependencies do
 		table.freeze(packageDependencies)
@@ -1036,7 +1039,9 @@ local function buildLockfile(
 		registry = registryUrl,
 	})
 
-	fs.writeStringToFile(lockfilePath, `return {pp(lock)}\n`)
+	if write then
+		lockfile.writeFile(lockfilePath, lock)
+	end
 
 	return lock
 end
@@ -1065,7 +1070,13 @@ local function resolve(rootDirectory: string, universe: semver.Universe?, option
 
 	resolveRegistryDependencies(state, universe, overrides, lockedRegistryVersions)
 
-	return buildLockfile(state, overrides, lockfilePath, rootManifest.registry)
+	return buildLockfile(
+		state,
+		overrides,
+		lockfilePath,
+		rootManifest.registry,
+		not (options and options.deferWrite == true)
+	)
 end
 
 return {

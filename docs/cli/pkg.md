@@ -10,6 +10,36 @@ lute pkg install --vendor
 lute pkg publish [--dry-run | --list]
 ```
 
+## Scoped exports
+
+Packages may declare a public import name for each supported entry point. The export name is independent of the module's path below the package content root:
+
+```luau
+return {
+	package = {
+		name = "app-chat",
+		version = "1.0.0",
+		exports = {
+			ChatEventReceiver = "Components/EventReceivers/ChatEventReceiver",
+			base64 = "base64",
+		},
+	},
+}
+```
+
+Consumers require the public name:
+
+```luau
+local ChatEventReceiver = require("@app-chat/ChatEventReceiver")
+local base64 = require("@app-chat/base64")
+```
+
+Targets are normalized, extensionless module paths relative to `content_root`. They can resolve to a file module (`base64` → `base64.luau` or `base64.lua`) or a directory module (`difftext` → `difftext/init.luau` or `difftext/init.lua`). They cannot be absolute, escape the content root, contain an `init` component, or name an ambiguous file and directory module.
+
+When `exports` is present, a consumer may require only an exact exported name. In the example above, `@app-chat/Components/EventReceivers/ChatEventReceiver` is private. Relative imports and `@self` imports within the package still use physical paths. A package without an `exports` field retains the legacy behavior where all paths below its content root are importable; `exports = {}` explicitly exposes no subpaths. A root `init.luau` remains independently importable as `require("@app-chat")`.
+
+`pkg publish`, including `--dry-run` and `--list`, verifies that every export resolves to exactly one file included in the archive. The generated manifest in the archive records the map. `pkg install` records registry package exports in `pkg.lock.luau`; `pkg install --locked` requires the downloaded package manifest to match the lockfile exactly and never updates it.
+
 ## Vendoring
 
 Run `lute pkg install --vendor` to copy resolved registry and GitHub packages
