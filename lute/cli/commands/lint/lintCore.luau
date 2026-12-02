@@ -347,7 +347,7 @@ function lintCore.lintFile(
 		resolvedConfig.ignoreData ~= nil
 		and parseIgnores.isIgnored(resolvedConfig.ignoreData, pathLib.format(inputFilePath), false)
 	then
-		return {}
+		return {}, false
 	end
 
 	local resolvedRules = table.clone(lintRules)
