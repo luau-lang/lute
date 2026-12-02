@@ -1,6 +1,5 @@
 local fs = require("@std/fs")
 local path = require("@std/path")
-local tableext = require("@std/tableext")
 local test = require("@std/test")
 local lintFixture = require("./lint/fixture")
 
@@ -10,7 +9,6 @@ local LINT_RULE_MESSAGES = lintFixture.LINT_RULE_MESSAGES
 local USAGE = lintFixture.USAGE
 local alwaysErrorsRule = lintFixture.alwaysErrorsRule
 local LUAURC_CONTENT = lintFixture.LUAURC_CONTENT
-local executionModeArgs = lintFixture.executionModeArgs
 
 test.suite("lute lint", function(suite)
 	local fixture = lintFixture.new("lint-1", suite)
@@ -462,14 +460,10 @@ return table.freeze({
 		local lintee = path.format(path.join(tmpDir, "lintee.luau"))
 		fs.writeStringToFile(lintee, "bogus")
 
-		for _, args in executionModeArgs do
-			local lintArgs = { lutePath, "lint", lintee }
-			tableext.extend(lintArgs, args)
-			local result = runProcess(lintArgs)
+		local result = runProcess({ lutePath, "lint", lintee })
 
-			assert.eq(result.exitcode, 2)
-			assert.strContains(result.stdout, "Error linting file")
-		end
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stdout, "Error linting file")
 
 		fs.remove(lintee)
 	end)

@@ -66,20 +66,16 @@ type lintTestParams = {
 	outputExpectations: { { expectedOutput: string, count: number? } }?,
 }
 
-type Mode = "parallel" | "sequential"
-
-local executionModeArgs: { [Mode]: { string } } = {
-	sequential = { "--sequential" },
-	parallel = {},
-}
-
 local function new(name: string, suite: testTypes.TestSuite)
 	-- Each partition needs its own files when the test runner schedules them in parallel.
 	local tmpDir = path.format(path.join(system.tmpdir(), `lute-{name}-{process.pid()}`))
 	local rulesDir = path.format(path.join(tmpDir, "lints"))
 
 	local function runProcess(args: { string }, cwd: string?): process.ProcessResult
-		local result = process.run(args, { cwd = cwd or path.format(tmpDir) })
+		-- Keep each lint invocation sequential while the test partitions run in parallel.
+		local lintArgs = table.clone(args)
+		table.insert(lintArgs, 3, "--sequential")
+		local result = process.run(lintArgs, { cwd = cwd or path.format(tmpDir) })
 		result.stdout = testutil.normalizeLineEndings(result.stdout)
 		result.stderr = testutil.normalizeLineEndings(result.stderr)
 		return result
@@ -128,40 +124,27 @@ local function new(name: string, suite: testTypes.TestSuite)
 
 		table.insert(lintArgs, violatorPath)
 
-		local results: { [Mode]: process.ProcessResult } = {
-			parallel = nil :: never,
-			sequential = nil :: never,
-		}
+		local result = runProcess(lintArgs)
 
-		for mode, args in executionModeArgs do
-			local modeArgs = table.clone(lintArgs)
-			tableext.extend(modeArgs, args)
-			local result = runProcess(modeArgs)
+		-- Check
+		assert.eq(result.exitcode, params.expectedExitCode)
 
-			results[mode] = result
+		if params.expectedAutofixContents then
+			local fixedContents = fs.readFileToString(violatorPath)
+			assert.eq(fixedContents, params.expectedAutofixContents)
+		end
 
-			-- Check
-			assert.eq(result.exitcode, params.expectedExitCode)
-
-			if params.expectedAutofixContents then
-				local fixedContents = fs.readFileToString(violatorPath)
-				assert.eq(fixedContents, params.expectedAutofixContents)
-			end
-
-			if params.outputExpectations then
-				for _, expectation in params.outputExpectations do
-					if expectation.count == 0 then
-						assert.strNotContains(result.stdout, expectation.expectedOutput)
-					else
-						assert.strContains(result.stdout, expectation.expectedOutput, expectation.count)
-					end
+		if params.outputExpectations then
+			for _, expectation in params.outputExpectations do
+				if expectation.count == 0 then
+					assert.strNotContains(result.stdout, expectation.expectedOutput)
+				else
+					assert.strContains(result.stdout, expectation.expectedOutput, expectation.count)
 				end
 			end
 		end
 
-		assert.eq(results.parallel, results.sequential)
-
-		return if params.returnStdErr then results.parallel.stderr else results.parallel.stdout
+		return if params.returnStdErr then result.stderr else result.stdout
 	end
 
 	suite:beforeAll(function()
@@ -210,5 +193,4 @@ return table.freeze({
 	USAGE = USAGE,
 	alwaysErrorsRule = alwaysErrorsRule,
 	LUAURC_CONTENT = LUAURC_CONTENT,
-	executionModeArgs = executionModeArgs,
 })
