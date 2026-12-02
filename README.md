@@ -90,9 +90,9 @@ lute tools/luthier.luau build --clean {lute | Lute.CLI | Lute.Test}
 # you can also use `run`, instead of `build`, to also invoke the appropriate executable afterwards!
 ```
 
-Use `--config ci` for optimized test builds with address and undefined-behavior sanitizers on supported compilers
-(currently GCC and Clang, excluding MSVC). This configuration uses Release compiler flags without the size/LTO
-optimizations and keeps its artifacts in a separate `ci` build directory:
+Use `--config ci` for optimized test builds with sanitizers on supported compilers
+(currently GCC and Clang, excluding MSVC). This configuration uses Release compiler flags without the binary size
+optimizations enabled.
 
 ```bash
 lute tools/luthier.luau build Lute.CLI --config ci
