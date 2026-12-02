@@ -82,6 +82,7 @@ runs:
         echo "CCACHE_MAXSIZE=500M" >> $GITHUB_ENV
         echo "CCACHE_COMPRESS=true" >> $GITHUB_ENV
         echo "CCACHE_COMPRESSLEVEL=4" >> $GITHUB_ENV
+        echo "CCACHE_COMPILERCHECK=content" >> $GITHUB_ENV
 
     - name: Restore ccache
       uses: actions/cache/restore@v5
