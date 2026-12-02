@@ -16,7 +16,7 @@ We're also working on [Mandolin](https://github.com/luau-lang/mandolin), a VSCod
 
 This section is for people changing `lute lint` itself: adding a bundled rule, fixing one, or changing the engine that runs them. If you want to write rules for your own project, see the [`lute lint` docs](https://lute.luau.org/cli/lint/) instead.
 
-Read the repo's [`CONTRIBUTING.md`](../../../../CONTRIBUTING.md) first. It covers code style, PR titles and labels, and the expectation that every change comes with tests. This section adds what reviews of lint PRs keep coming back to.
+Read the repo's [`CONTRIBUTING.md`](../../../../CONTRIBUTING.md) first. It covers code style, PR titles and labels, and the expectation that every change comes with tests.
 
 ### 🗺️ Where things live
 
@@ -35,9 +35,9 @@ Read the repo's [`CONTRIBUTING.md`](../../../../CONTRIBUTING.md) first. It cover
 | `docs/cli/lint/index.md` | User docs for options, config, suppression comments and exit codes |
 | `docs/cli/lint/<rule>.md` | One page per rule |
 
-### ♻️ Use what already exists
+### ♻️ Useful helpers
 
-Before writing a helper, check whether lute already has one. Two copies of the same check drift apart over time, and one of them ends up missing a case.
+Here are some `@std` libraries and helpers which are used frequently by `lute lint`.
 
 | To... | Use |
 |---|---|
@@ -49,11 +49,13 @@ Before writing a helper, check whether lute already has one. Two copies of the s
 | Work with strings and tables | `@std/stringext`, `@std/tableext` |
 | Exclude files, turn a rule off, change its severity | Lute's own settings (see Options below), not a rule option |
 
-If you need a helper that isn't there and it isn't specific to your rule, add it to the shared library rather than keeping a private copy in the rule, and give it its own tests. If a check you need already exists as a private function in another rule, move it somewhere both rules can use rather than copying it. Anything under `lute/std` is public, so expect it to be reviewed as public API: follow the naming of the module you add it to, and document it.
+If a helper isn't there and it isn't specific to one rule, add it to the shared library and give it tests. If another rule already has the check as a private function, move it somewhere both can use instead of copying it. Anything under `lute/std` is public API: match the naming of the module you add it to, and document it.
 
 ### 🧩 Adding a rule
 
-A new rule touches four places, all in the same PR:
+It's better for a rule to miss a real problem than to warn about correct code. A wrong warning teaches people to ignore the rule. When the code has a shape the rule doesn't fully understand, report nothing.
+
+Adding a new rule needs to touch four different places in the codebase:
 
 1. **The rule:** `lute/cli/commands/lint/rules/<rule>.luau`.
 2. **The default list:** add the name to `DEFAULT_RULES` in `lintCore.luau`, but only if the rule should be on by default (see below).
@@ -95,17 +97,13 @@ Each violation sets `lintname`, `location`, `message`, `severity`, `sourcepath` 
 
 #### 🚦 On by default, or not?
 
-A default rule runs on everyone's code with no config. It should only fire on code that is wrong, or almost always unintended.
+A default rule runs on all code with no lute lint configs. It should only fire on code that is wrong, or almost always unintended.
 
-A rule that also fires on idiomatic Luau, such as reassigning a parameter (`reassigned_parameter`) or using `any` (`no_any`), still ships in `rules/` with its docs. It just stays out of `DEFAULT_RULES`, and users turn it on with `-r` or `rulepaths`.
+A rule that also fires on idiomatic Luau, such as reassigning a parameter (`reassigned_parameter`) or using `any` (`no_any`), can still ship in `rules/` with its docs. It just stays out of `DEFAULT_RULES`, and users turn it on with `-r` or `rulepaths`.
 
 If you're not sure, leave it out of `DEFAULT_RULES` and say why in the PR.
 
-#### 🎯 Only report what you're sure of
-
-It's better for a rule to miss a real problem than to warn about correct code. A missed problem leaves the code no worse off than if the rule didn't exist. A wrong warning teaches people to ignore the rule, or to turn it off. So when the code has a shape the rule doesn't fully understand, report nothing.
-
-These cases come up again and again:
+#### 💡 Tips and tricks
 
 - **Tags.** Check a node's `tag` (and `kind`) before reading fields that only one tag has.
 - **Parentheses and casts.** `(x)` and `x :: T` are still `x`, so look through `group` and `cast` nodes before matching a shape.
@@ -116,7 +114,7 @@ These cases come up again and again:
 
 #### 💬 Messages and severity
 
-A message is a full sentence that says what's wrong and what to do instead, with code in backticks:
+A lint rule message should be a full sentence that says what's wrong and what to do instead, with code in backticks:
 
 > This variable is unused. Prefix its name with '_' to indicate that it is intentionally unused.
 
@@ -142,11 +140,11 @@ A `suggestedfix` is `{ location, fix }`: the span to replace, and the text to pu
 - **Never delete a comment.** If the span you would replace contains one, report without a fix.
 - **No overlaps.** `--auto-fix` applies every fix in a file in one pass, last to first, so fixes must not overlap.
 
-Test the fixed source exactly with `expectedAutofixContents`, including several fixes on one line and fixes that change the length of the text.
+`lintTestHelper` in `tests/cli/lint.test.luau` takes `expectedAutofixContents`: the whole file after `--auto-fix`. Setting it makes the helper pass `--auto-fix` and check the written file matches that string. Include a case with several fixes on one line, and one where a fix changes the length of the text. Those are where a bad span or the wrong apply order shows up.
 
 ### 🛠️ Changing the engine
 
-The engine makes a few promises that every change must keep:
+Changes to the engine need to keep a few things:
 
 - **One bad file never stops the run.** A file that doesn't parse, a rule that throws, or a rule that fails to load is reported, and everything else is still linted.
 - **Exit codes mean one thing each.** `2` means linting didn't complete, `1` means a rule reported a violation, `0` means neither. `docs/cli/lint/index.md` has the full definition.
@@ -169,14 +167,13 @@ Build lute first, then run tests from the repo root with the lute you built:
 
 ```sh
 LUTE=$(lute tools/luthier.luau build Lute.CLI --which)
-$LUTE test --verbose                                   # all tests
+$LUTE test --verbose                                   # all tests (`lute test` alone does the same)
 $LUTE test snapshots                                   # snapshot tests (-u accepts changes, -i reviews each one)
-$LUTE test -s "lute lint" tests/cli/lint.test.luau     # one suite; -c "<name>" for one case
 ```
 
 The lint tests run the built executable, so rebuild after changing anything under `lute/std` or `lute/cli`.
 
-What reviewers look for:
+A few things the tests need to cover:
 
 - **A test that shows the change.** It should fail without your change and pass with it.
 - **What the rule leaves alone, as well as what it reports.** Test the neighbours of the change too. A change to how statements are handled gets tests in functions, `do` blocks and nested scopes. A suppression change shows that unsuppressed code next to it still reports.
@@ -199,7 +196,7 @@ stylua --check . .lute
 $LUTE check <changed .luau files>
 ```
 
-A few things reviewers often ask for:
+A few other things:
 
 - **No `:: any` or other casts that only silence the type checker.** Restructure the code instead (for example, write one function over `CstStatLocal | CstStatConst`). If the type checker is wrong, leave the error visible and explain it with a `-- LUAUFIX:` comment.
 - **Tidy code.** Sort requires by local name, return early instead of nesting, give long conditions a name, and don't shadow variables.
@@ -207,8 +204,6 @@ A few things reviewers often ask for:
 - **Comments that say why, briefly.** Don't narrate the code, explain a bug that's already fixed, or promise behaviour that might change.
 - **Small PRs.** Keep a refactor and a behaviour change in separate PRs. A gap you spot but didn't cause is a follow-up.
 - **A changelog-ready title**, labelled per `CONTRIBUTING.md`: for example "Fixes lute lint crashing on violations inside table types", labelled `cli`. Add `bug` for a fix.
-
-Thanks for helping make `lute lint` better! 💙
 
 ## Contact
 
