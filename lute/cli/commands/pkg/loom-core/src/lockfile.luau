@@ -1,4 +1,5 @@
 local fs = require("@std/fs")
+local exportValidation = require("./exportvalidation")
 local luau = require("@std/luau")
 local manifest = require("./manifest")
 local path = require("@std/path")
@@ -340,6 +341,7 @@ local function expectedSourceInstallPath(
 	if not fs.exists(importRoot) or fs.type(importRoot) ~= "dir" then
 		return nil, `package '{pkg.name}' content root is not a directory: {importRoot}`, nil
 	end
+	exportValidation.validateDirectory(packageManifest.package.exports, importRoot, manifestPath)
 
 	-- for path, return import root relative to the project "../pathpkg/src"
 	if pkg.sourceKind == "path" then
@@ -416,7 +418,8 @@ local function satisfiesManifest(
 				return false, `registry store path changed: {key}`
 			end
 		elseif pkg.sourceKind == "path" or pkg.sourceKind == "github" then
-			local expectedInstallPath, sourceReason, expectedExports = expectedSourceInstallPath(key, pkg, rootDirectory)
+			local expectedInstallPath, sourceReason, expectedExports =
+				expectedSourceInstallPath(key, pkg, rootDirectory)
 			if expectedInstallPath == nil then
 				return false, sourceReason
 			end

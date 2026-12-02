@@ -430,7 +430,10 @@ test.suite("LutePkgInstall", function(suite)
 			port = 0,
 			handler = function(req: server.ReceivedRequest): server.ServerResponse
 				if req.path == "/api/v1/package-index/citrus" then
-					return { status = 200, body = '[{"name":"citrus","version":"1.0.0","yanked":false,"dependencies":[]}]' }
+					return {
+						status = 200,
+						body = '[{"name":"citrus","version":"1.0.0","yanked":false,"dependencies":[]}]',
+					}
 				elseif req.path == "/api/v1/package-content-url/citrus/1.0.0" then
 					return {
 						status = 200,
@@ -473,9 +476,117 @@ test.suite("LutePkgInstall", function(suite)
 			path.join(homeDirectory, ".loom", "store", storeKey, "pkg.luau"),
 			[[return { package = { name = "citrus", version = "1.0.0", exports = { Public = "changed" } } }]]
 		)
+		fs.writeStringToFile(path.join(homeDirectory, ".loom", "store", storeKey, "changed.luau"), "return 'changed'\n")
 		local mismatch = runWithEnv(workingDirectory, env, { "--locked" })
 		assert.eq(mismatch.exitcode, 1)
 		assert.strContains(mismatch.stderr, "exports in registry package 'citrus' do not match")
 		instance.close()
+	end)
+
+	suite:case("rejectsRegistryExportsMissingFromTheExtractedArtifact", function(assert)
+		local exportArchive = buffer.tostring(zipWriter.write({
+			{
+				name = "pkg.luau",
+				contents = buffer.fromstring([[return {
+	package = {
+		name = "citrus",
+		version = "1.0.0",
+		exports = {
+			Public = "pkg",
+		},
+	},
+}
+]]),
+			},
+		}))
+		local instance: any
+		instance = server.serve({
+			port = 0,
+			handler = function(req: server.ReceivedRequest): server.ServerResponse
+				if req.path == "/api/v1/package-index/citrus" then
+					return {
+						status = 200,
+						body = '[{"name":"citrus","version":"1.0.0","yanked":false,"dependencies":[]}]',
+					}
+				elseif req.path == "/api/v1/package-content-url/citrus/1.0.0" then
+					return {
+						status = 200,
+						body = `\{"contentUrl":"http://{instance.hostname}:{instance.port}/archive"\}`,
+					}
+				elseif req.path == "/archive" then
+					return { status = 200, body = exportArchive }
+				end
+				return { status = 404, body = "not found" }
+			end,
+		})
+
+		local registryUrl = `http://{instance.hostname}:{instance.port}`
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			registryUrl
+		)
+		local homeDirectory = path.join(workingDirectory, "home")
+		fs.createDirectory(homeDirectory)
+		local env = setmetatable({
+			HOME = path.format(homeDirectory),
+			USERPROFILE = path.format(homeDirectory),
+		}, { __index = process.env })
+
+		local result = runWithEnv(workingDirectory, env)
+		instance.close()
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "Export 'Public' must resolve to exactly one module: pkg")
+		assert.that(not fs.exists(path.join(workingDirectory, "pkg.lock.luau")))
+	end)
+
+	suite:case("rejectsGitHubExportsMissingFromTheSelectedContentRoot", function(assert)
+		local source = "https://github.com/owner/fruits"
+		local rev = "v1.0.0"
+		local homeDirectory = path.join(workingDirectory, "home")
+		local checkout = path.join(homeDirectory, ".loom", "store", store.getGitHubCheckoutKey(source, rev))
+		fs.createDirectory(path.join(checkout, "modules", "apple", "src"), { makeParents = true })
+		fs.writeStringToFile(path.join(checkout, "pkg.luau"), "return { package = {} }\n")
+		fs.writeStringToFile(
+			path.join(checkout, "modules", "apple", "pkg.luau"),
+			[[return { package = {
+	name = "apple",
+	version = "1.0.0",
+	content_root = "src",
+	exports = { Public = "missing" },
+} }]]
+		)
+		writeConfig(
+			workingDirectory,
+			"root",
+			string.format(
+				[[apple = {
+				sourceKind = "github",
+				source = %q,
+				rev = %q,
+				target = "modules/apple",
+			},]],
+				source,
+				rev
+			)
+		)
+		local env = setmetatable({
+			HOME = path.format(homeDirectory),
+			USERPROFILE = path.format(homeDirectory),
+		}, { __index = process.env })
+
+		local result = runWithEnv(workingDirectory, env)
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "Export 'Public' must resolve to exactly one module: missing")
+		assert.that(not fs.exists(path.join(workingDirectory, "pkg.lock.luau")))
 	end)
 end)

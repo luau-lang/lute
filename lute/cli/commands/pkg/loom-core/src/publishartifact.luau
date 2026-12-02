@@ -1,5 +1,6 @@
 local fs = require("@std/fs")
 local path = require("@std/path")
+local exportValidation = require("./exportvalidation")
 local filesFilter = require("./filesfilter")
 local zipWriter = require("./zipwriter")
 
@@ -178,29 +179,23 @@ local function collectReadme(packageDirectory: string, options: BuildOptions?): 
 	}
 end
 
+-- Applies content_root, files, hidden-file rules, manifest exclusion, ....
+-- Converts collection into file name set to check verify exports.
+local function validateCollectedExports(exports: { [string]: string }, files: { CollectedFile })
+	local names: { [string]: boolean } = {}
+	for _, file in files do
+		names[file.name] = true
+	end
+	exportValidation.validateFileNames(exports, names, "published module")
+end
+
 local function validateExports(
 	packageDirectory: string,
 	sourceManifestPath: string,
-	exports: { [string]: string }?,
+	exports: { [string]: string },
 	options: BuildOptions?
 )
-	if exports == nil then
-		return
-	end
-
-	local names: { [string]: boolean } = {}
-	for _, file in collectPublishableFiles(packageDirectory, sourceManifestPath, options) do
-		names[file.name] = true
-	end
-	for publicName, target in exports do
-		local matches = 0
-		for _, candidate in { `{target}.luau`, `{target}.lua`, `{target}/init.luau`, `{target}/init.lua` } do
-			if names[candidate] then
-				matches += 1
-			end
-		end
-		assert(matches == 1, `Export '{publicName}' must resolve to exactly one published module: {target}`)
-	end
+	validateCollectedExports(exports, collectPublishableFiles(packageDirectory, sourceManifestPath, options))
 end
 
 local function build(
@@ -250,5 +245,6 @@ return table.freeze({
 	build = build,
 	collect = collectPublishableFiles,
 	list = list,
+	validateCollectedExports = validateCollectedExports,
 	validateExports = validateExports,
 })

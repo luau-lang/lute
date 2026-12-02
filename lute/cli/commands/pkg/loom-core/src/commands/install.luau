@@ -1,5 +1,6 @@
 local cli = require("@batteries/cli")
 local fs = require("@std/fs")
+local exportValidation = require("../exportvalidation")
 local github = require("../github")
 local lockfile = require("../lockfile")
 local manifest = require("../manifest")
@@ -95,6 +96,11 @@ local function install(...: string)
 				`Registry package '{pkg.name}' has a virtual generated manifest`
 			)
 			local installedExports = installedManifest.package.exports
+			exportValidation.validateDirectory(
+				installedExports,
+				store.getPackagePath(storeKey),
+				path.format(installedManifestPath)
+			)
 			if locked then
 				assert(
 					manifest.exportsEqual(pkg.exports, installedExports),

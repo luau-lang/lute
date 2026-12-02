@@ -1,4 +1,5 @@
 local fs = require("@std/fs")
+local exportValidation = require("./exportvalidation")
 local github = require("./github")
 local lockfile = require("./lockfile")
 local path = require("@std/path")
@@ -387,6 +388,8 @@ local function resolveSourcePackage(
 	local dependencyManifest = manifest.parseFile(nestedManifestPath)
 	assertNotVirtualPackage(key, dependencyManifest)
 	local importRoot = getSourceImportRoot(key, location.directory, dependencyManifest)
+	-- Validate exports against source packages import root.
+	exportValidation.validateDirectory(dependencyManifest.package.exports, importRoot, nestedManifestPath)
 
 	collectSourcePackageDependencies(
 		key,
