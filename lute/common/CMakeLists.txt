@@ -3,10 +3,12 @@ add_library(Lute.Common STATIC)
 target_sources(Lute.Common PRIVATE
     include/lute/common.h
     include/lute/fileutils.h
+    include/lute/json.h
     include/lute/reporter.h
     include/lute/result.h
 
     src/fileutils.cpp
+    src/json.cpp
 )
 
 target_compile_features(Lute.Common PUBLIC cxx_std_17)
