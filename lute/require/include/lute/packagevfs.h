@@ -46,9 +46,8 @@ struct Info
 {
     std::string rootDirectory;
     std::vector<Identifier> dependencies;
-    // An engaged map restricts external alias navigation. It may be empty to
-    // deliberately expose no subpaths.
-    std::optional<std::unordered_map<std::string, std::string>> exports;
+    // External alias navigation is restricted to these public redirects.
+    std::unordered_map<std::string, std::string> exports;
 };
 
 class Subtree

@@ -8,3 +8,4 @@ assert(not pcall(require, "@batteries/difftext"), "physical targets are private"
 assert(not pcall(require, "@batteries/nested"), "an export prefix is not itself public")
 assert(not pcall(require, "@batteries/nested/Deep/private"), "export descendants are not public")
 assert(not pcall(require, "@empty/hidden"), "an empty exports map exposes no subpaths")
+assert(not pcall(require, "@legacy/hidden"), "an omitted exports map exposes no subpaths")

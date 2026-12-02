@@ -36,7 +36,7 @@ local base64 = require("@app-chat/base64")
 
 Targets are normalized, extensionless module paths relative to `content_root`. They can resolve to a file module (`base64` → `base64.luau` or `base64.lua`) or a directory module (`difftext` → `difftext/init.luau` or `difftext/init.lua`). They cannot be absolute, escape the content root, contain an `init` component, or name an ambiguous file and directory module.
 
-When `exports` is present, a consumer may require only an exact exported name. In the example above, `@app-chat/Components/EventReceivers/ChatEventReceiver` is private. Relative imports and `@self` imports within the package still use physical paths. A package without an `exports` field retains the legacy behavior where all paths below its content root are importable; `exports = {}` explicitly exposes no subpaths. A root `init.luau` remains independently importable as `require("@app-chat")`.
+Consumers may require only an exact exported name. In the example above, consumers must import `@app-chat/ChatEventReceiver`; they cannot import the module by its physical path, `@app-chat/Components/EventReceivers/ChatEventReceiver`. Relative imports and `@self` imports within the package still use physical paths. An omitted `exports` field and `exports = {}` both expose no package subpaths. A root `init.luau` remains independently importable as `require("@app-chat")`.
 
 `pkg publish`, including `--dry-run` and `--list`, verifies that every export resolves to exactly one file included in the archive. The generated manifest in the archive records the map. `pkg install` records registry package exports in `pkg.lock.luau`; `pkg install --locked` requires the downloaded package manifest to match the lockfile exactly and never updates it.
 

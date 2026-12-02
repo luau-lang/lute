@@ -3,6 +3,7 @@ return {
 	dependencies = {
 		batteries = "batteries",
 		empty = "empty",
+		legacy = "legacy",
 	},
 	packages = {
 		batteries = {
@@ -24,6 +25,13 @@ return {
 			installPath = "packages/empty",
 			dependencies = {},
 			exports = {},
+		},
+		legacy = {
+			name = "legacy",
+			sourceKind = "path",
+			source = "packages/legacy",
+			installPath = "packages/legacy",
+			dependencies = {},
 		},
 	},
 }

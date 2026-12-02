@@ -120,14 +120,17 @@ static bool isValidExportModulePath(std::string_view path)
 
 static std::optional<std::string> readExports(const Luau::ConfigTable& entry, const std::string& packageKey, Package::Info& info)
 {
+    std::unordered_map<std::string, std::string> parsed;
     if (!entry.contains("exports"))
+    {
+        info.exports = std::move(parsed);
         return std::nullopt;
+    }
 
     const Luau::ConfigTable* exports = entry.find("exports")->get_if<Luau::ConfigTable>();
     if (!exports)
         return "field 'exports' of package '" + packageKey + "' must be a table";
 
-    std::unordered_map<std::string, std::string> parsed;
     for (const auto& [k, v] : *exports)
     {
         const std::string* publicName = k.get_if<std::string>();

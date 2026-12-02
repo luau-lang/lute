@@ -49,9 +49,8 @@ export type PackageManifest = {
 	-- Publish filters relative to contentRoot. Positive patterns include files;
 	-- patterns prefixed with ! exclude them.
 	read files: { string }?,
-	-- Optional public import specifier -> content-root-relative module path map.
-	-- A present empty map intentionally exports no subpaths.
-	read exports: { [string]: string }?,
+	-- Public name -> physical redirect path map. 
+	read exports: { [string]: string },
 	read dependencies: { [string]: DependencySpec },
 	read devDependencies: { [string]: DependencySpec },
 }
@@ -155,6 +154,7 @@ local function parseFiles(files: unknown): { string }?
 	return table.freeze(table.clone(patterns :: { string }))
 end
 
+-- Export paths aren't filesystem paths, must use forward slashes
 local function normalizeModulePath(value: unknown, field: string): string
 	assert(typeof(value) == "string" and #value > 0, `Expected '{field}' to be a non-empty string`)
 	assert(not string.find(value, "\\", 1, true), `'{field}' must use forward slashes`)
@@ -178,9 +178,10 @@ end
 
 export type Exports = { [string]: string }
 
-local function normalizeExports(exports: unknown, field: string): Exports?
+local function normalizeExports(exports: unknown, field: string): Exports
 	if exports == nil then
-		return nil
+		local empty: Exports = {}
+		return table.freeze(empty)
 	end
 
 	assert(typeof(exports) == "table", `Expected '{field}' field in package manifest to be a map of strings`)
@@ -195,16 +196,15 @@ local function normalizeExports(exports: unknown, field: string): Exports?
 end
 
 local function exportsEqual(a: Exports?, b: Exports?): boolean
-	if a == nil or b == nil then
-		return a == nil and b == nil
-	end
-	for name, target in a do
-		if b[name] ~= target then
+	local left = a or {}
+	local right = b or {}
+	for name, target in left do
+		if right[name] ~= target then
 			return false
 		end
 	end
-	for name in b do
-		if a[name] == nil then
+	for name in right do
+		if left[name] == nil then
 			return false
 		end
 	end
@@ -323,7 +323,11 @@ local function parseManifest(t: unknown, manifestDirectory: string): ProjectMani
 	local readme = parseReadme((pkg :: any).readme)
 	local files = parseFiles((pkg :: any).files)
 	local exports = normalizeExports((pkg :: any).exports, "exports")
-	assert(hasName or exports == nil, "Virtual package manifests may not declare 'exports'")
+	if not hasName then
+		for _ in exports do
+			error("Virtual package manifests may not declare non-empty 'exports'")
+		end
+	end
 	local metadata = (pkg :: any).metadata
 	assert(
 		metadata == nil or typeof(metadata) == "table",

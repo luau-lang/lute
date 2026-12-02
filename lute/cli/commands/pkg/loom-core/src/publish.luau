@@ -84,11 +84,7 @@ local function sortedDependencyAliases(dependencies: { [string]: manifest.Depend
 	return aliases
 end
 
-local function appendExports(lines: { string }, exports: manifest.Exports?)
-	if exports == nil then
-		return
-	end
-
+local function appendExports(lines: { string }, exports: manifest.Exports)
 	local names: { string } = {}
 	for name in exports do
 		table.insert(names, name)

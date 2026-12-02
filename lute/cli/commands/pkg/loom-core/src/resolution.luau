@@ -973,6 +973,7 @@ local function resolveRegistryDependencies(
 			dependencies = table.freeze(transitiveDependencies),
 			devDependencies = nil,
 			registry = registryUrl,
+			-- Registry export metadata is learned from the installed artifact, for now nil.
 			exports = nil,
 		})
 	end

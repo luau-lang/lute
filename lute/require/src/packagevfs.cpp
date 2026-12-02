@@ -171,8 +171,7 @@ NavigationStatus UserlandVfs::toAliasFallback(std::string_view aliasUnprefixed)
             {
                 LUTE_ASSERT(currentSubtree);
                 Info info = currentSubtree->getInfo();
-                if (info.exports)
-                    exportNavigation = ExportNavigation{std::move(info), ""};
+                exportNavigation = ExportNavigation{std::move(info), ""};
             }
             return status;
         }
@@ -212,9 +211,8 @@ std::optional<Subtree> UserlandVfs::getExportSubtree() const
     if (!exportNavigation || exportNavigation->publicPath.empty())
         return std::nullopt;
 
-    LUTE_ASSERT(exportNavigation->info.exports);
-    const auto it = exportNavigation->info.exports->find(exportNavigation->publicPath);
-    if (it == exportNavigation->info.exports->end())
+    const auto it = exportNavigation->info.exports.find(exportNavigation->publicPath);
+    if (it == exportNavigation->info.exports.end())
         return std::nullopt;
 
     return Subtree::create(exportNavigation->info, it->second);
@@ -257,11 +255,9 @@ NavigationStatus UserlandVfs::toChild(const std::string& name)
         std::string candidate = exportNavigation->publicPath.empty()
             ? name
             : exportNavigation->publicPath + "/" + name;
-        LUTE_ASSERT(exportNavigation->info.exports);
-
         bool isExact = false;
         bool isPrefix = false;
-        for (const auto& [publicName, _] : *exportNavigation->info.exports)
+        for (const auto& [publicName, _] : exportNavigation->info.exports)
         {
             if (publicName == candidate)
                 isExact = true;
