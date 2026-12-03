@@ -88,7 +88,9 @@ runs:
       id: cache-ccache
       with:
         path: .ccache
-        key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.options }}-${{ inputs.config }}
+        key: ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.options }}-${{ inputs.config }}-${{ github.sha }}
+        restore-keys: |
+          ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.options }}-${{ inputs.config }}-
 
     - name: ccache stats (pre-build)
       shell: bash
@@ -127,9 +129,8 @@ runs:
       run: ccache -s -V
 
     - name: Save ccache
-      # Keep one shared snapshot per configuration instead of one per commit or PR.
-      # GitHub caches are immutable; existing snapshots are reused until evicted or deleted.
-      if: github.ref == 'refs/heads/primary' && steps.cache-ccache.outputs.cache-hit != 'true'
+      # Save one snapshot per configuration and commit on primary.
+      if: github.ref == 'refs/heads/primary'
       uses: actions/cache/save@v5
       with:
         path: .ccache
