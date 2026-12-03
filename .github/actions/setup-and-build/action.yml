@@ -124,7 +124,7 @@ runs:
 
     - name: ccache stats (post-build)
       shell: bash
-      run: ccache -s -v
+      run: ccache -s -V
 
     - name: Save ccache
       # Keep one shared snapshot per configuration instead of one per commit or PR.
