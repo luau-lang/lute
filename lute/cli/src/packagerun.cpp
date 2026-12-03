@@ -1,8 +1,8 @@
 #include "lute/packagerun.h"
 
 #include "lute/common.h"
+#include "lute/packagevfs.h"
 #include "lute/result.h"
-#include "lute/userlandvfs.h"
 #include "lute/uvutils.h"
 
 #include "Luau/FileUtils.h"
