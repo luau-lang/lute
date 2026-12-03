@@ -5119,6 +5119,80 @@ return {
 		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 1)
 	end)
 
+	-- src/sample.luau, src/a/legacy.luau, src/a/other.luau and src/b/legacy.luau each report noFoo
+	local function writeNestedOverrideFixture(config: string): path.Path
+		local moduleDir = writeCompositionFixture()
+		for _, file in { "a/legacy.luau", "a/other.luau", "b/legacy.luau" } do
+			local filePath = path.join(moduleDir, "src", file)
+			fs.createDirectory(path.dirname(filePath), { makeParents = true })
+			fs.writeStringToFile(filePath, 'print("foo")\n')
+		end
+		fs.writeStringToFile(path.join(moduleDir, "lint.config.luau"), config)
+		return moduleDir
+	end
+
+	suite:case("composedPresetOverridesAreScopedToEnclosingOverride", function(assert)
+		local moduleDir = writeNestedOverrideFixture([[
+return {
+	extends = { require("./teamlints/recommended") },
+	overrides = {
+		{ paths = { "**/a/*.luau" }, extends = { require("./teamlints/legacy") } },
+	},
+}
+]])
+		fs.writeStringToFile(
+			path.join(moduleDir, "teamlints", "legacy.luau"),
+			[[
+return {
+	name = "team/legacy",
+	overrides = {
+		{ paths = { "**/legacy.luau" }, ruleconfigs = { noFoo = { severity = "info" } } },
+	},
+}
+]]
+		)
+
+		local result = lintModule(moduleDir, "lint.config.luau")
+
+		assert.eq(result.exitcode, 1)
+		-- only src/a/legacy.luau matches both the override and the preset's override
+		assert.strContains(result.stdout, "info[noFoo]: no foo mode=base", 1)
+		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 3)
+	end)
+
+	suite:case("composedNestedOverridesApplyWhereEveryLevelMatches", function(assert)
+		local moduleDir = writeNestedOverrideFixture([[
+return {
+	extends = { require("./teamlints/recommended") },
+	overrides = {
+		{
+			paths = { "**/a/*.luau" },
+			globals = { team = { mode = "a" } },
+			overrides = {
+				{
+					paths = { "**/legacy.luau" },
+					ruleconfigs = { noFoo = { severity = "info" } },
+					overrides = {
+						{ paths = { "**/*.luau" }, globals = { team = { mode = "deepest" } } },
+					},
+				},
+			},
+		},
+	},
+}
+]])
+
+		local result = lintModule(moduleDir, "lint.config.luau")
+
+		assert.eq(result.exitcode, 1)
+		-- src/a/legacy.luau matches all three levels
+		assert.strContains(result.stdout, "info[noFoo]: no foo mode=deepest", 1)
+		-- src/a/other.luau matches only the outermost override
+		assert.strContains(result.stdout, "error[noFoo]: no foo mode=a", 1)
+		-- src/sample.luau and src/b/legacy.luau match no outermost override, so nothing nested applies
+		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 2)
+	end)
+
 	suite:case("composedDuplicateRuleNameErrors", function(assert)
 		local moduleDir = writeCompositionFixture()
 		fs.writeStringToFile(

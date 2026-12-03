@@ -322,13 +322,21 @@ function lintCore.resolveFileConfig(
 		rules = {},
 	}
 
-	for _, override in configData.overrides do
-		local matchedOverride = false
-		for _, path in override.paths do
-			if parseIgnores.matchesGlob(path, pathLib.format(file), fs.type(file) == "dir") then
-				matchedOverride = true
-				break
+	local filePath = pathLib.format(file)
+	local isDirectory = fs.type(file) == "dir"
+	local function matchesAny(globs: { parseIgnores.Glob }): boolean
+		for _, glob in globs do
+			if parseIgnores.matchesGlob(glob, filePath, isDirectory) then
+				return true
 			end
+		end
+		return false
+	end
+
+	for _, override in configData.overrides do
+		local matchedOverride = matchesAny(override.paths)
+		for _, globs in override.within do
+			matchedOverride = matchedOverride and matchesAny(globs)
 		end
 		if matchedOverride then
 			resolvedConfigData = lintCore.mergeConfigs(resolvedConfigData, override)
@@ -441,6 +449,11 @@ function lintCore.initialize(
 		local globPaths = tableext.map(override.paths, function(path)
 			return parseIgnores.parseGlob(path)
 		end)
+		local withinGlobs = tableext.map(override.within or {}, function(paths)
+			return tableext.map(paths, function(path)
+				return parseIgnores.parseGlob(path)
+			end)
+		end)
 		-- for each override rulepath
 		-- consolidate into single function for reusability; this is repeated elsewhere in file
 		for _, path in override.rulepaths or {} do
@@ -466,6 +479,7 @@ function lintCore.initialize(
 
 		resolvedOverrides[i] = {
 			paths = globPaths,
+			within = withinGlobs,
 			rules = overrideRules,
 			ignoreData = overrideIgnoreData,
 			globals = if override.globals ~= nil then override.globals else {},

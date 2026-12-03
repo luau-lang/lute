@@ -26,6 +26,9 @@ export type LintConfigData = {
 
 export type LintConfigOverride = {
 	paths: { string },
+	-- set by composition for overrides from a preset extended inside an override: the file must
+	-- also match one glob from each list
+	within: { { string } }?,
 } & LintConfigData
 
 export type LintConfigOverrides = { LintConfigOverride }
@@ -38,6 +41,7 @@ export type ResolvedFileConfig = RuleConfigData & {
 export type ResolvedOverride = RuleConfigData & {
 	ignoreData: parseIgnores.GitignoreData?,
 	paths: { parseIgnores.Glob },
+	within: { { parseIgnores.Glob } },
 	rules: { types.LintRule },
 }
 

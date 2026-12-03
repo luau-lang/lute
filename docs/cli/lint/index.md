@@ -138,7 +138,7 @@ return {
 
 Each `extends` entry is applied in order, depth first, followed by the config's own fields; later layers win:
 
-- `rules`, `ignores`, rule-specific `ignores`, `rulepaths` and `overrides` are appended. An override entry may itself use `extends`.
+- `rules`, `ignores`, rule-specific `ignores`, `rulepaths` and `overrides` are appended. An override entry may itself use `extends`, and overrides from a preset it extends are scoped to it (see [Config Overrides](#config-overrides)).
 - `ruleconfigs` are merged per rule, so setting `severity` or `off` keeps earlier `options`. A later `options` table replaces the earlier one.
 - `globals` are deep-merged; arrays replace.
 - `rulepaths` in a config loaded from a path resolve against that config's directory. Otherwise they resolve against the directory of the config passed to lute lint.
@@ -150,6 +150,8 @@ A config reached more than once, through `require` or the same resolved path, is
 Use `overrides` to apply lint configuration to specific paths in a repo. Each override has a required `paths` array containing `.gitignore`-style globs. When a file matches any glob in an override's `paths`, that override is applied for that file.
 
 Overrides are evaluated in order and are cumulative. If multiple overrides match a file, later overrides are merged on top of earlier ones.
+
+An override can contain its own `overrides`, written directly or brought in by a preset it extends. A nested override applies only to files that match its own `paths` and the `paths` of every override enclosing it, and is merged after the enclosing override.
 
 Merge behavior:
 
