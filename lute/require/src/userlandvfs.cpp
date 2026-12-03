@@ -1,6 +1,7 @@
 #include "lute/userlandvfs.h"
 
 #include "lute/common.h"
+#include "lute/fileutils.h"
 #include "lute/filevfs.h"
 #include "lute/modulepath.h"
 #include "lute/mountsfile.h"
@@ -67,7 +68,7 @@ static const LoadedMountsFile* findGoverningMountsFile(std::optional<ModulePath>
     while (directory)
     {
         std::string candidate = joinPaths(*directory, kMountsFileName);
-        if (isFile(candidate))
+        if (Lute::isFile(candidate))
             return &loadMountsFile(candidate);
 
         directory = getParentPath(*directory);
@@ -124,7 +125,7 @@ NavigationStatus UserlandVfs::resetToMount(const LoadedMountsFile& entry, std::s
     if (!parent || nameStart == std::string::npos)
         return NavigationStatus::NotFound;
 
-    std::optional<ModulePath> fromParent = ModulePath::create(*parent, position.root.substr(nameStart + 1), isFile, isDirectory);
+    std::optional<ModulePath> fromParent = ModulePath::create(*parent, position.root.substr(nameStart + 1), Lute::isFile, Lute::isDirectory);
     if (!fromParent)
         return NavigationStatus::NotFound;
 
@@ -141,13 +142,13 @@ NavigationStatus UserlandVfs::resetToMount(const LoadedMountsFile& entry, std::s
     }
     else if (!path || *path == "init.luau" || *path == "init.lua")
     {
-        position.modulePath = ModulePath::create(position.root, "", isFile, isDirectory);
+        position.modulePath = ModulePath::create(position.root, "", Lute::isFile, Lute::isDirectory);
         if (!position.modulePath)
             return NavigationStatus::NotFound;
     }
     else
     {
-        position.modulePath = ModulePath::create(position.root, std::string(*path), isFile, isDirectory);
+        position.modulePath = ModulePath::create(position.root, std::string(*path), Lute::isFile, Lute::isDirectory);
         if (!position.modulePath)
             return NavigationStatus::NotFound;
     }
@@ -291,10 +292,10 @@ bool UserlandVfs::isModulePresent() const
         return fileVfs.isModulePresent();
 
     if (mount->file)
-        return isFile(*mount->file);
+        return Lute::isFile(*mount->file);
 
     ResolvedRealPath resolved = mount->modulePath->getRealPath();
-    return resolved.status == NavigationStatus::Success && isFile(resolved.realPath);
+    return resolved.status == NavigationStatus::Success && Lute::isFile(resolved.realPath);
 }
 
 bool UserlandVfs::isMounted() const
