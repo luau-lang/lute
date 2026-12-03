@@ -1,6 +1,7 @@
 #include "lute/filevfs.h"
 
 #include "lute/common.h"
+#include "lute/fileutils.h"
 #include "lute/modulepath.h"
 #include "lute/uvutils.h"
 
@@ -158,8 +159,8 @@ ConfigStatus FileVfs::getConfigStatus() const
 {
     LUTE_ASSERT(modulePath);
 
-    bool luaurcExists = isFile(modulePath->getPotentialConfigPath(Luau::kConfigName));
-    bool luauConfigExists = isFile(modulePath->getPotentialConfigPath(Luau::kLuauConfigName));
+    bool luaurcExists = Lute::isFile(modulePath->getPotentialConfigPath(Luau::kConfigName));
+    bool luauConfigExists = Lute::isFile(modulePath->getPotentialConfigPath(Luau::kLuauConfigName));
 
     if (luaurcExists && luauConfigExists)
         return ConfigStatus::Ambiguous;

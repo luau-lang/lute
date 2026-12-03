@@ -40,6 +40,15 @@ local LINT_RULE_MESSAGES = {
 
 local USAGE = "Usage: lute lint [options] [paths...]"
 
+const alwaysErrorsRule = [[
+return table.freeze({
+	name = "AlwaysErrors",
+	lint = function(cst, sourcepath)
+		error("This rule always errors")
+	end,
+})
+]]
+
 local LUAURC_CONTENT = [[
 {
     "aliases": {
@@ -233,6 +242,72 @@ violator.luau:1:11-16 ──
 					count = 1,
 				},
 			},
+		})
+	end)
+
+	-- Fixes on one line are applied last-to-first so the columns of the earlier ones stay valid
+	suite:case("autofixes many fixes on one line", function(assert)
+		lintTestHelper(assert, {
+			content = "local _t = {1 / 0, 2 / 0, 3 / 0, 4 / 0, 5 / 0, 6 / 0, 7 / 0, 8 / 0, 9 / 0, 10 / 0, 11 / 0, 12 / 0, 13 / 0, 14 / 0, 15 / 0, 16 / 0, 17 / 0, 18 / 0, 19 / 0, 20 / 0, 21 / 0, 22 / 0, 23 / 0, 24 / 0}\n",
+			expectedExitCode = 0,
+			expectedAutofixContents = "local _t = {math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge}\n",
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
+		})
+	end)
+
+	suite:case("autofixes two shortening fixes on each of several lines", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local compact = true
+local v1 = if compact then UDim2.new(0, 1, 0, 1) else UDim2.new(0, 11, 0, 21)
+local v2 = if compact then UDim2.new(0, 2, 0, 2) else UDim2.new(0, 12, 0, 22)
+return { v1, v2 }
+]],
+			expectedExitCode = 0,
+			expectedAutofixContents = [[
+local compact = true
+local v1 = if compact then UDim2.fromOffset(1, 1) else UDim2.fromOffset(11, 21)
+local v2 = if compact then UDim2.fromOffset(2, 2) else UDim2.fromOffset(12, 22)
+return { v1, v2 }
+]],
+			customRuleContents = [[
+local query = require("@std/syntax/query")
+local utils = require("@std/syntax/utils")
+
+local function isZero(expr)
+	return expr.tag == "number" and expr.value == 0
+end
+
+return table.freeze({
+	name = "prefer_from_offset",
+	lint = function(cst, sourcepath)
+		return query
+			.findAllFromRoot(cst, utils.isExprCall)
+			:filter(function(call)
+				local func, args = call.func, call.arguments
+				return func.tag == "indexname"
+					and func.expression.tag == "global"
+					and func.expression.name.text == "UDim2"
+					and func.index.text == "new"
+					and #args == 4
+					and isZero(args[1])
+					and isZero(args[3])
+			end)
+			:mapToArray(function(call)
+				return {
+					lintname = "prefer_from_offset",
+					location = call.location,
+					message = "Use UDim2.fromOffset for an offset-only UDim2.",
+					severity = "warning",
+					sourcepath = sourcepath,
+					suggestedfix = { fix = `UDim2.fromOffset({call.arguments[2].value}, {call.arguments[4].value})` },
+				}
+			end)
+	end,
+})
+]],
+			disableDefaultLints = true,
 		})
 	end)
 
@@ -439,23 +514,13 @@ violator.luau:3:1-4:6 ──
 		-- Copy almostSwapped.luau to rulesDir/almostSwapped.luau
 		fs.copy(defaultRulesPaths.almost_swapped, path.join(rulesDir, "almost_swapped.luau"))
 		-- Create a rule that fails
-		fs.writeStringToFile(
-			path.join(rulesDir, "erroring_rule.luau"),
-			[[
-return table.freeze({
-	name = "AlwaysErrors",
-	lint = function(cst, sourcepath)
-		error("This rule always errors")
-	end,
-})
-]]
-		)
+		fs.writeStringToFile(path.join(rulesDir, "erroring_rule.luau"), alwaysErrorsRule)
 
 		local output = lintTestHelper(assert, {
 			content = [[a = b
 b = a
 ]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			rulePath = rulesDir,
 			disableDefaultLints = true,
 			outputExpectations = {
@@ -483,6 +548,94 @@ b = a
 
 		-- Teardown
 		fs.removeDirectory(rulesDir, { recursive = true })
+	end)
+
+	suite:case("luteLintViolationInFileWithoutStatements", function(assert)
+		local wholeFileRule = [[
+return table.freeze({
+	name = "whole_file",
+	lint = function(cst, sourcepath)
+		return {
+			{
+				lintname = "whole_file",
+				location = cst.location,
+				message = "Reported for the whole file.",
+				severity = "warning",
+				sourcepath = sourcepath,
+			},
+		}
+	end,
+})
+]]
+
+		for _, content in { "", "-- only a comment\n" } do
+			lintTestHelper(assert, {
+				content = content,
+				expectedExitCode = 1,
+				customRuleContents = wholeFileRule,
+				disableDefaultLints = true,
+				outputExpectations = {
+					{ expectedOutput = "warning[whole_file]: Reported for the whole file.", count = 1 },
+					{ expectedOutput = "Error linting file", count = 0 },
+				},
+			})
+		end
+	end)
+
+	suite:case("luteLintRuleErrorExitsWith2", function(assert)
+		lintTestHelper(assert, {
+			content = "local _x = 1\n",
+			expectedExitCode = 2,
+			customRuleContents = alwaysErrorsRule,
+			disableDefaultLints = true,
+			outputExpectations = { { expectedOutput = "Error applying lint rule 'AlwaysErrors'", count = 1 } },
+		})
+	end)
+
+	suite:case("luteLintRuleErrorWithJsonExitsWith2", function(assert)
+		lintTestHelper(assert, {
+			content = "local _x = 1\n",
+			expectedExitCode = 2,
+			customRuleContents = alwaysErrorsRule,
+			disableDefaultLints = true,
+			extraOptions = { "--json" },
+			outputExpectations = { { expectedOutput = "Error applying lint rule 'AlwaysErrors'", count = 1 } },
+		})
+	end)
+
+	suite:case("luteLintInvalidRuleExitsWith2", function(assert)
+		lintTestHelper(assert, {
+			content = "local _x = 1\n",
+			expectedExitCode = 2,
+			customRuleContents = [[
+return table.freeze({
+	name = "NoLintFunction",
+})
+]],
+			disableDefaultLints = true,
+			outputExpectations = {
+				{
+					expectedOutput = "custom_rule.luau: must return a table with a 'lint' function property",
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("luteLintFileThatFailsToParseExitsWith2", function(assert)
+		local lintee = path.format(path.join(tmpDir, "lintee.luau"))
+		fs.writeStringToFile(lintee, "bogus")
+
+		for _, args in executionModeArgs do
+			local lintArgs = { lutePath, "lint", lintee }
+			tableext.extend(lintArgs, args)
+			local result = runProcess(lintArgs)
+
+			assert.eq(result.exitcode, 2)
+			assert.strContains(result.stdout, "Error linting file")
+		end
+
+		fs.remove(lintee)
 	end)
 
 	suite:case("luteLintMultipleInputFiles", function(assert)
@@ -591,10 +744,10 @@ b = a
 		local result = runProcess({ lutePath, "lint", lintee, violatorPath })
 
 		-- Check
-		assert.eq(result.exitcode, 1)
+		assert.eq(result.exitcode, 2)
 
 		local expected = [[
-lintee.luau': @std/syntax/parser.luau:12: parsing failed:
+lintee.luau': @std/syntax/parser.luau:22: parsing failed:
 (0, 0) - (0, 5): Incomplete statement: expected assignment or a function call
 ]]
 		assert.strContains(result.stdout, expected)
@@ -916,6 +1069,95 @@ violator.luau:3:1-4:6 ──
 		})
 	end)
 
+	suite:case("suppressionOfOneStatementAmongMany", function(assert)
+		local lines = {}
+		local reported: { { expectedOutput: string, count: number? } } = {}
+		for index = 1, 60 do
+			if index == 30 then
+				table.insert(lines, "-- lute-lint-ignore(divide_by_zero)")
+			end
+			if index == 10 or index == 30 or index == 31 or index == 50 then
+				table.insert(lines, "print(n / 0)")
+				if index ~= 30 then
+					table.insert(reported, { expectedOutput = `violator.luau:{#lines}:7-12 ──`, count = 1 })
+				end
+			else
+				table.insert(lines, "print(n)")
+			end
+		end
+		table.insert(reported, { expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 3 })
+
+		lintTestHelper(assert, {
+			content = table.concat(lines, "\n") .. "\n",
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
+			outputExpectations = reported,
+		})
+	end)
+
+	suite:case("suppressionForMultiNodeViolationAmongMany", function(assert)
+		local lines = {}
+		local reportedLine = 0
+		for index = 1, 60 do
+			if index == 20 then
+				table.insert(lines, "-- lute-lint-ignore(almost_swapped)")
+			end
+			if index == 20 or index == 40 then
+				table.insert(lines, "a = b")
+				if index == 40 then
+					reportedLine = #lines
+				end
+				table.insert(lines, "b = a")
+			else
+				table.insert(lines, "print(n)")
+			end
+		end
+
+		lintTestHelper(assert, {
+			content = table.concat(lines, "\n") .. "\n",
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.almost_swapped,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.almost_swapped, count = 1 },
+				{ expectedOutput = `violator.luau:{reportedLine}:1-{reportedLine + 1}:6 ──`, count = 1 },
+			},
+		})
+	end)
+
+	suite:case("suppressionInsideAFunctionAmongMany", function(assert)
+		local lines = {}
+		for _ = 1, 30 do
+			table.insert(lines, "print(n)")
+		end
+		table.insert(lines, "local function _f()")
+		local reportedLine = 0
+		for index = 1, 40 do
+			if index == 20 then
+				table.insert(lines, "\t-- lute-lint-ignore(divide_by_zero)")
+				table.insert(lines, "\tprint(n / 0)")
+			elseif index == 21 then
+				table.insert(lines, "\tprint(n / 0)")
+				reportedLine = #lines
+			else
+				table.insert(lines, "\tprint(n)")
+			end
+		end
+		table.insert(lines, "end")
+
+		lintTestHelper(assert, {
+			content = table.concat(lines, "\n") .. "\n",
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 1 },
+				{ expectedOutput = `violator.luau:{reportedLine}:8-13 ──`, count = 1 },
+			},
+		})
+	end)
+
 	suite:case("nestedSuppressions", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -1098,6 +1340,46 @@ violator.luau:6:12-18 ──
 		})
 	end)
 
+	suite:case("luteLintReportDirectiveInsideIgnoredStatements", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+-- lute-lint-ignore(divide_by_zero)
+local f = function()
+	-- lute-lint-report(divide_by_zero)
+	print(1 / 0)
+end
+
+-- lute-lint-ignore(divide_by_zero)
+for _ = 1, 2 do
+	-- lute-lint-report(divide_by_zero)
+	print(2 / 0)
+end
+
+-- lute-lint-ignore(divide_by_zero)
+function g()
+	-- lute-lint-report(divide_by_zero)
+	print(3 / 0)
+end
+
+-- lute-lint-ignore(divide_by_zero)
+do
+	-- lute-lint-report(divide_by_zero)
+	print(4 / 0)
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 4 },
+				{ expectedOutput = "violator.luau:4:8-13", count = 1 },
+				{ expectedOutput = "violator.luau:10:8-13", count = 1 },
+				{ expectedOutput = "violator.luau:16:8-13", count = 1 },
+				{ expectedOutput = "violator.luau:22:8-13", count = 1 },
+			},
+		})
+	end)
+
 	suite:case("luteLintGlobalIgnoreDirective", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -1123,6 +1405,44 @@ violator.luau:5:12-17 ──
 ]],
 					count = 1,
 				},
+			},
+		})
+	end)
+
+	suite:case("luteLintUnsuppressibleRuleIgnoresDirectives", function(assert)
+		local configContents = [[
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				["divide_by_zero"] = {
+					suppressible = false
+				}
+			}
+		}
+	}
+}
+]]
+
+		lintTestHelper(assert, {
+			content = [[
+-- lute-lint-global-ignore(divide_by_zero)
+-- lute-lint-global-ignore(almost_swapped)
+local x = 1 / 0
+-- lute-lint-ignore(divide_by_zero)
+if true then
+	local y = 10 / 0
+	-- lute-lint-report(divide_by_zero)
+	local z = 3 / 0
+end
+a = b
+b = a
+    ]],
+			expectedExitCode = 1,
+			configContents = configContents,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 3 },
+				{ expectedOutput = LINT_RULE_MESSAGES.almost_swapped, count = 0 },
 			},
 		})
 	end)
@@ -1670,6 +1990,43 @@ end
 			expectedExitCode = 0,
 			rulePath = defaultRulesPaths.no_any,
 			disableDefaultLints = true,
+		})
+	end)
+
+	suite:case("noAnyInTableType", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+type _Property = { x: any }
+type _Indexer = { [string]: any }
+type _Quoted = { ["y"]: any }
+type _Access = { read z: any }
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.no_any,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.no_any, count = 4 },
+				{ expectedOutput = "Error linting file", count = 0 },
+			},
+		})
+	end)
+
+	suite:case("noAnyInTableTypeIgnoreComment", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+type _T = {
+	-- lute-lint-ignore(no_any)
+	x: any,
+	y: any,
+}
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.no_any,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.no_any, count = 1 },
+				{ expectedOutput = "Error linting file", count = 0 },
+			},
 		})
 	end)
 
@@ -2624,7 +2981,7 @@ violator.luau:2:7-13 ──
 	suite:case("unusedVariableWithDeepNestingErrors", function(assert)
 		lintTestHelper(assert, {
 			content = "local x = 1",
-			expectedExitCode = 0,
+			expectedExitCode = 2,
 			rulePath = defaultRulesPaths.unused_variable,
 			disableDefaultLints = true,
 			configContents = [[
@@ -2654,7 +3011,7 @@ return {
 	suite:case("unusedVariableWithConflictingApiDefinitionsErrors", function(assert)
 		lintTestHelper(assert, {
 			content = "local x = 1",
-			expectedExitCode = 0,
+			expectedExitCode = 2,
 			rulePath = defaultRulesPaths.unused_variable,
 			disableDefaultLints = true,
 			configContents = [[
@@ -3163,6 +3520,42 @@ print(y)
 			configContents = configContents,
 			disableDefaultLints = true,
 			outputExpectations = { { expectedOutput = "Globals: 1 Options: nice", count = 1 } },
+		})
+	end)
+
+	suite:case("luteLintPassesEofTokenToRules", function(assert)
+		-- custom rule that reports each comment after the last statement
+		local customRuleContents = [[
+			return {
+				name = "trailingComments",
+				lint = function(cst, sourcepath, context)
+					local violations = {}
+					for _, trivia in context.eof.leadingTrivia do
+						if trivia.tag == "comment" then
+							table.insert(violations, {
+								lintname = "trailingComments",
+								location = trivia.location,
+								severity = "warning",
+								message = `Trailing comment: {trivia.text}`,
+								sourcepath = sourcepath,
+							})
+						end
+					end
+					return violations
+				end
+			}
+		]]
+
+		lintTestHelper(assert, {
+			content = "local _x = 1\n-- first\n-- second\n",
+			expectedExitCode = 1,
+			customRuleContents = customRuleContents,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = "Trailing comment: -- first", count = 1 },
+				{ expectedOutput = "Trailing comment: -- second", count = 1 },
+				{ expectedOutput = "Error applying lint rule", count = 0 },
+			},
 		})
 	end)
 
