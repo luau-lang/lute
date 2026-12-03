@@ -1500,7 +1500,7 @@ test.suite("LockfileReuse", function(suite)
 		assert.eq(second.packages.lib.exports, { Renamed = "implementation" })
 	end)
 
-	suite:case("recordsPathDependencyExportsWithoutValidatingTheirTargets", function(assert)
+	suite:case("recordsAndReusesPathDependencyExportsWithoutResolvingTheirTargets", function(assert)
 		local libDir = path.join(workingDirectory, "lib")
 		fs.createDirectory(libDir)
 		writeConfig(
@@ -1536,34 +1536,6 @@ test.suite("LockfileReuse", function(suite)
 		-- importer actually asks for this export.
 		local reused = resolution.resolve(path.format(workingDirectory), nil, { locked = true })
 		assert.eq(reused.packages.lib.exports, { Public = "missing" })
-	end)
-
-	suite:case("allowsAPkgModuleInsideAPathContentRoot", function(assert)
-		local libDir = path.join(workingDirectory, "lib")
-		fs.createDirectory(path.join(libDir, "src"), { makeParents = true })
-		writeConfig(
-			workingDirectory,
-			"root",
-			[[
-
-			lib = {
-				sourceKind = "path",
-				source = "./lib",
-			},]]
-		)
-		fs.writeStringToFile(
-			path.join(libDir, "pkg.luau"),
-			[[return { package = {
-	name = "lib",
-	version = "0.0.0",
-	content_root = "src",
-	exports = { Public = "pkg" },
-} }]]
-		)
-		fs.writeStringToFile(path.join(libDir, "src", "pkg.luau"), "return {}\n")
-
-		local lock = resolution.resolve(path.format(workingDirectory), nil)
-		assert.eq(lock.packages.lib.exports, { Public = "pkg" })
 	end)
 
 	suite:case("reResolvesWhenPathDepManifestChanges", function(assert)

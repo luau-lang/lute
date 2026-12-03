@@ -98,7 +98,7 @@ test.suite("PackageManifest", function(suite)
 		assert.that(manifest.exportsEqual(nil, {}))
 	end)
 
-	suite:case("rejectsInvalidNamedExports", function(assert)
+	suite:case("rejectsMalformedExportMaps", function(assert)
 		for _, exports in {
 			[[{ bad = "../private" }]],
 			[[{ ["nested//name"] = "target" }]],
