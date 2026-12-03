@@ -4007,6 +4007,85 @@ return {
 		assert.strNotContains(result.stdout, "mode=legacy flag=legacy")
 	end)
 
+	suite:case("luteLintAppliesNestedOverridesWhereEveryLevelMatches", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		for _, file in { "a/legacy.luau", "a/other.luau", "b/legacy.luau" } do
+			local filePath = path.join(sourceDir, file)
+			fs.createDirectory(path.dirname(filePath), { makeParents = true })
+			fs.writeStringToFile(filePath, "print('hello')")
+		end
+
+		local customRulePath = path.join(testSubDir, "customRule.luau")
+		fs.writeStringToFile(
+			customRulePath,
+			[[
+return {
+	name = "customRule",
+	lint = function(cst, sourcepath, context)
+		return {
+			{
+				lintname = "customRule",
+				severity = "warning",
+				message = `mode={context.globals.mode}`,
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			globals = { mode = "base" },
+			overrides = {
+				{
+					paths = { "**/a/*.luau" },
+					globals = { mode = "a" },
+					overrides = {
+						{
+							paths = { "**/legacy.luau" },
+							ruleconfigs = { customRule = { severity = "error" } },
+							overrides = {
+								{ paths = { "**/*.luau" }, globals = { mode = "deepest" } },
+							},
+						},
+					},
+				},
+			},
+		}
+	}
+}
+]]
+		)
+
+		local result = runProcess({
+			lutePath,
+			"lint",
+			"--no-default-lints",
+			"-r",
+			path.format(customRulePath),
+			"-c",
+			path.format(configFile),
+			path.format(sourceDir),
+		})
+
+		assert.eq(result.exitcode, 1)
+		-- src/a/legacy.luau matches all three levels
+		assert.strContains(result.stdout, "error[customRule]: mode=deepest", 1)
+		-- src/a/other.luau matches only the outermost override
+		assert.strContains(result.stdout, "warning[customRule]: mode=a", 1)
+		-- src/b/legacy.luau matches the nested paths but not the outermost override, so nothing applies
+		assert.strContains(result.stdout, "warning[customRule]: mode=base", 1)
+	end)
+
 	suite:case("luteLintMergesOverrideRuleIgnoresWithBaseRuleIgnores", function(assert)
 		local testSubDir = path.join(tmpDir, "module")
 		local sourceDir = path.join(testSubDir, "src")
@@ -5158,39 +5237,6 @@ return {
 		-- only src/a/legacy.luau matches both the override and the preset's override
 		assert.strContains(result.stdout, "info[noFoo]: no foo mode=base", 1)
 		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 3)
-	end)
-
-	suite:case("composedNestedOverridesApplyWhereEveryLevelMatches", function(assert)
-		local moduleDir = writeNestedOverrideFixture([[
-return {
-	extends = { require("./teamlints/recommended") },
-	overrides = {
-		{
-			paths = { "**/a/*.luau" },
-			globals = { team = { mode = "a" } },
-			overrides = {
-				{
-					paths = { "**/legacy.luau" },
-					ruleconfigs = { noFoo = { severity = "info" } },
-					overrides = {
-						{ paths = { "**/*.luau" }, globals = { team = { mode = "deepest" } } },
-					},
-				},
-			},
-		},
-	},
-}
-]])
-
-		local result = lintModule(moduleDir, "lint.config.luau")
-
-		assert.eq(result.exitcode, 1)
-		-- src/a/legacy.luau matches all three levels
-		assert.strContains(result.stdout, "info[noFoo]: no foo mode=deepest", 1)
-		-- src/a/other.luau matches only the outermost override
-		assert.strContains(result.stdout, "error[noFoo]: no foo mode=a", 1)
-		-- src/sample.luau and src/b/legacy.luau match no outermost override, so nothing nested applies
-		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 2)
 	end)
 
 	suite:case("composedDuplicateRuleNameErrors", function(assert)

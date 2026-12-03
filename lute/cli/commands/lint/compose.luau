@@ -194,27 +194,16 @@ end
 
 local applyLayer: (any, { string }, string?, ComposedConfig, State, boolean) -> ()
 
--- Returns the composed override followed by the overrides nested in it or in presets it extends. Those
--- apply only to files that also match this override's paths.
-local function composeOverride(override: any, trail: { string }, file: string?, state: State): { any }
+-- The composed override keeps the overrides nested in it or in presets it extends, which apply only to
+-- files that also match its paths
+local function composeOverride(override: any, trail: { string }, file: string?, state: State): any
 	local composed = newComposed()
 	-- Overrides compose independently of the top-level layers
 	local overrideState: State = { applied = {}, visiting = {}, loaded = state.loaded }
 	applyLayer(override, trail, file, composed, overrideState, true)
-
-	local presetOverrides = composed.overrides :: { any }
 	local composedOverride: any = composed
 	composedOverride.paths = override.paths
-	composedOverride.overrides = nil
-
-	local result = { composedOverride }
-	for _, presetOverride in presetOverrides do
-		local within = table.clone(presetOverride.within or {})
-		table.insert(within, override.paths)
-		presetOverride.within = within
-		table.insert(result, presetOverride)
-	end
-	return result
+	return composedOverride
 end
 
 function applyLayer(
@@ -277,7 +266,7 @@ function applyLayer(
 	for index, override in layer.overrides or {} do
 		local overrideTrail = table.clone(trail)
 		table.insert(overrideTrail, layerLabel(override, `overrides[{index}]`))
-		appendAll(composed.overrides :: { any }, composeOverride(override, overrideTrail, file, state))
+		table.insert(composed.overrides :: { any }, composeOverride(override, overrideTrail, file, state))
 	end
 
 	state.visiting[layer] = nil
