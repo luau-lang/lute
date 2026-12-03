@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lute/reporter.h"
+#include "lute/resolvemodule.h"
 
 #include "Luau/DenseHash.h"
 #include "Luau/FileResolver.h"
@@ -23,6 +24,7 @@ struct LuteTypeCheckModuleResolver : Luau::FileResolver
     std::string getHumanReadableModuleName(const Luau::ModuleName& name) const override;
 
     Luau::DenseHashMap<std::string, std::string> sourceCache;
+    SourceOverrides sourceOverrides;
     LuteReporter& reporter;
 };
 

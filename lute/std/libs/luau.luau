@@ -15,6 +15,23 @@ local printer = require("@std/syntax/printer")
 
 local luau = {}
 
+export type position = luteLuau.position
+export type range = luteLuau.range
+export type location = luteLuau.location
+export type diagnostic = luteLuau.diagnostic
+export type hover = luteLuau.hover
+export type binding = luteLuau.binding
+export type completion = luteLuau.completion
+export type symbol = luteLuau.symbol
+export type signature = luteLuau.signature
+export type typechecker = luteLuau.typechecker
+export type typecheckeroptions = luteLuau.typecheckeroptions
+
+--- Creates a persistent analysis session. Positions use zero-based lines and UTF-8 byte columns.
+function luau.typechecker(options: typecheckeroptions?): typechecker
+	return luteLuau.typechecker(options)
+end
+
 --- Compiled Luau bytecode produced by `luau.compile`.
 export type Bytecode = luteLuau.Bytecode
 

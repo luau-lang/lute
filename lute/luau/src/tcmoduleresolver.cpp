@@ -1,8 +1,12 @@
 #include "lute/tcmoduleresolver.h"
 
+#include "lute/batteriesvfs.h"
+#include "lute/lutevfs.h"
 #include "lute/resolvemodule.h"
+#include "lute/stdlibvfs.h"
 
 #include "Luau/Ast.h"
+#include "Luau/BuiltinDefinitions.h"
 #include "Luau/FileUtils.h"
 
 namespace Luau
@@ -15,6 +19,9 @@ LuteTypeCheckModuleResolver::LuteTypeCheckModuleResolver(LuteReporter& reporter)
 
 std::optional<Luau::SourceCode> LuteTypeCheckModuleResolver::readSource(const Luau::ModuleName& name)
 {
+    if (auto it = sourceOverrides.find(name); it != sourceOverrides.end())
+        return Luau::SourceCode{it->second, Luau::SourceCode::Module};
+
     if (name == "-")
     {
         std::optional<std::string> source = readStdin();
@@ -25,6 +32,19 @@ std::optional<Luau::SourceCode> LuteTypeCheckModuleResolver::readSource(const Lu
 
     if (const std::string* source = sourceCache.find(name))
         return Luau::SourceCode{*source, Luau::SourceCode::Module};
+
+    if (name == "@luau")
+        return Luau::SourceCode{Luau::getBuiltinDefinitionSource(), Luau::SourceCode::Module};
+
+    std::optional<std::string> embedded;
+    if (name.compare(0, 5, "@std/") == 0)
+        embedded = StdLibVfs{}.getContents(name);
+    else if (name.compare(0, 6, "@lute/") == 0)
+        embedded = LuteVfs{}.getContents(name);
+    else if (name.compare(0, 11, "@batteries/") == 0)
+        embedded = BatteriesVfs{}.getContents(name);
+    if (embedded)
+        return Luau::SourceCode{std::move(*embedded), Luau::SourceCode::Module};
 
     if (std::optional<std::string> source = readFile(name))
         return Luau::SourceCode{*source, Luau::SourceCode::Module};
@@ -39,6 +59,9 @@ std::optional<Luau::ModuleInfo> LuteTypeCheckModuleResolver::resolveModule(
     const TypeCheckLimits& limits
 )
 {
+    if (!context)
+        return std::nullopt;
+
     if (auto expr = node->as<Luau::AstExprConstantString>())
     {
         std::string requirePath(expr->value.data, expr->value.size);
@@ -48,7 +71,7 @@ std::optional<Luau::ModuleInfo> LuteTypeCheckModuleResolver::resolveModule(
         if (requirerChunkname.empty() || requirerChunkname[0] != '@')
             requirerChunkname = "@" + requirerChunkname;
 
-        std::optional<ResolvedModule> resolved = ::resolveForTypeCheck(requirePath, std::move(requirerChunkname), &error);
+        std::optional<ResolvedModule> resolved = ::resolveForTypeCheck(requirePath, std::move(requirerChunkname), &error, &sourceOverrides);
         if (!resolved)
         {
             reporter.formatError("Failed to resolve require: %s\n", error.c_str());

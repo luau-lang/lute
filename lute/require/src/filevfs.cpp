@@ -13,6 +13,17 @@
 
 #include <string>
 
+FileVfs::FileVfs()
+    : FileVfs(isFile, isDirectory)
+{
+}
+
+FileVfs::FileVfs(std::function<bool(const std::string&)> isAFile, std::function<bool(const std::string&)> isADirectory)
+    : isAFile(std::move(isAFile))
+    , isADirectory(std::move(isADirectory))
+{
+}
+
 NavigationStatus FileVfs::resetToStdIn()
 {
     std::optional<std::string> cwd = getCurrentWorkingDirectory();
@@ -22,7 +33,7 @@ NavigationStatus FileVfs::resetToStdIn()
     size_t firstSlash = cwd->find_first_of("\\/");
     LUTE_ASSERT(firstSlash != std::string::npos);
 
-    modulePath = ModulePath::create(cwd->substr(0, firstSlash), cwd->substr(firstSlash + 1), Lute::isFile, Lute::isDirectory, "./");
+    modulePath = ModulePath::create(cwd->substr(0, firstSlash), cwd->substr(firstSlash + 1), isAFile, isADirectory, "./");
     return modulePath ? NavigationStatus::Success : NavigationStatus::NotFound;
 }
 
@@ -53,7 +64,7 @@ NavigationStatus FileVfs::doReset(const std::string& path, std::function<bool(co
         size_t firstSlash = normalizedPath.find_first_of('/');
         LUTE_ASSERT(firstSlash != std::string::npos);
 
-        modulePath = ModulePath::create(normalizedPath.substr(0, firstSlash), normalizedPath.substr(firstSlash + 1), Lute::isFile, Lute::isDirectory);
+        modulePath = ModulePath::create(normalizedPath.substr(0, firstSlash), normalizedPath.substr(firstSlash + 1), isAFile, isADirectory);
     }
     else
     {
@@ -79,9 +90,8 @@ NavigationStatus FileVfs::resetToPath(const std::string& path)
             size_t firstSlash = joinedPath.find_first_of("\\/");
             LUTE_ASSERT(firstSlash != std::string::npos);
 
-            modulePath = ModulePath::create(
-                joinedPath.substr(0, firstSlash), joinedPath.substr(firstSlash + 1), Lute::isFile, Lute::isDirectory, normalizedPath
-            );
+            modulePath =
+                ModulePath::create(joinedPath.substr(0, firstSlash), joinedPath.substr(firstSlash + 1), isAFile, isADirectory, normalizedPath);
             return true;
         }
     );
@@ -121,7 +131,7 @@ NavigationStatus FileVfs::toChild(const std::string& name)
 
 bool FileVfs::isModulePresent() const
 {
-    return Lute::isFile(getAbsoluteFilePath());
+    return isAFile(getAbsoluteFilePath());
 }
 
 std::string FileVfs::getFilePath() const

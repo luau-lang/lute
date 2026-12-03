@@ -6,12 +6,17 @@ target_sources(Lute.Luau PRIVATE
     include/lute/tcmoduleresolver.h
     include/lute/resolvemodule.h
     include/lute/type.h
+    include/lute/typechecker.h
+    include/lute/typedefinitions.h
 
     src/configresolver.cpp
     src/luau.cpp
     src/tcmoduleresolver.cpp
     src/resolvemodule.cpp
     src/type.cpp
+    src/typechecker.cpp
+    src/typecheckerlib.cpp
+    src/typedefinitions.cpp
 )
 
 target_compile_features(Lute.Luau PUBLIC cxx_std_17)

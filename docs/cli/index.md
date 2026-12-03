@@ -22,6 +22,7 @@ If no command is specified, `run` is used by default.
 | [compile](./compile) | Compile a Luau script into a standalone executable. |
 | [debug](./debug/index.md) | Serve the Debug Adapter Protocol to surface debugging features |
 | [lint](./lint/index.md) | Lint the specified Luau file using the specified lint rule(s) or using the default rules. |
+| [lsp](./lsp) | Run the Luau language server for editor diagnostics and navigation. |
 | [pkg](./pkg) | Manage package dependencies. |
 | [run](./run) | Run a Luau script. |
 | [self](./self) | Manage a Lute installation stored in `~/.lute`. |
