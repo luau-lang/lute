@@ -90,6 +90,8 @@ Use `overrides` to apply lint configuration to specific paths in a repo. Each ov
 
 Overrides are evaluated in order and are cumulative. If multiple overrides match a file, later overrides are merged on top of earlier ones.
 
+An override can contain its own `overrides`. A nested override applies only to files that match its own `paths` and the `paths` of every override enclosing it, and is merged after the enclosing override.
+
 Merge behavior:
 
 - `ignores`, rule-specific `ignores`, and `rulepaths` are appended.

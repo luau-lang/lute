@@ -203,6 +203,28 @@ local function mergeIgnoreData(
 	return base
 end
 
+type FlatOverride = {
+	override: internalTypes.LintConfigOverride,
+	-- paths of every enclosing override; the file must match one glob from each
+	within: { { string } },
+}
+
+-- Lists each override followed by the overrides nested in it, so nested overrides merge after their parent
+local function flattenOverrides(
+	overrides: internalTypes.LintConfigOverrides,
+	within: { { string } },
+	flattened: { FlatOverride }
+)
+	for _, override in overrides do
+		table.insert(flattened, { override = override, within = within })
+		if override.overrides ~= nil then
+			local nestedWithin = table.clone(within)
+			table.insert(nestedWithin, override.paths)
+			flattenOverrides(override.overrides, nestedWithin, flattened)
+		end
+	end
+end
+
 function lintCore.lintString(
 	source: string,
 	lintRules: { types.LintRule },
@@ -316,13 +338,21 @@ function lintCore.resolveFileConfig(
 		rules = {},
 	}
 
-	for _, override in configData.overrides do
-		local matchedOverride = false
-		for _, path in override.paths do
-			if parseIgnores.matchesGlob(path, pathLib.format(file), fs.type(file) == "dir") then
-				matchedOverride = true
-				break
+	local filePath = pathLib.format(file)
+	local isDirectory = fs.type(file) == "dir"
+	local function matchesAny(globs: { parseIgnores.Glob }): boolean
+		for _, glob in globs do
+			if parseIgnores.matchesGlob(glob, filePath, isDirectory) then
+				return true
 			end
+		end
+		return false
+	end
+
+	for _, override in configData.overrides do
+		local matchedOverride = matchesAny(override.paths)
+		for _, globs in override.within do
+			matchedOverride = matchedOverride and matchesAny(globs)
 		end
 		if matchedOverride then
 			resolvedConfigData = lintCore.mergeConfigs(resolvedConfigData, override)
@@ -423,11 +453,13 @@ function lintCore.initialize(
 
 	local globalIgnores = if lintConfig.ignores ~= nil then lintConfig.ignores else {}
 	local globalIgnoreData = parseIgnores.parseIgnoreContents(rootLocation, globalIgnores)
-	local overrides: internalTypes.LintConfigOverrides = lintConfig.overrides or {}
+	local overrides: { FlatOverride } = {}
+	flattenOverrides(lintConfig.overrides or {}, {}, overrides)
 	-- parse overrides into list of: { paths: { Glob } } & LintConfigData
 	-- would like to do this more "type" safely
 	local resolvedOverrides: { internalTypes.ResolvedOverride } = {}
-	for i, override in overrides do
+	for i, entry in overrides do
+		local override = entry.override
 		local overrideRules, overrideRuleConfigs, overrideRuleIgnores = {}, {}, {}
 		local overrideIgnoreData = if override.ignores ~= nil
 			then parseIgnores.parseIgnoreContents(rootLocation, override.ignores)
@@ -435,6 +467,15 @@ function lintCore.initialize(
 		local globPaths = tableext.map(override.paths, function(path)
 			return parseIgnores.parseGlob(path)
 		end)
+		local withinGlobs: { { parseIgnores.Glob } } = {}
+		for _, paths in entry.within do
+			table.insert(
+				withinGlobs,
+				tableext.map(paths, function(path)
+					return parseIgnores.parseGlob(path)
+				end)
+			)
+		end
 		-- for each override rulepath
 		-- consolidate into single function for reusability; this is repeated elsewhere in file
 		for _, path in override.rulepaths or {} do
@@ -457,6 +498,7 @@ function lintCore.initialize(
 
 		resolvedOverrides[i] = {
 			paths = globPaths,
+			within = withinGlobs,
 			rules = overrideRules,
 			ignoreData = overrideIgnoreData,
 			globals = if override.globals ~= nil then override.globals else {},

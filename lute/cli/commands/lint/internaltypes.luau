@@ -22,6 +22,7 @@ export type LintConfigData = {
 
 export type LintConfigOverride = {
 	paths: { string },
+	overrides: { LintConfigOverride }?, -- apply only to files that also match this override's paths
 } & LintConfigData
 
 export type LintConfigOverrides = { LintConfigOverride }
@@ -34,6 +35,8 @@ export type ResolvedFileConfig = RuleConfigData & {
 export type ResolvedOverride = RuleConfigData & {
 	ignoreData: parseIgnores.GitignoreData?,
 	paths: { parseIgnores.Glob },
+	-- paths of every enclosing override; the file must match one glob from each
+	within: { { parseIgnores.Glob } },
 	rules: { types.LintRule },
 }
 
