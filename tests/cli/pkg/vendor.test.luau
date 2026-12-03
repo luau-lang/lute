@@ -269,5 +269,4 @@ test.suite("LutePkgInstallVendor", function(suite)
 		assert.that(not fs.exists(vendored("apple@feature%2Fx", "pkg.luau")))
 		assert.that(not fs.exists(vendored("apple@feature")))
 	end)
-
 end)

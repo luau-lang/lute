@@ -1623,7 +1623,7 @@ test.suite("LockfileReuse", function(suite)
 		)
 
 		local updates, updateReason = lockfile.getSourceExportsUpdates(reused, path.format(workingDirectory))
-		if updates == nil thengit
+		if updates == nil then
 			error(updateReason)
 		end
 		local refreshed = lockfile.withExports(reused, updates)
