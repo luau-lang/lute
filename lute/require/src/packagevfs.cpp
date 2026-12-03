@@ -2,12 +2,11 @@
 
 #include "lute/common.h"
 #include "lute/fileutils.h"
+#include "lute/filevfs.h"
 #include "lute/modulepath.h"
 
 #include "Luau/Common.h"
-#include "Luau/Config.h"
 #include "Luau/FileUtils.h"
-#include "Luau/LuauConfig.h"
 
 #include <optional>
 #include <string>
@@ -43,30 +42,12 @@ NavigationStatus Subtree::toChild(const std::string& name)
 
 ConfigStatus Subtree::getConfigStatus() const
 {
-    bool luaurcExists = Lute::isFile(currentModulePath.getPotentialConfigPath(Luau::kConfigName));
-    bool luauConfigExists = Lute::isFile(currentModulePath.getPotentialConfigPath(Luau::kLuauConfigName));
-
-    if (luaurcExists && luauConfigExists)
-        return ConfigStatus::Ambiguous;
-    else if (luauConfigExists)
-        return ConfigStatus::PresentLuau;
-    else if (luaurcExists)
-        return ConfigStatus::PresentJson;
-
-    return ConfigStatus::Absent;
+    return getModuleConfigStatus(currentModulePath);
 }
 
 std::optional<std::string> Subtree::getConfig() const
 {
-    ConfigStatus status = getConfigStatus();
-    LUTE_ASSERT(status == ConfigStatus::PresentJson || status == ConfigStatus::PresentLuau);
-
-    if (status == ConfigStatus::PresentJson)
-        return readFile(currentModulePath.getPotentialConfigPath(Luau::kConfigName));
-    else if (status == ConfigStatus::PresentLuau)
-        return readFile(currentModulePath.getPotentialConfigPath(Luau::kLuauConfigName));
-
-    LUTE_UNREACHABLE();
+    return getModuleConfig(currentModulePath);
 }
 
 bool Subtree::isModulePresent() const
