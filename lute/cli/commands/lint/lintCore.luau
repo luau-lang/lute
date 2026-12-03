@@ -396,7 +396,12 @@ function lintCore.initialize(
 	noDefaults: boolean,
 	rulePath: string?,
 	VERBOSE: boolean
-): ({ types.LintRule }, internalTypes.GlobalRuleConfigData, parseIgnores.GitignoreData, { string })
+): (
+	{ types.LintRule },
+	internalTypes.GlobalRuleConfigData,
+	parseIgnores.GitignoreData,
+	{ string }
+)
 	if passedConfigVal and fs.type(passedConfigVal) ~= "file" then
 		print(`Error: Configuration path must point to a file, not {fs.type(passedConfigVal)}`)
 		process.exit(1)
