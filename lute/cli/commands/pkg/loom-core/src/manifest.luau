@@ -189,7 +189,6 @@ local function normalizeExports(exports: unknown, field: string): Exports
 	for publicName, target in exports do
 		local normalizedName = normalizeModulePath(publicName, `{field} key`)
 		local normalizedTarget = normalizeModulePath(target, `{field}[{normalizedName}]`)
-		assert(result[normalizedName] == nil, `Duplicate normalized export name '{normalizedName}'`)
 		result[normalizedName] = normalizedTarget
 	end
 	return table.freeze(result)

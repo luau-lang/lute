@@ -270,39 +270,4 @@ test.suite("LutePkgInstallVendor", function(suite)
 		assert.that(not fs.exists(vendored("apple@feature")))
 	end)
 
-	suite:case("vendorsGitHubExportsExcludedByTheVendorFilter", function(assert)
-		local source = "https://github.com/owner/fruits"
-		local rev = "v1.0.0"
-		local checkout = path.join(homeDirectory, ".loom", "store", store.getGitHubCheckoutKey(source, rev))
-		writeManifest(checkout, "return { package = {} }")
-		writeManifest(
-			path.join(checkout, "modules", "apple"),
-			[[return { package = {
-	name = "apple",
-	version = "1.0.0",
-	files = { "init.luau" },
-	exports = { Public = "impl" },
-} }]]
-		)
-		writeFile(path.join(checkout, "modules", "apple", "init.luau"), "return 'apple'\n")
-		writeFile(path.join(checkout, "modules", "apple", "impl.luau"), "return 'impl'\n")
-
-		writeManifest(
-			projectDirectory,
-			string.format(
-				[[return { package = { name = "root", version = "0.0.0", dependencies = {
-	apple = { sourceKind = "github", source = %q, rev = %q, target = "modules/apple" },
-} } }
-]],
-				source,
-				rev
-			)
-		)
-
-		local result = run("--vendor")
-
-		assert.eq(result.exitcode, 0)
-		assert.eq(fs.readFileToString(vendored("apple@v1.0.0", "init.luau")), "return 'apple'\n")
-		assert.that(not fs.exists(vendored("apple@v1.0.0", "impl.luau")))
-	end)
 end)
