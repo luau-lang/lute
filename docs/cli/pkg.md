@@ -17,11 +17,12 @@ Packages may declare a public import name for each supported entry point. The ex
 ```luau
 return {
 	package = {
-		name = "app-chat",
+		name = "batteries",
 		version = "1.0.0",
 		exports = {
-			ChatEventReceiver = "Components/EventReceivers/ChatEventReceiver",
 			base64 = "base64",
+			difftext = "difftext",
+			["collections/dequeue"] = "collections/deque",
 		},
 	},
 }
@@ -30,13 +31,14 @@ return {
 Consumers require the public name:
 
 ```luau
-local ChatEventReceiver = require("@app-chat/ChatEventReceiver")
-local base64 = require("@app-chat/base64")
+local base64 = require("@batteries/base64")
+local difftext = require("@batteries/difftext")
+local dequeue = require("@batteries/collections/dequeue")
 ```
 
 Targets are normalized, extensionless module paths relative to `content_root`. They cannot be absolute, escape the content root, or contain an `init` component. When a consumer requires an export, its target resolves to a file module (`base64` → `base64.luau` or `base64.lua`) or a directory module (`difftext` → `difftext/init.luau` or `difftext/init.lua`); the import fails if neither, or both, exist.
 
-Consumers may require only an exact exported name. In the example above, consumers must import `@app-chat/ChatEventReceiver`; they cannot import the module by its physical path, `@app-chat/Components/EventReceivers/ChatEventReceiver`. Relative imports and `@self` imports within the package still use physical paths. An omitted `exports` field and `exports = {}` both expose no package subpaths. A root `init.luau` remains independently importable as `require("@app-chat")`.
+Consumers may require only an exact exported name. In the example above, consumers must import `@batteries/collections/dequeue`; they cannot import the module by its physical path, `@batteries/collections/deque`. Relative imports and `@self` imports within the package still use physical paths. An omitted `exports` field and `exports = {}` both expose no package subpaths. A root `init.luau` remains independently importable as `require("@batteries")`.
 
 `pkg publish`, including `--dry-run` and `--list`, verifies that every export resolves to exactly one file included in the archive. The generated manifest in the archive records the map. `pkg install` records registry package exports in `pkg.lock.luau`; `pkg install --locked` requires the downloaded package manifest to match the lockfile exactly and never updates it.
 
