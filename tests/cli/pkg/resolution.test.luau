@@ -5,6 +5,7 @@ local system = require("@std/system")
 local test = require("@std/test")
 
 local resolution = require("@commands/pkg/loom-core/src/resolution")
+local lockfile = require("@commands/pkg/loom-core/src/lockfile")
 local parser = require("@commands/pkg/loom-core/src/semver/parser")
 local solver = require("@commands/pkg/loom-core/src/semver/solver")
 local store = require("@commands/pkg/loom-core/src/store")
@@ -1456,7 +1457,7 @@ test.suite("LockfileReuse", function(suite)
 		)
 	end)
 
-	suite:case("reResolvesWhenPathDependencyExportsChange", function(assert)
+	suite:case("refreshesPathDependencyExportsWithoutReResolving", function(assert)
 		local libDir = path.join(workingDirectory, "lib")
 		fs.createDirectory(libDir)
 		writeConfig(
@@ -1467,6 +1468,11 @@ test.suite("LockfileReuse", function(suite)
 			lib = {
 				sourceKind = "path",
 				source = "./lib",
+			},
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "1.0.0",
 			},]]
 		)
 
@@ -1485,7 +1491,11 @@ test.suite("LockfileReuse", function(suite)
 
 		writeLib("Public")
 		fs.writeStringToFile(path.join(libDir, "implementation.luau"), "return {}\n")
-		local first = resolution.resolve(path.format(workingDirectory), nil)
+		local first = resolution.resolve(path.format(workingDirectory), {
+			citrus = {
+				namedVersion("citrus", "1.0.0"),
+			},
+		})
 		assert.eq(first.packages.lib.exports, { Public = "implementation" })
 
 		writeLib("Renamed")
@@ -1496,8 +1506,13 @@ test.suite("LockfileReuse", function(suite)
 			end
 		)
 
-		local second = resolution.resolve(path.format(workingDirectory), nil)
+		-- An empty universe cannot satisfy citrus if this falls through to the solver.
+		local second = resolution.resolve(path.format(workingDirectory), {})
 		assert.eq(second.packages.lib.exports, { Renamed = "implementation" })
+		assert.eq(second.dependencies, first.dependencies)
+		assert.eq(second.packages.lib.dependencies, first.packages.lib.dependencies)
+		local writtenLock = lockfile.parseFile(path.format(path.join(workingDirectory, "pkg.lock.luau")))
+		assert.eq(writtenLock.packages.lib.exports, { Renamed = "implementation" })
 	end)
 
 	suite:case("recordsAndReusesPathDependencyExportsWithoutResolvingTheirTargets", function(assert)

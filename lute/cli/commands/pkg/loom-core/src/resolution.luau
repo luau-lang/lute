@@ -643,6 +643,19 @@ local function tryReuseLockfile(
 
 	if existingLock then
 		local satisfied, reason = lockfile.satisfiesManifest(existingLock, rootManifest, rootDirectory, excludeDev)
+		local refreshedExports = false
+		if not satisfied and not (options and options.locked) then
+			local satisfiedWithoutExports =
+				lockfile.satisfiesManifest(existingLock, rootManifest, rootDirectory, excludeDev, true)
+			if satisfiedWithoutExports then
+				local exportUpdates = lockfile.getSourceExportsUpdates(existingLock, rootDirectory)
+				if exportUpdates then
+					existingLock = lockfile.withExports(existingLock, exportUpdates)
+					satisfied = true
+					refreshedExports = true
+				end
+			end
+		end
 		if satisfied then
 			local pathsAreStale
 			pathsAreStale, reason = pathDepsAreStale(
@@ -663,6 +676,9 @@ local function tryReuseLockfile(
 		end
 
 		if satisfied then
+			if refreshedExports and not (options and options.deferWrite) then
+				lockfile.writeFile(lockfilePath, existingLock)
+			end
 			return existingLock, nil
 		end
 	end

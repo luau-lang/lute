@@ -366,11 +366,33 @@ local function expectedSourceInstallPath(
 		packageManifest.package.exports
 end
 
+-- Export changes refresh lockfile metadata without re-resolving dependencies.
+local function getSourceExportsUpdates(lock: Lockfile, rootDirectory: string): ({ [string]: ExportsUpdate }?, string?)
+	local updates: { [string]: ExportsUpdate } = {}
+	for key, pkg in lock.packages do
+		if pkg.sourceKind == "path" or pkg.sourceKind == "github" then
+			local expectedInstallPath, sourceReason, expectedExports =
+				expectedSourceInstallPath(key, pkg, rootDirectory)
+			if expectedInstallPath == nil then
+				return nil, sourceReason
+			end
+			if pkg.installPath ~= expectedInstallPath then
+				return nil, `package import root changed: {key}`
+			end
+			if not manifest.exportsEqual(pkg.exports, expectedExports) then
+				updates[key] = { exports = expectedExports }
+			end
+		end
+	end
+	return updates, nil
+end
+
 local function satisfiesManifest(
 	lock: Lockfile,
 	rootManifest: manifest.ProjectManifest,
 	rootDirectory: string,
-	excludeDev: boolean
+	excludeDev: boolean,
+	ignoreSourceExports: boolean?
 ): (boolean, string?)
 	if lock.version ~= 5 then
 		return false, "lockfile version changed"
@@ -425,7 +447,7 @@ local function satisfiesManifest(
 			if pkg.installPath ~= expectedInstallPath then
 				return false, `package import root changed: {key}`
 			end
-			if not manifest.exportsEqual(pkg.exports, expectedExports) then
+			if not ignoreSourceExports and not manifest.exportsEqual(pkg.exports, expectedExports) then
 				return false, `package exports changed: {key}`
 			end
 		end
@@ -476,5 +498,6 @@ return {
 	getReachablePackageKeys = getReachablePackageKeys,
 	serializeOverrides = serializeOverrides,
 	withExports = withExports,
+	getSourceExportsUpdates = getSourceExportsUpdates,
 	writeFile = writeFile,
 }
