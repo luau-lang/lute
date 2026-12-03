@@ -78,13 +78,13 @@ local function collectFilteredPackage(packageDirectory: string): { VendorFile }
 	assert(fs.exists(manifestPath), `Cannot vendor package: manifest not found: {manifestPath}`)
 	local package = manifest.parseFile(manifestPath).package
 
-	local collectedFiles = publishArtifact.collect(packageDirectory, manifestPath, {
-		contentRoot = package.contentRoot,
-		files = package.files,
-	})
-
 	local files: { VendorFile } = {}
-	for _, file in collectedFiles do
+	for _, file in
+		publishArtifact.collect(packageDirectory, manifestPath, {
+			contentRoot = package.contentRoot,
+			files = package.files,
+		})
+	do
 		table.insert(files, { source = file.path, parts = splitName(file.name) })
 	end
 	return files
