@@ -52,7 +52,6 @@ runs:
       shell: bash
       run: |
         brew update
-        brew unlink brotli zstd
         brew install ccache
 
     - name: Install dependencies (Windows)
@@ -82,13 +81,16 @@ runs:
         echo "CCACHE_MAXSIZE=500M" >> $GITHUB_ENV
         echo "CCACHE_COMPRESS=true" >> $GITHUB_ENV
         echo "CCACHE_COMPRESSLEVEL=4" >> $GITHUB_ENV
+        echo "CCACHE_COMPILERCHECK=content" >> $GITHUB_ENV
 
     - name: Restore ccache
       uses: actions/cache/restore@v5
       id: cache-ccache
       with:
         path: .ccache
-        key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.options }}-${{ inputs.config }}
+        key: ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.options }}-${{ inputs.config }}-${{ github.sha }}
+        restore-keys: |
+          ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.options }}-${{ inputs.config }}-
 
     - name: ccache stats (pre-build)
       shell: bash
@@ -124,12 +126,11 @@ runs:
 
     - name: ccache stats (post-build)
       shell: bash
-      run: ccache -s -v
+      run: ccache -s -V
 
     - name: Save ccache
-      # Keep one shared snapshot per configuration instead of one per commit or PR.
-      # GitHub caches are immutable; existing snapshots are reused until evicted or deleted.
-      if: github.ref == 'refs/heads/primary' && steps.cache-ccache.outputs.cache-hit != 'true'
+      # Save one snapshot per configuration and commit on primary.
+      if: github.ref == 'refs/heads/primary'
       uses: actions/cache/save@v5
       with:
         path: .ccache
