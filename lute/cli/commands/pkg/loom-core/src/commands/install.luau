@@ -69,7 +69,7 @@ local function install(...: string)
 		deferWrite = true,
 	})
 	local reachablePackages = lockfile.getReachablePackageKeys(lock, not excludeDev)
-	local registryExports: { [string]: lockfile.ExportsUpdate } = {}
+	local exportUpdates: { [string]: lockfile.ExportsUpdate } = {}
 
 	for key, pkg in lock.packages do
 		if not reachablePackages[key] then
@@ -101,7 +101,7 @@ local function install(...: string)
 					`--locked: exports in registry package '{pkg.name}' do not match pkg.lock.luau. Run \`lute pkg install\` to update.`
 				)
 			else
-				registryExports[key] = { exports = installedExports }
+				exportUpdates[key] = { exports = installedExports }
 			end
 		elseif pkg.sourceKind == "github" then
 			local rev = assert(pkg.rev, `No GitHub revision for package '{pkg.name}'`)
@@ -123,7 +123,12 @@ local function install(...: string)
 	end
 
 	if not locked then
-		lock = lockfile.withExports(lock, registryExports)
+		local sourceExports, sourceExportsReason = lockfile.getSourceExportsUpdates(lock, rootDirectory)
+		assert(sourceExports ~= nil, sourceExportsReason)
+		for key, update in sourceExports do
+			exportUpdates[key] = update
+		end
+		lock = lockfile.withExports(lock, exportUpdates)
 		lockfile.writeFile(path.format(path.join(rootDirectory, "pkg.lock.luau")), lock)
 	end
 
