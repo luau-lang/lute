@@ -49,7 +49,7 @@ export type PackageManifest = {
 	-- Publish filters relative to contentRoot. Positive patterns include files;
 	-- patterns prefixed with ! exclude them.
 	read files: { string }?,
-	-- Public name -> physical redirect path map. 
+	-- Public name -> physical redirect path map.
 	read exports: { [string]: string },
 	read dependencies: { [string]: DependencySpec },
 	read devDependencies: { [string]: DependencySpec },

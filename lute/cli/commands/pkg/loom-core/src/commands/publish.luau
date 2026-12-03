@@ -46,9 +46,7 @@ local function publish(...: string)
 	}
 	publishArtifact.validateExports(directory, sourceManifestPath, package.exports, artifactOptions)
 	if args:has("list") then
-		for _, name in
-			publishArtifact.list(directory, sourceManifestPath, artifactOptions)
-		do
+		for _, name in publishArtifact.list(directory, sourceManifestPath, artifactOptions) do
 			print(name)
 		end
 		return

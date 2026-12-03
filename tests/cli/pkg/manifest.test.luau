@@ -99,13 +99,15 @@ test.suite("PackageManifest", function(suite)
 	end)
 
 	suite:case("rejectsMalformedExportMaps", function(assert)
-		for _, exports in {
-			[[{ bad = "../private" }]],
-			[[{ ["nested//name"] = "target" }]],
-			[[{ Public = "target.luau" }]],
-			[[{ Public = "folder/init" }]],
-			[[{ "not-a-map" }]],
-		} do
+		for _, exports in
+			{
+				[[{ bad = "../private" }]],
+				[[{ ["nested//name"] = "target" }]],
+				[[{ Public = "target.luau" }]],
+				[[{ Public = "folder/init" }]],
+				[[{ "not-a-map" }]],
+			}
+		do
 			writeManifest(`return \{ package = \{ name = "root", version = "0.0.0", exports = {exports} \} \}`)
 			assert.throws(function()
 				manifest.parseFile(path.format(manifestPath))
