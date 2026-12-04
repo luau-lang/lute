@@ -13,6 +13,25 @@
 
 #include <string>
 
+std::optional<std::string> expandHomeDirectory(const std::string& path)
+{
+    if (path.empty() || path[0] != '~')
+        return path;
+
+    auto result = uvutils::getStringFromUv(uv_os_homedir);
+    if (result.get_if<uvutils::UvError>() != nullptr)
+        return std::nullopt;
+
+    std::string* homeDir = result.get_if<std::string>();
+
+    if (path.size() == 1)
+        return *homeDir;
+    if (path[1] == '/' || path[1] == '\\')
+        return *homeDir + path.substr(1);
+
+    return path;
+}
+
 NavigationStatus FileVfs::resetToStdIn()
 {
     std::optional<std::string> cwd = getCurrentWorkingDirectory();
@@ -28,25 +47,11 @@ NavigationStatus FileVfs::resetToStdIn()
 
 NavigationStatus FileVfs::doReset(const std::string& path, std::function<bool(const std::string&)> handleRelativePath)
 {
-    std::string pathToProcess = path;
+    std::optional<std::string> pathToProcess = expandHomeDirectory(path);
+    if (!pathToProcess)
+        return NavigationStatus::NotFound;
 
-    // Handle tilde expansion for home directory
-    if (!path.empty() && path[0] == '~')
-    {
-        auto result = uvutils::getStringFromUv(uv_os_homedir);
-        if (result.get_if<uvutils::UvError>() != nullptr)
-            return NavigationStatus::NotFound;
-
-        std::string* homeDir = result.get_if<std::string>();
-
-        // Replace ~ with home directory
-        if (path.size() == 1)
-            pathToProcess = *homeDir;
-        else if (path[1] == '/' || path[1] == '\\')
-            pathToProcess = *homeDir + path.substr(1);
-    }
-
-    std::string normalizedPath = normalizePath(pathToProcess);
+    std::string normalizedPath = normalizePath(*pathToProcess);
 
     if (isAbsolutePath(normalizedPath))
     {
@@ -145,12 +150,10 @@ std::optional<std::string> FileVfs::getContents(const std::string& path) const
     return readFile(path);
 }
 
-ConfigStatus FileVfs::getConfigStatus() const
+ConfigStatus getModuleConfigStatus(const ModulePath& modulePath)
 {
-    LUTE_ASSERT(modulePath);
-
-    bool luaurcExists = Lute::isFile(modulePath->getPotentialConfigPath(Luau::kConfigName));
-    bool luauConfigExists = Lute::isFile(modulePath->getPotentialConfigPath(Luau::kLuauConfigName));
+    bool luaurcExists = Lute::isFile(modulePath.getPotentialConfigPath(Luau::kConfigName));
+    bool luauConfigExists = Lute::isFile(modulePath.getPotentialConfigPath(Luau::kLuauConfigName));
 
     if (luaurcExists && luauConfigExists)
         return ConfigStatus::Ambiguous;
@@ -162,17 +165,27 @@ ConfigStatus FileVfs::getConfigStatus() const
     return ConfigStatus::Absent;
 }
 
-std::optional<std::string> FileVfs::getConfig() const
+std::optional<std::string> getModuleConfig(const ModulePath& modulePath)
 {
-    LUTE_ASSERT(modulePath);
-
-    ConfigStatus status = getConfigStatus();
+    ConfigStatus status = getModuleConfigStatus(modulePath);
     LUTE_ASSERT(status == ConfigStatus::PresentJson || status == ConfigStatus::PresentLuau);
 
     if (status == ConfigStatus::PresentJson)
-        return readFile(modulePath->getPotentialConfigPath(Luau::kConfigName));
+        return readFile(modulePath.getPotentialConfigPath(Luau::kConfigName));
     else if (status == ConfigStatus::PresentLuau)
-        return readFile(modulePath->getPotentialConfigPath(Luau::kLuauConfigName));
+        return readFile(modulePath.getPotentialConfigPath(Luau::kLuauConfigName));
 
     LUTE_UNREACHABLE();
+}
+
+ConfigStatus FileVfs::getConfigStatus() const
+{
+    LUTE_ASSERT(modulePath);
+    return getModuleConfigStatus(*modulePath);
+}
+
+std::optional<std::string> FileVfs::getConfig() const
+{
+    LUTE_ASSERT(modulePath);
+    return getModuleConfig(*modulePath);
 }

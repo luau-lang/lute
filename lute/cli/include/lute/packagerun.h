@@ -1,7 +1,7 @@
 #pragma once
 
+#include "lute/packagevfs.h"
 #include "lute/result.h"
-#include "lute/userlandvfs.h"
 
 #include <optional>
 #include <string>
