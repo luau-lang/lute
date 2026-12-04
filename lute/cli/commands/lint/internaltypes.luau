@@ -34,6 +34,8 @@ export type ResolvedFileConfig = RuleConfigData & {
 
 export type ResolvedOverride = RuleConfigData & {
 	ignoreData: parseIgnores.GitignoreData?,
+	-- directory that paths and within are relative to
+	location: string,
 	paths: { parseIgnores.Glob },
 	-- paths of every enclosing override; the file must match one glob from each
 	within: { { parseIgnores.Glob } },
