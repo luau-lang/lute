@@ -1,8 +1,8 @@
-local block = require("../block")
 local lintTypes = require("@lint")
 local path = require("@std/path")
 local query = require("@std/syntax/query")
 local syntax = require("@std/syntax")
+local util = require("../util")
 local utils = require("@std/syntax/utils")
 
 local name = "empty_if_block"
@@ -24,7 +24,7 @@ local function lint(
 	return query.findAllFromRoot(cst, utils.isStatIf):map(function(ifStat): lintTypes.LintViolation?
 		-- Check if the then block is empty
 		if
-			block.isBlockEmpty(
+			util.isBlockEmpty(
 				ifStat.thenBlock,
 				commentsCount,
 				ifStat.thenKeyword.trailingTrivia,
@@ -47,7 +47,7 @@ local function lint(
 		-- Check elseif blocks
 		for i, elseIfStat in ifStat.elseifs do
 			if
-				block.isBlockEmpty(
+				util.isBlockEmpty(
 					elseIfStat.thenBlock,
 					commentsCount,
 					elseIfStat.thenKeyword.trailingTrivia,
@@ -72,7 +72,7 @@ local function lint(
 		if ifStat.elseBlock then
 			assert(ifStat.elseKeyword, "elseblock should have an elsekeyword")
 			if
-				block.isBlockEmpty(
+				util.isBlockEmpty(
 					ifStat.elseBlock,
 					commentsCount,
 					ifStat.elseKeyword.trailingTrivia,

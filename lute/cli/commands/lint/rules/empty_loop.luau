@@ -1,8 +1,8 @@
-local block = require("../block")
 local lintTypes = require("@lint")
 local path = require("@std/path")
 local query = require("@std/syntax/query")
 local syntax = require("@std/syntax")
+local util = require("../util")
 local utils = require("@std/syntax/utils")
 
 local name = "empty_loop"
@@ -33,7 +33,7 @@ local function lint(
 		trailingTrivia: { syntax.Trivia },
 		location: syntax.Span
 	)
-		if not block.isBlockEmpty(body, commentsCount, leadingTrivia, trailingTrivia) then
+		if not util.isBlockEmpty(body, commentsCount, leadingTrivia, trailingTrivia) then
 			return
 		end
 
