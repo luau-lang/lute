@@ -16,6 +16,7 @@ return {
 				"**/*.snap.luau",
 				"tests/src/debug/*.luau",
 				"tests/src/packages/pkgrun_malformed_lockfile/invalid_syntax/*.luau",
+				"tests/parserExamples/**",
 			},
 		},
 		format = {

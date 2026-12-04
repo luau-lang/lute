@@ -41,6 +41,11 @@ local function isBlockEmpty(
 	return true
 end
 
+-- A call can return a different value on each check, so an empty body can be a wait.
+local function conditionHasCall(condition: syntax.CstExpr): boolean
+	return #query.findAllFromRoot(condition, utils.isExprCall).nodes > 0
+end
+
 local function lint(
 	cst: syntax.CstStatBlock,
 	sourcepath: path.Path?,
@@ -76,6 +81,10 @@ local function lint(
 	end
 
 	query.findAllFromRoot(cst, utils.isStatWhile):forEach(function(whileStat)
+		if conditionHasCall(whileStat.condition) then
+			return
+		end
+
 		reportIfEmpty(
 			whileStat.body,
 			whileStat.doKeyword.trailingTrivia,
@@ -85,6 +94,10 @@ local function lint(
 	end)
 
 	query.findAllFromRoot(cst, utils.isStatRepeat):forEach(function(repeatStat)
+		if conditionHasCall(repeatStat.condition) then
+			return
+		end
+
 		reportIfEmpty(
 			repeatStat.body,
 			repeatStat.repeatKeyword.trailingTrivia,

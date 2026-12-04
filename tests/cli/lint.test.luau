@@ -4844,4 +4844,35 @@ violator.luau:9:1-10:4 ──
 			},
 		})
 	end)
+
+	suite:case("emptyLoopWaitOnCall", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local start = os.clock()
+while os.clock() - start < 0.2 do
+end
+while true do
+end
+repeat
+until os.clock() - start >= 0.2
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:4:1-5:4 ──
+   │
+ 4 │ ╭ while true do
+ 5 │ │ end
+   │ ╰─────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
 end)
