@@ -77,8 +77,7 @@ type Config = {
                             off: boolean?,
                         },
                     }?,
-                    -- More overrides, in the same shape as this list. They apply only to
-                    -- files that also match this override's paths
+                    -- Nested overrides apply only to files that match the paths from all overrides in the chain
                     overrides: { ... }?,
                 },
             }?,
