@@ -74,11 +74,13 @@ type Config = {
                             ignores: { string }?,
                             severity: ("warning" | "error" | "info" | "hint")?,
                             options: { [string]: unknown }?,
-                            off: boolean?,
-                        },
-                    }?,
-                },
-            }?,
+					off: boolean?,
+				},
+			}?,
+			-- Nested overrides apply only to files that also match this override's paths
+			overrides: { ... }?,
+		},
+	}?,
         }?,
     }?,
 }
@@ -98,7 +100,41 @@ Merge behavior:
 - `globals` are shallow-merged, with later values replacing earlier values for the same key.
 - `ruleconfigs` are merged one level per rule. For example, an override can add `severity = "error"` to a rule while preserving that rule's existing `options`.
 
-ADD EXAMPLE
+For example, this config relaxes `unused_variable` in legacy code and makes it an error in actively maintained code, except in that code's tests:
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				unused_variable = { severity = "warning" },
+			},
+			overrides = {
+				{
+					paths = { "src/legacy/**" },
+					ruleconfigs = {
+						unused_variable = { severity = "info" },
+					},
+				},
+				{
+					paths = { "src/core/**" },
+					ruleconfigs = {
+						unused_variable = { severity = "error" },
+					},
+					overrides = {
+						{
+							-- Only applies to test files under src/core
+							paths = { "**/*.test.luau" },
+							ruleconfigs = {
+								unused_variable = { off = true },
+							},
+						},
+					},
+				},
+			},
+		},
+	},
+}
 ```
 
 ### `-j, --json`
