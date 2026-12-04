@@ -258,7 +258,7 @@ function lintCore.lintString(
 		end
 
 		local ruleConfig = configData.ruleConfigs[rule.name]
-		-- Rules turned off in the top-level config are never registered, but an override can still turn one off
+		-- Rules turned off in the top-level config are never registered, but an override can also turn one off
 		if ruleConfig.off then
 			continue
 		end
