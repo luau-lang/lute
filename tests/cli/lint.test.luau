@@ -22,6 +22,7 @@ local defaultRulesPaths = {
 	global_function_in_scope = path.format(path.join(defaultRulesFolder, "global_function_in_scope.luau")),
 	no_any = path.format(path.join(defaultRulesFolder, "no_any.luau")),
 	parenthesized_conditions = path.format(path.join(defaultRulesFolder, "parenthesized_conditions.luau")),
+	prefer_const = path.format(path.join(defaultRulesFolder, "prefer_const.luau")),
 	unused_variable = path.format(path.join(defaultRulesFolder, "unused_variable.luau")),
 	reassigned_parameter = path.format(path.join(defaultRulesFolder, "reassigned_parameter.luau")),
 }
@@ -36,6 +37,7 @@ local LINT_RULE_MESSAGES = {
 	global_function_in_scope = "warning[global_function_in_scope]: Non-local function declaration found inside a nested scope. Use 'local function' instead, or move this to the top level.",
 	no_any = "warning[no_any]: Consider using `unknown` instead of `any` as a type-safe alternative that requires narrowing before use.",
 	parenthesized_conditions = "info[parenthesized_conditions]: Luau doesn't require parentheses around conditions. You can remove them for readability.",
+	prefer_const = "info[prefer_const]: This binding is never reassigned. Declare it with `const` instead of `local`.",
 	unused_variable = "warning[unused_variable]: This variable is unused. Prefix its name with '_' to indicate that it is intentionally unused.",
 	reassigned_parameter = "warning[reassigned_parameter]: Did you mean to reassign to a function parameter?",
 }
@@ -5714,6 +5716,213 @@ until true
 				{ expectedOutput = "violator.luau:57:1-", count = 1 },
 				{ expectedOutput = "violator.luau:64:1-", count = 1 },
 			},
+		})
+	end)
+
+	suite:case("preferConstLocal", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local x = 1
+print(x)
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.prefer_const,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 1 },
+				{ expectedOutput = "violator.luau:1:1-6", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("preferConstLocalFunction", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function f(n)
+	if n <= 0 then
+		return 0
+	end
+	return f(n - 1)
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.prefer_const,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 1 },
+				{ expectedOutput = "violator.luau:1:1-6", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("preferConstNestedAndParameterWrite", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function outer(param)
+	param = 1
+	local function inner()
+		return param
+	end
+	do
+		local value = inner()
+		return value
+	end
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.prefer_const,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 3 },
+				{ expectedOutput = "violator.luau:1:1-6", count = 1 },
+				{ expectedOutput = "violator.luau:3:2-7", count = 1 },
+				{ expectedOutput = "violator.luau:7:3-8", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("preferConstTableMutation", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local items = { count = 0 }
+items[1] = "first"
+items.named = true
+items.count += 1
+function items.method()
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.prefer_const,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 1 },
+				{ expectedOutput = "violator.luau:1:1-6", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("preferConstIfLocal", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if local count = #items then
+	print(count)
+elseif local extra = count then
+	print(extra)
+end
+local value = if local found = items[1] then found else 0
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.prefer_const,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 4 },
+				{ expectedOutput = "violator.luau:1:4-9", count = 1 },
+				{ expectedOutput = "violator.luau:3:8-13", count = 1 },
+				{ expectedOutput = "violator.luau:6:1-6", count = 1 },
+				{ expectedOutput = "violator.luau:6:18-23", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("preferConstSkipsAssignments", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local x = 1
+x = 2
+local y = 1
+y += 1
+local function f()
+end
+f = nil
+local function g()
+end
+function g()
+end
+local z
+z = 1
+local w
+local a, b = 1, 2
+b = 3
+const c = 1
+const function h()
+end
+export function already()
+end
+function global()
+end
+for i = 1, 3 do
+end
+for _, value in items do
+end
+local kept = 1
+local function writesKept()
+	kept = 2
+end
+do
+	local shadow = 1
+	shadow = 2
+end
+if local rebound = 1 then
+	rebound = 2
+end
+local counter = 0
+local function bumps()
+	counter += 1
+end
+if condition then
+	counter += 1
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.prefer_const,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 2 },
+				{ expectedOutput = "violator.luau:29:1-6", count = 1 },
+				{ expectedOutput = "violator.luau:40:1-6", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("preferConstAutoFix", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local a = 1 local b = 2
+local function f()
+	return a
+end
+export local x = 1 -- keep
+@native
+local function g()
+	return 1
+end
+if local y = 1 then
+	print(y)
+end
+local n: number = 5
+local p, q = 1, 2
+local const = 42
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.prefer_const,
+			disableDefaultLints = true,
+			expectedAutofixContents = [[
+const a = 1 const b = 2
+const function f()
+	return a
+end
+export const x = 1 -- keep
+@native
+const function g()
+	return 1
+end
+if const y = 1 then
+	print(y)
+end
+const n: number = 5
+const p, q = 1, 2
+const const = 42
+]],
 		})
 	end)
 end)
