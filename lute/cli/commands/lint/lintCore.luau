@@ -1,3 +1,4 @@
+local compose = require("./compose")
 local configUtils = require("./configutils")
 local fs = require("@std/fs")
 local internalTypes = require("./internaltypes")
@@ -171,18 +172,23 @@ end
 
 local lintCore = {}
 
-function lintCore.loadConfig(configPath: pathLib.Pathlike, VERBOSE: boolean): internalTypes.LintConfig
-	local lintConfig: internalTypes.LintConfig = {}
-
-	if fs.exists(configPath) then
-		local success, loadedConfig = pcall(luau.loadModule, configPath, nil)
-		if success then
-			lintConfig = configUtils.extractConfig(loadedConfig)
-		elseif VERBOSE then
-			print(`Error loading config:\n{loadedConfig}\nProceeding with defaults.`)
-		end
+-- Loads the config at `configPath` and flattens everything it extends
+function lintCore.loadConfig(configPath: pathLib.Pathlike, VERBOSE: boolean): compose.ComposedConfig
+	if not fs.exists(configPath) then
+		return compose.compose({}, "config", nil)
 	end
-	return lintConfig
+
+	local absolutePath = pathLib.format(pathLib.resolve(configPath))
+	local success, loadedConfig = pcall(luau.loadModule, absolutePath, nil)
+	if not success then
+		error(`Error loading lint config '{absolutePath}':\n{loadedConfig}`, 0)
+	end
+	if VERBOSE then
+		print(`Loaded lint config '{absolutePath}'`)
+	end
+
+	local lintConfig = configUtils.extractConfig(loadedConfig, absolutePath)
+	return compose.compose(lintConfig, pathLib.basename(absolutePath) or "config", absolutePath)
 end
 
 local function mergeIgnoreData(
@@ -438,7 +444,7 @@ function lintCore.initialize(
 		then pathLib.format(pathLib.resolve(pathLib.dirname(configPath)))
 		else pathLib.format(process.cwd())
 
-	local lintConfig: internalTypes.LintConfig = lintCore.loadConfig(configPath, VERBOSE)
+	local lintConfig = lintCore.loadConfig(configPath, VERBOSE)
 
 	local lintRules: { types.LintRule } = {}
 	local ruleConfigurations: internalTypes.RuleConfigurations = {}
@@ -479,6 +485,9 @@ function lintCore.initialize(
 			tableext.extend(overrideRules, loadedRules)
 			tableext.combine(overrideRuleConfigs, loadedConfigs)
 			tableext.combine(overrideRuleIgnores, loadedIgnoreData)
+		end
+		for _, rule in override.rules or {} do
+			registerRule(rule, lintConfig, rootLocation, overrideRules, overrideRuleConfigs, overrideRuleIgnores)
 		end
 		for ruleName, ruleConfig in override.ruleconfigs or {} do
 			overrideRuleConfigs[ruleName] = ruleConfig
@@ -531,6 +540,21 @@ function lintCore.initialize(
 		tableext.extend(lintRules, loadedRules)
 		tableext.combine(ruleConfigurations, loadedConfigs)
 		tableext.combine(ruleIgnoreData, loadedIgnoreData)
+	end
+
+	-- rules given as values by the config and the configs it extends
+	local loadedRuleNames: { [string]: boolean } = {}
+	for _, rule in lintRules do
+		loadedRuleNames[rule.name] = true
+	end
+	for _, rule in lintConfig.rules or {} do
+		if loadedRuleNames[rule.name] then
+			error(
+				`rule '{rule.name}' is defined by both {lintConfig.ruleSources[rule]} and a default, --rules or rulepaths rule`,
+				0
+			)
+		end
+		registerRule(rule, lintConfig, rootLocation, lintRules, ruleConfigurations, ruleIgnoreData)
 	end
 
 	local configContextData: internalTypes.GlobalRuleConfigData = {

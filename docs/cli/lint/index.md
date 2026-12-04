@@ -31,6 +31,8 @@ Path to a single lint rule or a folder containing lint rules. If a folder is pro
 
 Path to file containing lute lint configuration table. If unspecified, lute lint will look for a `.config.luau` file in the working directory from which it is invoked.
 
+A `.config.luau` file nests its lint configuration under `lute.lint`, as below. Any other config file may instead return the lint configuration table directly (see [Composing Configs](#composing-configs)).
+
 Configuration expects the following structure:
 ```luau
 type RuleName = string
@@ -38,6 +40,13 @@ type RuleName = string
 type Config = {
     lute: {
         lint: {
+            -- Identifies this config in error messages
+            name: string?,
+            -- Configs to build on, applied in order before this one: a config table
+            -- (usually from require) or a require-style path that lute lint loads
+            extends: { string | LintConfig }?,
+            -- Lint rule implementations, e.g. require("./rules/noFoo")
+            rules: { LintRule }?,
             -- Array of globs (.gitignore style) to EXEMPT from linting
             ignores: { string }?,
             -- Table of string:unknown pairs; globals are passed down to each rule
@@ -84,13 +93,65 @@ type Config = {
 }
 ```
 
+#### Composing Configs
+
+Use `extends` to build on shared configs, so a project only states what differs. We recommend a dedicated lint config file, which can use `require`:
+
+```luau
+-- lint.config.luau
+return {
+    extends = { require("@teamlints/recommended") },
+    ruleconfigs = {
+        pedanticRule = { off = false }, -- opt in to a rule the preset ships off
+        rulesOfHooks = { severity = "warning" }, -- the preset's options for this rule are kept
+    },
+}
+```
+
+Run it with `lute lint --config lint.config.luau`. Luau also evaluates `.config.luau` to resolve aliases, without `require`, so a `.config.luau` that calls `require` breaks `@alias` requires across the project. A `.config.luau` can still compose by listing paths, which lute lint resolves like `require` paths:
+
+```luau
+-- .config.luau
+return {
+    luau = { aliases = { teamlints = "./Packages/teamlints" } },
+    lute = {
+        lint = {
+            extends = { "@teamlints/recommended" },
+        },
+    },
+}
+```
+
+A shared config is a module that returns a lint config. It can ship its own rules as values with `rules`:
+
+```luau
+-- teamlints/recommended.luau
+return {
+    name = "team/recommended",
+    extends = { require("./base") },
+    rules = { require("./rules/rulesOfHooks"), require("./rules/pedanticRule") },
+    ruleconfigs = {
+        pedanticRule = { off = true },
+    },
+}
+```
+
+Each `extends` entry is applied in order, depth first, followed by the config's own fields; later layers win:
+
+- `rules`, `ignores`, rule-specific `ignores`, `rulepaths` and `overrides` are appended. An override entry may itself use `extends`, and overrides from a preset it extends are scoped to it (see [Config Overrides](#config-overrides)).
+- `ruleconfigs` are merged per rule, so setting `severity` or `off` keeps earlier `options`. A later `options` table replaces the earlier one.
+- `globals` are deep-merged; arrays replace.
+- `rulepaths` in a config loaded from a path resolve against that config's directory. Otherwise they resolve against the directory of the config passed to lute lint.
+
+A config reached more than once, through `require` or the same resolved path, is applied once. A rule object listed by several configs is registered once, but two different rules with the same name are an error, since rule names key `ruleconfigs`, suppression comments and reported violations. Configs that fail to load, extend themselves, or contain unknown keys or invalid values are errors that name the chain of configs they came from.
+
 #### Config Overrides
 
 Use `overrides` to apply lint configuration to specific paths in a repo. Each override has a required `paths` array containing `.gitignore`-style globs. When a file matches any glob in an override's `paths`, that override is applied for that file.
 
 Overrides are evaluated in order and are cumulative. If multiple overrides match a file, later overrides are merged on top of earlier ones.
 
-An override can contain its own `overrides`. A nested override applies only to files that match its own `paths` and the `paths` of every override enclosing it, and is merged after the enclosing override.
+An override can contain its own `overrides`, written directly or brought in by a preset it extends. A nested override applies only to files that match its own `paths` and the `paths` of every override enclosing it, and is merged after the enclosing override.
 
 Merge behavior:
 
