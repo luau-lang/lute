@@ -4079,6 +4079,74 @@ return {
 		end
 	end)
 
+	suite:case("luteLintOverrideCanTurnRuleOff", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		for _, file in { "legacy/file.luau", "other/file.luau" } do
+			local filePath = path.join(sourceDir, file)
+			fs.createDirectory(path.dirname(filePath), { makeParents = true })
+			fs.writeStringToFile(filePath, "print('file')")
+		end
+
+		local customRulePath = path.join(testSubDir, "customRule.luau")
+		fs.writeStringToFile(
+			customRulePath,
+			[[
+return {
+	name = "customRule",
+	lint = function(cst, sourcepath)
+		return {
+			{
+				lintname = "customRule",
+				severity = "warning",
+				message = "customRule",
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			overrides = {
+				{
+					paths = { "**/legacy/**" },
+					ruleconfigs = {
+						customRule = { off = true },
+					},
+				},
+			},
+		}
+	}
+}
+]]
+		)
+
+		local result = runProcess({
+			lutePath,
+			"lint",
+			"--no-default-lints",
+			"-r",
+			path.format(customRulePath),
+			"-c",
+			path.format(configFile),
+			path.format(sourceDir),
+		})
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "warning[customRule]", 1)
+		assert.strContains(result.stdout, "other", 1)
+		assert.strNotContains(result.stdout, "legacy")
+	end)
+
 	suite:case("luteLintAppliesNestedOverridesWhereEveryLevelMatches", function(assert)
 		local testSubDir = path.join(tmpDir, "module")
 		local sourceDir = path.join(testSubDir, "src")
