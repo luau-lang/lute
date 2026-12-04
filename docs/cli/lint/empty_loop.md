@@ -5,17 +5,17 @@ title: empty_loop
 
 This lint rule checks for empty `while`, `repeat`, numeric `for`, and generic `for` loop bodies.
 
-## Why this is discouraged
-
-An empty loop is usually a body that was never written, or that was commented out without the loop itself. A `while` or `repeat` with an empty body also spins forever when its condition stays true.
-
-A `while` or `repeat` whose condition calls a function is not reported. The call can return a different value each time, so the empty body can be a wait:
+A `while` or `repeat` whose condition calls a function is not reported. The call can return a different value each time, so the empty body can be a wait. Numeric and generic `for` loops are still reported.
 
 ```luau
 local start = os.clock()
 while os.clock() - start < 0.2 do
 end
 ```
+
+## Why this is discouraged
+
+An empty loop is usually a body that was never written, or that was commented out without the loop itself. A `while` or `repeat` with an empty body also spins forever when its condition stays true.
 
 ## Options
 

@@ -4639,11 +4639,19 @@ end
 		})
 	end)
 
-	suite:case("emptyLoopInsideFunction", function(assert)
+	suite:case("emptyLoopInsideFunctionDoAndIf", function(assert)
 		lintTestHelper(assert, {
 			content = [[
 local function f()
 	while true do
+	end
+end
+do
+	for i = 1, 3 do
+	end
+end
+if true then
+	for _, value in items do
 	end
 end
 ]],
@@ -4651,7 +4659,7 @@ end
 			rulePath = defaultRulesPaths.empty_loop,
 			disableDefaultLints = true,
 			outputExpectations = {
-				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 3 },
 				{
 					expectedOutput = [[
 violator.luau:2:2-3:5 ──
@@ -4663,59 +4671,25 @@ violator.luau:2:2-3:5 ──
 ]],
 					count = 1,
 				},
-			},
-		})
-	end)
-
-	suite:case("emptyLoopInsideDo", function(assert)
-		lintTestHelper(assert, {
-			content = [[
-do
-	for i = 1, 3 do
-	end
-end
-]],
-			expectedExitCode = 1,
-			rulePath = defaultRulesPaths.empty_loop,
-			disableDefaultLints = true,
-			outputExpectations = {
-				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
 				{
 					expectedOutput = [[
-violator.luau:2:2-3:5 ──
+violator.luau:6:2-7:5 ──
    │
- 2 │ ╭     for i = 1, 3 do
- 3 │ │     end
+ 6 │ ╭     for i = 1, 3 do
+ 7 │ │     end
    │ ╰───────────────────^
    │
 ]],
 					count = 1,
 				},
-			},
-		})
-	end)
-
-	suite:case("emptyLoopInsideIf", function(assert)
-		lintTestHelper(assert, {
-			content = [[
-if true then
-	for _, value in items do
-	end
-end
-]],
-			expectedExitCode = 1,
-			rulePath = defaultRulesPaths.empty_loop,
-			disableDefaultLints = true,
-			outputExpectations = {
-				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
 				{
 					expectedOutput = [[
-violator.luau:2:2-3:5 ──
-   │
- 2 │ ╭     for _, value in items do
- 3 │ │     end
-   │ ╰────────────────────────────^
-   │
+violator.luau:10:2-11:5 ──
+    │
+ 10 │ ╭     for _, value in items do
+ 11 │ │     end
+    │ ╰────────────────────────────^
+    │
 ]],
 					count = 1,
 				},
