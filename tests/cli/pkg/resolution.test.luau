@@ -5,6 +5,7 @@ local system = require("@std/system")
 local test = require("@std/test")
 
 local resolution = require("@commands/pkg/loom-core/src/resolution")
+local lockfile = require("@commands/pkg/loom-core/src/lockfile")
 local parser = require("@commands/pkg/loom-core/src/semver/parser")
 local solver = require("@commands/pkg/loom-core/src/semver/solver")
 local store = require("@commands/pkg/loom-core/src/store")
@@ -1454,6 +1455,183 @@ test.suite("LockfileReuse", function(suite)
 				resolution.resolve(path.format(workingDirectory), nil, { locked = true })
 			end
 		)
+	end)
+
+	suite:case("refreshesPathDependencyExportsWithoutReResolving", function(assert)
+		local libDir = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDir)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "1.0.0",
+			},]]
+		)
+
+		local function writeLib(publicName: string)
+			fs.writeStringToFile(path.join(libDir, "pkg.luau"), [[return {
+	package = {
+		name = "lib",
+		version = "0.0.0",
+		exports = {
+]] .. publicName .. [[ = "implementation",
+		},
+	},
+}
+]])
+		end
+
+		writeLib("Public")
+		fs.writeStringToFile(path.join(libDir, "implementation.luau"), "return {}\n")
+		local first = resolution.resolve(path.format(workingDirectory), {
+			citrus = {
+				namedVersion("citrus", "1.0.0"),
+			},
+		})
+		assert.eq(first.packages.lib.exports, { Public = "implementation" })
+
+		writeLib("Renamed")
+		assert.throwsWith(
+			"lockfile does not satisfy manifest (package exports changed: lib). Run `lute pkg install` to update.",
+			function()
+				resolution.resolve(path.format(workingDirectory), nil, { locked = true })
+			end
+		)
+
+		-- An empty universe cannot satisfy citrus if this falls through to the solver.
+		local second = resolution.resolve(path.format(workingDirectory), {})
+		assert.eq(second.packages.lib.exports, { Renamed = "implementation" })
+		assert.eq(second.dependencies, first.dependencies)
+		assert.eq(second.packages.lib.dependencies, first.packages.lib.dependencies)
+		local writtenLock = lockfile.parseFile(path.format(path.join(workingDirectory, "pkg.lock.luau")))
+		assert.eq(writtenLock.packages.lib.exports, { Renamed = "implementation" })
+	end)
+
+	suite:case("recordsAndReusesPathDependencyExportsWithoutResolvingTheirTargets", function(assert)
+		local libDir = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDir)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},]]
+		)
+		fs.writeStringToFile(
+			path.join(libDir, "pkg.luau"),
+			[[return {
+	package = {
+		name = "lib",
+		version = "0.0.0",
+		content_root = "src",
+		exports = {
+			Public = "missing",
+		},
+	},
+}
+]]
+		)
+		fs.createDirectory(path.join(libDir, "src"))
+
+		local lock = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(lock.packages.lib.exports, { Public = "missing" })
+
+		-- Reuse compares the declared map. Target resolution is deferred until an
+		-- importer actually asks for this export.
+		local reused = resolution.resolve(path.format(workingDirectory), nil, { locked = true })
+		assert.eq(reused.packages.lib.exports, { Public = "missing" })
+	end)
+
+	suite:case("refreshesGitHubExportsAfterCheckoutIsMaterialized", function(assert)
+		local source = "https://github.com/lute-pkg-tests/scoped-exports"
+		local rev = "exports-refresh"
+		local key = `apple@{rev}`
+		local checkoutKey = store.getGitHubCheckoutKey(source, rev)
+		local checkout = store.getPackagePath(checkoutKey)
+		if fs.exists(checkout) then
+			fs.removeDirectory(checkout, { recursive = true })
+		end
+
+		writeConfig(
+			workingDirectory,
+			"root",
+			string.format(
+				[[
+
+				apple = {
+					sourceKind = "github",
+					source = %q,
+					rev = %q,
+					target = "modules/apple",
+				},]],
+				source,
+				rev
+			)
+		)
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.lock.luau"),
+			string.format(
+				[[return {
+	version = 5,
+	packages = {
+		[%q] = {
+			name = "apple",
+			rev = %q,
+			source = %q,
+			sourceKind = "github",
+			target = "modules/apple",
+			installPath = %q,
+			dependencies = {},
+			exports = { Old = "old" },
+		},
+	},
+	dependencies = { apple = %q },
+}
+]],
+				key,
+				rev,
+				source,
+				store.getGitHubInstallPath(source, rev, "modules/apple/src"),
+				key
+			)
+		)
+
+		local reused = resolution.resolve(path.format(workingDirectory), nil, { deferWrite = true })
+		assert.eq(reused.packages[key].exports, { Old = "old" })
+
+		local packageDirectory = path.join(checkout, "modules", "apple")
+		fs.createDirectory(path.join(packageDirectory, "src"), { makeParents = true })
+		fs.writeStringToFile(
+			path.join(packageDirectory, "pkg.luau"),
+			[[return { package = {
+	name = "apple",
+	version = "1.0.0",
+	content_root = "src",
+	exports = { New = "new" },
+} }]]
+		)
+
+		local updates, updateReason = lockfile.getSourceExportsUpdates(reused, path.format(workingDirectory))
+		if updates == nil then
+			error(updateReason)
+		end
+		local refreshed = lockfile.withExports(reused, updates)
+		local lockfilePath = path.format(path.join(workingDirectory, "pkg.lock.luau"))
+		lockfile.writeFile(lockfilePath, refreshed)
+		assert.eq(lockfile.parseFile(lockfilePath).packages[key].exports, { New = "new" })
+
+		fs.removeDirectory(checkout, { recursive = true })
 	end)
 
 	suite:case("reResolvesWhenPathDepManifestChanges", function(assert)
