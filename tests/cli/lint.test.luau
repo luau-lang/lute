@@ -5270,6 +5270,28 @@ return {
 		assert.strContains(result.stderr, "lint.config.luau > ./lint.config: config extends itself")
 	end)
 
+	suite:case("composedOverrideExtendsCycleErrors", function(assert)
+		local moduleDir = writeCompositionFixture()
+		fs.writeStringToFile(
+			path.join(moduleDir, "lint.config.luau"),
+			'return { overrides = { { paths = { "**" }, extends = { "./lint.config" } } } }'
+		)
+		fs.writeStringToFile(
+			path.join(moduleDir, "teamlints", "a.luau"),
+			'return { name = "a", overrides = { { paths = { "**" }, extends = { "./b" } } } }'
+		)
+		fs.writeStringToFile(path.join(moduleDir, "teamlints", "b.luau"), 'return { name = "b", extends = { "./a" } }')
+		fs.writeStringToFile(path.join(moduleDir, "preset.config.luau"), 'return { extends = { "./teamlints/a" } }')
+
+		local result = lintModule(moduleDir, "lint.config.luau")
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "lint.config.luau > overrides[1] > ./lint.config: config extends itself")
+
+		result = lintModule(moduleDir, "preset.config.luau")
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "preset.config.luau > a > overrides[1] > b > a: config extends itself")
+	end)
+
 	suite:case("composedInvalidKeyErrorNamesChain", function(assert)
 		local moduleDir = writeCompositionFixture()
 		fs.writeStringToFile(

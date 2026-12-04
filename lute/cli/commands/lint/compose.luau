@@ -199,8 +199,9 @@ local applyLayer: (any, { string }, string?, ComposedConfig, State, boolean) -> 
 -- files that also match its paths
 local function composeOverride(override: any, trail: { string }, file: string?, state: State): any
 	local composed = newComposed()
-	-- Overrides compose independently of the top-level layers
-	local overrideState: State = { applied = {}, visiting = {}, loaded = state.loaded }
+	-- Overrides compose independently of the top-level layers, but an override that
+	-- extends a config it's nested in is still a cycle
+	local overrideState: State = { applied = {}, visiting = state.visiting, loaded = state.loaded }
 	applyLayer(override, trail, file, composed, overrideState, true)
 	local composedOverride: any = composed
 	composedOverride.paths = override.paths
