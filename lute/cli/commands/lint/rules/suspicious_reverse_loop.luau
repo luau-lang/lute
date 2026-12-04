@@ -2,31 +2,21 @@ const lintTypes = require("@lint")
 const path = require("@std/path")
 const query = require("@std/syntax/query")
 const syntax = require("@std/syntax")
+const util = require("../util")
 const utils = require("@std/syntax/utils")
 
 const name = "suspicious_reverse_loop"
 const message = "This loop runs at most once. Add a step of `-1` to iterate backwards."
 const target = "https://lute.luau.org/cli/lint/suspicious_reverse_loop.html"
 
-const function unwrap(expr: syntax.CstExpr): syntax.CstExpr
-	while expr.tag == "group" or expr.tag == "cast" do
-		if expr.tag == "group" then
-			expr = expr.expression
-		else
-			expr = expr.operand
-		end
-	end
-	return expr
-end
-
 -- `#x - 1` is a subtraction, not a length, so only a length used directly as the start counts.
 const function startIsLength(expr: syntax.CstExpr): boolean
-	const inner = unwrap(expr)
+	const inner = util.unwrap(expr)
 	return inner.tag == "unary" and inner.operator.text == "#"
 end
 
 const function endIsAtMostOne(expr: syntax.CstExpr): boolean
-	const inner = unwrap(expr)
+	const inner = util.unwrap(expr)
 	return inner.tag == "number" and inner.value <= 1
 end
 

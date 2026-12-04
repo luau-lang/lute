@@ -1,6 +1,3 @@
----
-title: empty_loop
----
 # empty_loop
 
 This lint rule checks for empty `while`, `repeat`, numeric `for`, and generic `for` loop bodies.

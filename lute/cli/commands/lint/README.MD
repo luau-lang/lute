@@ -60,7 +60,7 @@ Adding a new rule needs to touch four different places in the codebase:
 1. **The rule:** `lute/cli/commands/lint/rules/<rule>.luau`.
 2. **The default list:** add the name to `DEFAULT_RULES` in `lintCore.luau`, but only if the rule should be on by default (see below).
 3. **Tests:** in `tests/cli/lint.test.luau`, add the rule to `defaultRulesPaths` and its message to `LINT_RULE_MESSAGES`, then add its cases, or add snapshot cases.
-4. **Docs:** `docs/cli/lint/<rule>.md`, titled with the rule's name. Describe what it checks, add a "Why this is discouraged" section, document any options, and show example violations next to the code to write instead.
+4. **Docs:** `docs/cli/lint/<rule>.md`. Start with a `# <rule>` heading and do not set a frontmatter `title`. Describe what it checks, add a "Why this is discouraged" section, document any options, and show example violations next to the code to write instead. `tests/cli/lint/rule_docs.test.luau` checks that every rule page has that heading and those two sections.
 
 #### The shape of a rule
 

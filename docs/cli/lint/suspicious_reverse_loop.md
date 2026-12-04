@@ -1,6 +1,3 @@
----
-title: suspicious_reverse_loop
----
 # suspicious_reverse_loop
 
 This lint rule checks for numeric `for` loops that start at a length (`#x`) and end at a number less than or equal to `1`, with no step.
