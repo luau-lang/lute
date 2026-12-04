@@ -217,10 +217,10 @@ local function flattenOverrides(
 )
 	for _, override in overrides do
 		table.insert(flattened, { override = override, within = within })
-		if override.overrides ~= nil then
+		if local inner = override.overrides then
 			local nestedWithin = table.clone(within)
 			table.insert(nestedWithin, override.paths)
-			flattenOverrides(override.overrides, nestedWithin, flattened)
+			flattenOverrides(inner, nestedWithin, flattened)
 		end
 	end
 end
@@ -340,21 +340,15 @@ function lintCore.resolveFileConfig(
 
 	local filePath = pathLib.format(file)
 	local isDirectory = fs.type(file) == "dir"
+	local function matchesGlob(glob: parseIgnores.Glob): boolean
+		return parseIgnores.matchesGlob(glob, filePath, isDirectory)
+	end
 	local function matchesAny(globs: { parseIgnores.Glob }): boolean
-		for _, glob in globs do
-			if parseIgnores.matchesGlob(glob, filePath, isDirectory) then
-				return true
-			end
-		end
-		return false
+		return tableext.any(globs, matchesGlob)
 	end
 
 	for _, override in configData.overrides do
-		local matchedOverride = matchesAny(override.paths)
-		for _, globs in override.within do
-			matchedOverride = matchedOverride and matchesAny(globs)
-		end
-		if matchedOverride then
+		if matchesAny(override.paths) and tableext.all(override.within, matchesAny) then
 			resolvedConfigData = lintCore.mergeConfigs(resolvedConfigData, override)
 		end
 	end
@@ -458,7 +452,7 @@ function lintCore.initialize(
 	-- parse overrides into list of: { paths: { Glob } } & LintConfigData
 	-- would like to do this more "type" safely
 	local resolvedOverrides: { internalTypes.ResolvedOverride } = {}
-	for i, entry in overrides do
+	for _, entry in overrides do
 		local override = entry.override
 		local overrideRules, overrideRuleConfigs, overrideRuleIgnores = {}, {}, {}
 		local overrideIgnoreData = if override.ignores ~= nil
@@ -496,7 +490,7 @@ function lintCore.initialize(
 			end
 		end
 
-		resolvedOverrides[i] = {
+		table.insert(resolvedOverrides, {
 			paths = globPaths,
 			within = withinGlobs,
 			rules = overrideRules,
@@ -504,7 +498,7 @@ function lintCore.initialize(
 			globals = if override.globals ~= nil then override.globals else {},
 			ruleConfigs = overrideRuleConfigs,
 			ruleIgnores = overrideRuleIgnores,
-		}
+		})
 	end
 
 	if noDefaults then
