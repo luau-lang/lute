@@ -4875,4 +4875,190 @@ violator.luau:4:1-5:4 ──
 			},
 		})
 	end)
+
+	suite:case("emptyLoopSeleneCases", function(assert)
+		lintTestHelper(assert, {
+			content = [=[
+for _ = 1, 10 do
+    return "Should not warn"
+end
+
+for _ = 1, 10 do
+    print("Should not warn")
+end
+
+for _ = 1, 10 do
+    -- Should warn
+end
+
+for _ = 1, 10 do
+    --[[
+    Should warn
+    ]]
+end
+
+for _ = 1, 10 do
+
+
+    
+end
+
+for _ in pairs({}) do
+    return "Should not warn"
+end
+
+for _ in pairs({}) do
+end
+
+for _ in ipairs({}) do
+    return "Should not warn"
+end
+
+for _ in ipairs({}) do
+end
+
+for _ in {} do
+    return "Should not warn"
+end
+
+for _ in {} do
+end
+
+for _ in a() do
+    return "Should not warn"
+end
+
+for _ in a() do
+end
+
+while true do
+    return "Should not warn"
+end
+
+while true do
+end
+
+repeat
+    return "Should not warn"
+until true
+
+repeat
+until true
+-- comment here shouldn't break anything
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 9 },
+				{ expectedOutput = "violator.luau:9:1-", count = 1 },
+				{ expectedOutput = "violator.luau:13:1-", count = 1 },
+				{ expectedOutput = "violator.luau:19:1-", count = 1 },
+				{ expectedOutput = "violator.luau:29:1-", count = 1 },
+				{ expectedOutput = "violator.luau:36:1-", count = 1 },
+				{ expectedOutput = "violator.luau:43:1-", count = 1 },
+				{ expectedOutput = "violator.luau:50:1-", count = 1 },
+				{ expectedOutput = "violator.luau:57:1-", count = 1 },
+				{ expectedOutput = "violator.luau:64:1-", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("emptyLoopSeleneCasesCommentsCount", function(assert)
+		local configContents = [[
+return {
+	lute = { lint = { ruleconfigs = {
+		empty_loop = {
+			options = {
+				comments_count = true,
+			},
+		},
+	} } },
+}
+]]
+		lintTestHelper(assert, {
+			content = [=[
+for _ = 1, 10 do
+    return "Should not warn"
+end
+
+for _ = 1, 10 do
+    print("Should not warn")
+end
+
+for _ = 1, 10 do
+    -- Should not warn
+end
+
+for _ = 1, 10 do
+    --[[
+    Should not warn
+    ]]
+end
+
+for _ = 1, 10 do
+
+
+
+end
+
+for _ in pairs({}) do
+    return "Should not warn"
+end
+
+for _ in pairs({}) do
+end
+
+for _ in ipairs({}) do
+    return "Should not warn"
+end
+
+for _ in ipairs({}) do
+end
+
+for _ in {} do
+    return "Should not warn"
+end
+
+for _ in {} do
+end
+
+for _ in a() do
+    return "Should not warn"
+end
+
+for _ in a() do
+end
+
+while true do
+    return "Should not warn"
+end
+
+while true do
+end
+
+repeat
+    return "Should not warn"
+until true
+
+repeat
+until true
+-- comment here shouldn't break anything
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			configContents = configContents,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 7 },
+				{ expectedOutput = "violator.luau:19:1-", count = 1 },
+				{ expectedOutput = "violator.luau:29:1-", count = 1 },
+				{ expectedOutput = "violator.luau:36:1-", count = 1 },
+				{ expectedOutput = "violator.luau:43:1-", count = 1 },
+				{ expectedOutput = "violator.luau:50:1-", count = 1 },
+				{ expectedOutput = "violator.luau:57:1-", count = 1 },
+				{ expectedOutput = "violator.luau:64:1-", count = 1 },
+			},
+		})
+	end)
 end)
