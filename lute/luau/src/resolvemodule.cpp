@@ -1,7 +1,6 @@
 #include "lute/resolvemodule.h"
 
 #include "lute/batteriesvfs.h"
-#include "lute/filevfs.h"
 #include "lute/lutevfs.h"
 #include "lute/modulepath.h"
 #include "lute/stdlibvfs.h"
@@ -65,6 +64,7 @@ public:
 
     NavigateResult resetToRequirer() override;
     NavigateResult jumpToAlias(const std::string& path) override;
+    NavigateResult toAliasFallback(const std::string& aliasUnprefixed) override;
 
     NavigateResult toParent() override;
     NavigateResult toChild(const std::string& component) override;
@@ -74,7 +74,7 @@ public:
     ConfigBehavior getConfigBehavior() const override;
     std::optional<std::string> getConfig() const override;
 
-    FileVfs vfs;
+    UserlandVfs vfs;
     std::string requirerChunkname;
 };
 
@@ -91,6 +91,15 @@ NC::NavigateResult FileVfsContext::resetToRequirer()
 NC::NavigateResult FileVfsContext::jumpToAlias(const std::string& path)
 {
     return convert(vfs.jumpToAlias(path));
+}
+
+NC::NavigateResult FileVfsContext::toAliasFallback(const std::string& aliasUnprefixed)
+{
+    AliasFallbackResult result = vfs.toAliasFallback(aliasUnprefixed);
+    if (result.builtinPath)
+        return NC::NavigateResult::NotFound;
+
+    return convert(result.status);
 }
 
 NC::NavigateResult FileVfsContext::toParent()
@@ -335,7 +344,7 @@ void ErrorCapturer::reportError(std::string message)
 }
 
 // Public API
-std::optional<std::string> resolveModule(std::string requirePath, std::string requirerChunkname, std::string* error)
+std::optional<std::string> resolveModule(std::string requirePath, std::string requirerChunkname, std::string* error, bool* isMounted)
 {
     if (requirerChunkname.empty() || requirerChunkname[0] != '@')
     {
@@ -357,8 +366,10 @@ std::optional<std::string> resolveModule(std::string requirePath, std::string re
         return std::nullopt;
     }
 
-    std::string absolutePath = context.vfs.getAbsoluteFilePath();
-    return absolutePath;
+    if (isMounted)
+        *isMounted = context.vfs.isMounted();
+
+    return context.vfs.getAbsoluteFilePath();
 }
 
 std::optional<ResolvedModule> resolveForTypeCheck(std::string requirePath, std::string requirerChunkname, std::string* error)

@@ -11,7 +11,7 @@ struct ResolvedModule
     std::string source;
 };
 
-std::optional<std::string> resolveModule(std::string requirePath, std::string requirerChunkname, std::string* error);
+std::optional<std::string> resolveModule(std::string requirePath, std::string requirerChunkname, std::string* error, bool* isMounted = nullptr);
 std::optional<ResolvedModule> resolveForTypeCheck(std::string requirePath, std::string requirerChunkname, std::string* error);
 
 int resolveModule_luau(lua_State* L);
