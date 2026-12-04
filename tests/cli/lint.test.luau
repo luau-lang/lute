@@ -4482,7 +4482,6 @@ end
 		assert.strNotContains(result.stdout, "divide_by_zero")
 	end)
 
-	-- Same shape as selene's empty `while`: https://github.com/Kampfkarren/selene/blob/37118d0bc7abc21d4842f41bbaa436aa34171907/selene-lib/tests/lints/empty_loop/empty_loop.lua#L57-L58
 	suite:case("emptyLoopWhile", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -4509,7 +4508,6 @@ violator.luau:1:1-2:4 ──
 		})
 	end)
 
-	-- Same shape as selene's empty `repeat`: https://github.com/Kampfkarren/selene/blob/37118d0bc7abc21d4842f41bbaa436aa34171907/selene-lib/tests/lints/empty_loop/empty_loop.lua#L64-L65
 	suite:case("emptyLoopRepeat", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -4536,7 +4534,6 @@ violator.luau:1:1-2:16 ──
 		})
 	end)
 
-	-- Same shape as selene's empty numeric `for`: https://github.com/Kampfkarren/selene/blob/37118d0bc7abc21d4842f41bbaa436aa34171907/selene-lib/tests/lints/empty_loop/empty_loop.lua#L19-L23
 	suite:case("emptyLoopNumericFor", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -4563,7 +4560,6 @@ violator.luau:1:1-2:4 ──
 		})
 	end)
 
-	-- Same shape as selene's empty generic `for`: https://github.com/Kampfkarren/selene/blob/37118d0bc7abc21d4842f41bbaa436aa34171907/selene-lib/tests/lints/empty_loop/empty_loop.lua#L43-L44
 	suite:case("emptyLoopGenericFor", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -4614,7 +4610,6 @@ violator.luau:1:1-18 ──
 		})
 	end)
 
-	-- Loops with a body, as in selene's "Should not warn" cases (lines 1-7, 53-55, 60-62): https://github.com/Kampfkarren/selene/blob/37118d0bc7abc21d4842f41bbaa436aa34171907/selene-lib/tests/lints/empty_loop/empty_loop.lua
 	suite:case("emptyLoopWithBody", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -4756,7 +4751,6 @@ violator.luau:2:2-3:5 ──
 		})
 	end)
 
-	-- Comment-only bodies warn by default, as in selene: https://github.com/Kampfkarren/selene/blob/37118d0bc7abc21d4842f41bbaa436aa34171907/selene-lib/tests/lints/empty_loop/empty_loop.lua#L9-L17
 	suite:case("emptyLoopCommentsCountFalse", function(assert)
 		lintTestHelper(assert, {
 			content = [=[
@@ -4801,7 +4795,6 @@ violator.luau:5:1-7:12 ──
 		})
 	end)
 
-	-- Comment-only bodies do not warn with comments_count, as in selene: https://github.com/Kampfkarren/selene/blob/37118d0bc7abc21d4842f41bbaa436aa34171907/selene-lib/tests/lints/empty_loop/empty_loop_comments.lua#L9-L23
 	suite:case("emptyLoopCommentsCountTrue", function(assert)
 		local configContents = [[
 return {
@@ -4883,7 +4876,6 @@ violator.luau:4:1-5:4 ──
 		})
 	end)
 
-	-- Every case from selene's empty_loop fixture: https://github.com/Kampfkarren/selene/blob/37118d0bc7abc21d4842f41bbaa436aa34171907/selene-lib/tests/lints/empty_loop/empty_loop.lua
 	suite:case("emptyLoopSeleneCases", function(assert)
 		lintTestHelper(assert, {
 			content = [=[
@@ -4972,7 +4964,6 @@ until true
 		})
 	end)
 
-	-- Every case from selene's empty_loop_comments fixture: https://github.com/Kampfkarren/selene/blob/37118d0bc7abc21d4842f41bbaa436aa34171907/selene-lib/tests/lints/empty_loop/empty_loop_comments.lua
 	suite:case("emptyLoopSeleneCasesCommentsCount", function(assert)
 		local configContents = [[
 return {
