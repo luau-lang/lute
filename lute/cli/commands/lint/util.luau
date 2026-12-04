@@ -1,6 +1,8 @@
 local syntax = require("@std/syntax")
 
-export function containsComment(trivia: { syntax.Trivia }): boolean
+local util = {}
+
+function util.containsComment(trivia: { syntax.Trivia }): boolean
 	for _, triv in trivia do
 		if triv.tag ~= "whitespace" then
 			return true
@@ -9,7 +11,7 @@ export function containsComment(trivia: { syntax.Trivia }): boolean
 	return false
 end
 
-export function isBlockEmpty(
+function util.isBlockEmpty(
 	body: syntax.CstStatBlock,
 	commentsCount: boolean,
 	leadingTrivia: { syntax.Trivia },
@@ -26,9 +28,11 @@ export function isBlockEmpty(
 	end
 
 	-- if comments_count is true, the block is not empty when it contains comments.
-	if containsComment(leadingTrivia) or containsComment(trailingTrivia) then
+	if util.containsComment(leadingTrivia) or util.containsComment(trailingTrivia) then
 		return false
 	end
 
 	return true
 end
+
+return table.freeze(util)
