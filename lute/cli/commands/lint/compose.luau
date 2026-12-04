@@ -144,7 +144,8 @@ local function loadExtendsPath(entry: string, fromFile: string, state: State, tr
 	if not ok then
 		fail(trail, `could not resolve extends entry '{entry}': {resolved}`)
 	end
-	local resolvedPath = pathLib.format(resolved :: any)
+	-- Normalized like the root config's path, so the same file always maps to the same key
+	local resolvedPath = pathLib.format(pathLib.resolve(resolved :: any))
 
 	local cached = state.loaded[resolvedPath]
 	if cached ~= nil then
