@@ -6,7 +6,6 @@
 #include "lute/luauflags.h"
 #include "lute/modulepath.h"
 #include "lute/options.h"
-#include "lute/packagerun.h"
 #include "lute/process.h"
 #include "lute/profiler.h"
 #include "lute/reporter.h"
@@ -112,13 +111,6 @@ Run Options:
 	--profile-output <path> Output file for the profile (default: <datetime>_<filename>.json).
 	--frequency <Hz>        Profiler sampling frequency in Hz (default: 10000).
 	-h, --help              Display this usage message.
-)";
-
-static const char* PKGRUN_HELP_STRING = R"(Usage: lute pkg run <script.luau> [args...]
-
-Run Options:
-	--list        List all available scripts in the nearest .lute folder.
-	-h, --help    Display this usage message.
 )";
 
 static const char* CHECK_HELP_STRING = R"(Usage: lute check <file1.luau> [file2.luau...]
@@ -323,9 +315,8 @@ static std::vector<std::string> getLuteScripts(const std::string& luteFolderPath
     return {names.begin(), names.end()};
 }
 
-int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness, LuteReporter& reporter)
+int handleRunCommand(int argc, char** argv, int argOffset, LuteReporter& reporter)
 {
-    std::string command = packageAwareness ? "pkg run" : "run";
     std::string filePath;
     int program_argc = 0;
     bool enableProfiling = false;
@@ -340,7 +331,7 @@ int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness
 
         if (strcmp(currentArg, "-h") == 0 || strcmp(currentArg, "--help") == 0)
         {
-            reporter.reportOutput(packageAwareness ? PKGRUN_HELP_STRING : RUN_HELP_STRING);
+            reporter.reportOutput(RUN_HELP_STRING);
             return 0;
         }
         else if (strcmp(currentArg, "--list") == 0)
@@ -364,7 +355,7 @@ int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness
             if (i + 1 >= argc)
             {
                 reporter.reportError("Error: --profile-output requires a path argument.");
-                reporter.reportOutput(packageAwareness ? PKGRUN_HELP_STRING : RUN_HELP_STRING);
+                reporter.reportOutput(RUN_HELP_STRING);
                 return 1;
             }
             profileOpts.filename = argv[++i];
@@ -375,7 +366,7 @@ int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness
             if (i + 1 >= argc)
             {
                 reporter.reportError("Error: --frequency requires a value argument.");
-                reporter.reportOutput(packageAwareness ? PKGRUN_HELP_STRING : RUN_HELP_STRING);
+                reporter.reportOutput(RUN_HELP_STRING);
                 return 1;
             }
             profileOpts.frequency = std::stoi(argv[++i]);
@@ -383,8 +374,8 @@ int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness
         }
         else if (currentArg[0] == '-')
         {
-            reporter.formatError("Error: Unrecognized option '%s' for '%s' command.", currentArg, command.c_str());
-            reporter.reportOutput(packageAwareness ? PKGRUN_HELP_STRING : RUN_HELP_STRING);
+            reporter.formatError("Error: Unrecognized option '%s' for 'run' command.", currentArg);
+            reporter.reportOutput(RUN_HELP_STRING);
             return 1;
         }
         else
@@ -398,8 +389,8 @@ int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness
 
     if (filePath.empty())
     {
-        reporter.formatError("Error: No file specified for '%s' command.", command.c_str());
-        reporter.reportOutput(packageAwareness ? PKGRUN_HELP_STRING : RUN_HELP_STRING);
+        reporter.reportError("Error: No file specified for 'run' command.");
+        reporter.reportOutput(RUN_HELP_STRING);
         return 1;
     }
 
@@ -435,41 +426,7 @@ int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness
     }
 
     Runtime runtime{reporter};
-
-    if (packageAwareness)
-    {
-        if (!isAbsolutePath(validPath))
-        {
-            std::optional<std::string> cwd = getCurrentWorkingDirectory();
-            if (!cwd)
-            {
-                reporter.reportError("Error: Failed to get current working directory.\n");
-                return 1;
-            }
-            validPath = normalizePath(joinPaths(*cwd, validPath));
-        }
-
-        std::optional<std::string> lockfile = getAbsolutePathToNearestLockfile(validPath);
-        if (!lockfile)
-        {
-            reporter.formatError("Error: No pkg.lock file found for '%s'", validPath.c_str());
-            return 1;
-        }
-
-        Lute::Result<LockfileDependencies> dependencies = getDependenciesFromLockfile(*lockfile);
-        if (!dependencies.ok())
-        {
-            reporter.formatError("Error: Invalid lockfile '%s': %s", lockfile->c_str(), dependencies.error().c_str());
-            return 1;
-        }
-
-        LockfileDependencies deps = dependencies.value();
-        setupPkgRunState(runtime, std::move(deps.directDependencies), std::move(deps.allDependencies));
-    }
-    else
-    {
-        setupRunState(runtime);
-    }
+    setupRunState(runtime);
 
     bool success = runFile(runtime, validPath.c_str(), program_argc, program_argv, reporter, profileOptions);
     return success ? 0 : 1;
@@ -747,16 +704,11 @@ int cliMain(int argc, char** argv, LuteReporter& reporter)
     }
 
     const char* command = argv[1];
-    const char* subcommand = argc >= 3 ? argv[2] : nullptr;
     int argOffset = 2;
 
     if (strcmp(command, "run") == 0)
     {
-        return handleRunCommand(argc, argv, argOffset, /* packageAwareness = */ false, reporter);
-    }
-    else if (strcmp(command, "pkg") == 0 && subcommand && strcmp(subcommand, "run") == 0)
-    {
-        return handleRunCommand(argc, argv, argOffset + 1, /* packageAwareness = */ true, reporter);
+        return handleRunCommand(argc, argv, argOffset, reporter);
     }
     else if (strcmp(command, "check") == 0)
     {
@@ -784,6 +736,6 @@ int cliMain(int argc, char** argv, LuteReporter& reporter)
     {
         // Default to 'run' command
         argOffset = 1;
-        return handleRunCommand(argc, argv, argOffset, /* packageAwareness = */ false, reporter);
+        return handleRunCommand(argc, argv, argOffset, reporter);
     }
 }

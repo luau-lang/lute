@@ -10,8 +10,6 @@ target_sources(Lute.Require PRIVATE
     include/lute/mountsfile.h
     include/lute/mounttable.h
     include/lute/options.h
-    include/lute/packagerequirevfs.h
-    include/lute/packagevfs.h
     include/lute/require.h
     include/lute/requirevfs.h
     include/lute/stdlibvfs.h
@@ -26,8 +24,6 @@ target_sources(Lute.Require PRIVATE
     src/mountsfile.cpp
     src/mounttable.cpp
     src/options.cpp
-    src/packagerequirevfs.cpp
-    src/packagevfs.cpp
     src/require.cpp
     src/requirevfs.cpp
     src/stdlibvfs.cpp
