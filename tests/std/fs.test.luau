@@ -238,11 +238,11 @@ test.suite("FsSuite", function(suite)
 		fs.createDirectory(watchedDir)
 
 		local watcher = fs.watch(watchedDir)
-		task.wait(0.1)
+		task.wait()
 		fs.removeDirectory(watchedDir)
 
 		-- the handle stays open across a wait: that is when the loop used to spin
-		task.wait(0.5)
+		task.wait()
 		local first = watcher:next()
 		local count = if first then 1 else 0
 		while watcher:next() do
