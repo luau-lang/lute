@@ -420,6 +420,7 @@ local function resolveSourcePackage(
 		dependencies = transitiveDependencies,
 		devDependencies = transitiveDevDependencies,
 		registry = nil,
+		exports = dependencyManifest.package.exports,
 	})
 
 	return key
@@ -972,6 +973,8 @@ local function resolveRegistryDependencies(
 			dependencies = table.freeze(transitiveDependencies),
 			devDependencies = nil,
 			registry = registryUrl,
+			-- Registry export metadata is learned from the installed artifact, for now nil.
+			exports = nil,
 		})
 	end
 
