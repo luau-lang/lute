@@ -20,3 +20,4 @@ const LoadedMountsFile* findMountsFileById(size_t id);
 
 std::optional<std::string> resolveMountSource(const LoadedMountsFile& entry, const Mount& mount);
 std::string getMountRoot(std::string source);
+bool isInsideMountSource(const LoadedMountsFile& entry, const std::string& path);

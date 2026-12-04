@@ -1,4 +1,5 @@
 #include "lute/climain.h"
+#include "lute/tc.h"
 #include "lute/userlandvfs.h"
 
 #include "Luau/FileUtils.h"
@@ -92,6 +93,15 @@ TEST_CASE("mounts_reject_absolute_alias_paths_inside_mounts")
     REQUIRE(mounted.isMounted());
     CHECK_EQ(mounted.jumpToAlias(sharedModule), NavigationStatus::NotFound);
     CHECK_EQ(mounted.jumpToAlias("~"), NavigationStatus::NotFound);
+}
+
+TEST_CASE_FIXTURE(LuteFixture, "mounts_typecheck")
+{
+    CHECK_EQ(typecheck({getMountsFixture("check/main.luau")}, getReporter()), 0);
+    CHECK_EQ(typecheck({getMountsFixture("checkerror/typeerror.luau")}, getReporter()), 1);
+    CHECK_EQ(typecheck({getMountsFixture("check")}, getReporter()), 0);
+    CHECK_EQ(typecheck({getMountsFixture("malformed/main.luau")}, getReporter()), 1);
+    CHECK_EQ(typecheck({getMountsFixture("broken/main.luau")}, getReporter()), 1);
 }
 
 TEST_CASE("mounts_resolve_sources_against_the_mounts_file")

@@ -1,5 +1,7 @@
 #include "lute/configresolver.h"
 
+#include "lute/userlandvfs.h"
+
 #include "Luau/FileUtils.h"
 #include "Luau/LuauConfig.h"
 #include "Luau/StringUtils.h"
@@ -14,6 +16,22 @@ LuteConfigResolver::LuteConfigResolver(Luau::Mode mode)
 
 const Luau::Config& LuteConfigResolver::getConfig(const Luau::ModuleName& name, const TypeCheckLimits& limits) const
 {
+    UserlandVfs vfs;
+    if (name != "-" && vfs.resetToPath(name) == NavigationStatus::Success)
+    {
+        reportMountsErrors(vfs.getMountsFile());
+
+        if (vfs.isMounted())
+        {
+            std::optional<std::string> root = vfs.getMountDirectory();
+            std::optional<std::string> directory = getParentPath(vfs.getAbsoluteFilePath());
+            if (!root || !directory)
+                return defaultConfig;
+
+            return readConfigRec(*directory, *root);
+        }
+    }
+
     std::optional<std::string> path = getParentPath(name);
     if (!path)
         return defaultConfig;
@@ -21,14 +39,26 @@ const Luau::Config& LuteConfigResolver::getConfig(const Luau::ModuleName& name, 
     return readConfigRec(*path);
 }
 
-const Luau::Config& LuteConfigResolver::readConfigRec(const std::string& path) const
+void LuteConfigResolver::reportMountsErrors(const LoadedMountsFile* entry) const
 {
-    auto it = configCache.find(path);
-    if (it != configCache.end())
+    if (!entry || reportedMountsFiles.contains(entry->id))
+        return;
+
+    reportedMountsFiles.insert(entry->id);
+    for (const MountsFileError& error : entry->file.errors)
+        configErrors.emplace_back(format("%s:%zu:%zu", entry->path.c_str(), error.line, error.column), error.message);
+}
+
+const Luau::Config& LuteConfigResolver::readConfigRec(const std::string& path, const std::string& boundary) const
+{
+    std::unordered_map<std::string, Luau::Config>& cache = boundary.empty() ? configCache : mountConfigCaches[boundary];
+
+    auto it = cache.find(path);
+    if (it != cache.end())
         return it->second;
 
-    std::optional<std::string> parent = getParentPath(path);
-    Luau::Config result = parent ? readConfigRec(*parent) : defaultConfig;
+    std::optional<std::string> parent = path == boundary ? std::nullopt : getParentPath(path);
+    Luau::Config result = parent ? readConfigRec(*parent, boundary) : defaultConfig;
 
     std::optional<std::string> configPath = joinPaths(path, Luau::kConfigName);
     if (!isFile(*configPath))
@@ -73,7 +103,7 @@ const Luau::Config& LuteConfigResolver::readConfigRec(const std::string& path) c
         }
     }
 
-    return configCache[path] = result;
+    return cache[path] = result;
 }
 
 } // namespace Luau
