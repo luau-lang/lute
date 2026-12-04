@@ -94,13 +94,15 @@ Overrides are evaluated in order and are cumulative. If multiple overrides match
 
 An override can contain its own `overrides`. A nested override applies only to files that match its own `paths` and the `paths` of every override enclosing it, and is merged after the enclosing override.
 
+Prefer a flat list of overrides where you can. With nesting, working out which settings apply to a file means tracing through every enclosing level.
+
 Merge behavior:
 
 - `ignores`, rule-specific `ignores`, and `rulepaths` are appended.
 - `globals` are shallow-merged, with later values replacing earlier values for the same key.
 - `ruleconfigs` are merged one level per rule. For example, an override can add `severity = "error"` to a rule while preserving that rule's existing `options`.
 
-For example, this config relaxes `unused_variable` in legacy code and makes it an error in actively maintained code, except in that code's tests:
+For example, this config relaxes `unused_variable` in legacy code, makes it an error in actively maintained code, and turns it off in tests. The tests override comes last, so it wins for test files under `src/core`:
 
 ```luau
 return {
@@ -121,14 +123,11 @@ return {
 					ruleconfigs = {
 						unused_variable = { severity = "error" },
 					},
-					overrides = {
-						{
-							-- Only applies to test files under src/core
-							paths = { "**/*.test.luau" },
-							ruleconfigs = {
-								unused_variable = { off = true },
-							},
-						},
+				},
+				{
+					paths = { "**/*.test.luau" },
+					ruleconfigs = {
+						unused_variable = { off = true },
 					},
 				},
 			},
