@@ -490,7 +490,7 @@ function lintCore.initialize(
 			end
 		end
 
-		table.insert(resolvedOverrides, {
+		local resolvedOverride: internalTypes.ResolvedOverride = {
 			paths = globPaths,
 			within = withinGlobs,
 			rules = overrideRules,
@@ -498,7 +498,8 @@ function lintCore.initialize(
 			globals = if override.globals ~= nil then override.globals else {},
 			ruleConfigs = overrideRuleConfigs,
 			ruleIgnores = overrideRuleIgnores,
-		})
+		}
+		table.insert(resolvedOverrides, resolvedOverride)
 	end
 
 	if noDefaults then
