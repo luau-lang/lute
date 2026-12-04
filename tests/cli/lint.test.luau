@@ -5784,9 +5784,10 @@ end
 	suite:case("preferConstTableMutation", function(assert)
 		lintTestHelper(assert, {
 			content = [[
-local items = {}
+local items = { count = 0 }
 items[1] = "first"
 items.named = true
+items.count += 1
 function items.method()
 end
 ]],
@@ -5864,13 +5865,21 @@ end
 if local rebound = 1 then
 	rebound = 2
 end
+local counter = 0
+local function bumps()
+	counter += 1
+end
+if condition then
+	counter += 1
+end
 ]],
 			expectedExitCode = 1,
 			rulePath = defaultRulesPaths.prefer_const,
 			disableDefaultLints = true,
 			outputExpectations = {
-				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 1 },
+				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 2 },
 				{ expectedOutput = "violator.luau:29:1-6", count = 1 },
+				{ expectedOutput = "violator.luau:40:1-6", count = 1 },
 			},
 		})
 	end)
@@ -5890,6 +5899,9 @@ end
 if local y = 1 then
 	print(y)
 end
+local n: number = 5
+local p, q = 1, 2
+local const = 42
 ]],
 			expectedExitCode = 0,
 			rulePath = defaultRulesPaths.prefer_const,
@@ -5907,6 +5919,9 @@ end
 if const y = 1 then
 	print(y)
 end
+const n: number = 5
+const p, q = 1, 2
+const const = 42
 ]],
 		})
 	end)

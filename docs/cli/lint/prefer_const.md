@@ -5,13 +5,15 @@ title: prefer_const
 
 This lint rule recommends `const` for `local` bindings that are never reassigned. It is off by default, because `local` is valid Luau.
 
-It checks `local` declarations, `local function` declarations, and `if local` bindings in statements and expressions. A declaration with no initializer is left alone, because `const` has to be initialized. `const` applies to every name in one declaration, so `local a, b = 1, 2` is left alone when either name is assigned later. Numeric `for` and generic `for` variables are not `local` declarations.
+[Const bindings](https://luau.org/syntax/#const-bindings) work like `local`, but the name cannot be assigned again after initialization. The rule follows that rule: an assignment, a compound assignment, and an assignment nested in another function or `if` all count as writing the name. A type annotation is kept. A multi-assignment can become `const` only when every name in it is never written, because the keyword applies to the whole declaration. `local function` can become `const function`. `if local` in a statement or expression can become `if const`.
+
+A declaration with no initializer is left alone, because `const` has to be initialized. Numeric `for` and generic `for` variables are not `local` declarations. `const` is a contextual keyword, so a variable named `const` is still valid: `local const = 42` can become `const const = 42`.
 
 ## Why this is discouraged
 
-A binding that is never reassigned can be `const`. The compiler then rejects a later assignment to that name.
+A binding that is never reassigned can be `const`. The compiler then rejects a later assignment to that name, including `+=` and an assignment inside a nested function.
 
-`const` still allows mutating a table or calling a method on the value. It only forbids assigning a new value to the name.
+`const` makes the binding immutable, not the value. `const t = {}` still allows `t.count += 1`. Freezing the table's contents is a separate step, `table.freeze`, and this rule does not check for that.
 
 ## Example violations
 
