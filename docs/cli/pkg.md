@@ -10,6 +10,26 @@ lute pkg install --vendor
 lute pkg publish [--dry-run | --list]
 ```
 
+## Scoped exports
+
+Packages may declare a public import name for each supported entry point. The export name is independent of the module's path below the package content root:
+
+```luau
+return {
+	package = {
+		name = "batteries",
+		version = "1.0.0",
+		exports = {
+			base64 = "base64",
+			difftext = "difftext",
+			Dequeue = "collections/deque",
+		},
+	},
+}
+```
+
+Targets are normalized, extensionless module paths relative to `content_root`. They cannot be absolute, escape the content root, or contain an `init` component. `pkg publish`, including `--dry-run` and `--list`, verifies that every export resolves to exactly one file included in the archive after `content_root` and `files` filtering.
+
 ## Vendoring
 
 Run `lute pkg install --vendor` to copy resolved registry and GitHub packages
