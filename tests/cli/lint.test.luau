@@ -5606,7 +5606,7 @@ violator.luau:1:9-18 ──
 		})
 	end)
 
-	suite:case("suspiciousReverseLoopSelene", function(assert)
+	suite:case("suspiciousReverseLoopOneAndZero", function(assert)
 		lintTestHelper(assert, {
 			content = [[
 for _ = #x, 1 do
