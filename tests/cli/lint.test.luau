@@ -4007,6 +4007,76 @@ return {
 		assert.strNotContains(result.stdout, "mode=legacy flag=legacy")
 	end)
 
+	suite:case("luteLintMatchesOverridePathsRelativeToConfig", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		for _, file in { "legacy/file.luau", "other/file.luau" } do
+			local filePath = path.join(sourceDir, file)
+			fs.createDirectory(path.dirname(filePath), { makeParents = true })
+			fs.writeStringToFile(filePath, "print('hello')")
+		end
+
+		local customRulePath = path.join(testSubDir, "customRule.luau")
+		fs.writeStringToFile(
+			customRulePath,
+			[[
+return {
+	name = "customRule",
+	lint = function(cst, sourcepath, context)
+		return {
+			{
+				lintname = "customRule",
+				severity = "warning",
+				message = `mode={context.globals.mode}`,
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			globals = { mode = "base" },
+			overrides = {
+				{ paths = { "src/legacy/**" }, globals = { mode = "legacy" } },
+			},
+		}
+	}
+}
+]]
+		)
+
+		-- the same result whether lint runs from the config's directory or below it with relative paths
+		local runs = {
+			{ cwd = testSubDir, config = path.format(configFile), target = path.format(sourceDir) },
+			{ cwd = sourceDir, config = "../.config.luau", target = "." },
+		}
+		for _, run in runs do
+			local result = runProcess({
+				lutePath,
+				"lint",
+				"--no-default-lints",
+				"-r",
+				path.format(customRulePath),
+				"-c",
+				run.config,
+				run.target,
+			}, path.format(run.cwd))
+
+			assert.eq(result.exitcode, 1)
+			assert.strContains(result.stdout, "warning[customRule]: mode=legacy", 1)
+			assert.strContains(result.stdout, "warning[customRule]: mode=base", 1)
+		end
+	end)
+
 	suite:case("luteLintAppliesNestedOverridesWhereEveryLevelMatches", function(assert)
 		local testSubDir = path.join(tmpDir, "module")
 		local sourceDir = path.join(testSubDir, "src")
