@@ -13,6 +13,7 @@ print(
 	)
 )
 
+-- lute-lint-ignore(empty_loop)
 for _i, _cpu in system.cpus() do
 	-- print(`[core {string.format("%.02i", i)}] speed: {cpu.speed}, model: {cpu.model}`)
 
