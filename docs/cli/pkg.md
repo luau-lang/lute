@@ -28,8 +28,6 @@ return {
 }
 ```
 
-Targets are normalized, extensionless module paths relative to `content_root`. They cannot be absolute, escape the content root, or contain an `init` component. `pkg publish`, including `--dry-run` and `--list`, verifies that every export resolves to exactly one file included in the archive after `content_root` and `files` filtering.
-
 Consumers require the public name:
 
 ```luau
@@ -38,7 +36,13 @@ local difftext = require("@batteries/difftext")
 local dequeue = require("@batteries/Dequeue")
 ```
 
+Targets are normalized, extensionless module paths relative to `content_root`. They cannot be absolute, escape the content root, or contain an `init` component. When a consumer requires an export, its target resolves to a file module (`base64` → `base64.luau` or `base64.lua`) or a directory module (`difftext` → `difftext/init.luau` or `difftext/init.lua`); the import fails if neither, or both, exist.
+
 Consumers may require only an exact exported name. In the example above, consumers must import `@batteries/Dequeue`; they cannot import the module by its physical path, `@batteries/collections/deque`. Relative imports and `@self` imports within the package still use physical paths. An omitted `exports` field and `exports = {}` both expose no package subpaths. A root `init.luau` remains independently importable as `require("@batteries")`.
+
+`pkg publish`, including `--dry-run` and `--list`, verifies that every export resolves to exactly one file included in the archive. The generated manifest in the archive records the map. On install, Lute compares each lockfile map with the selected package manifest: a path package's local `pkg.luau`, a GitHub package's checkout `pkg.luau`, or a registry package's extracted artifact `pkg.luau`. A normal install reconciles a difference by rewriting only that lockfile map; `pkg install --locked` fails instead and never updates the lockfile. GitHub packages whose checkouts are missing are materialized before this comparison.
+
+Published registry versions are expected to keep their export map unchanged; a path dependency can change locally, and a GitHub dependency is immutable only when its revision is an immutable commit rather than a movable tag. This comparison detects a lockfile map that differs from the local source or cached artifact. It is not a content-integrity guarantee: if both a cached artifact and its lockfile map are altered consistently, an external registry digest or signature is required to detect it.
 
 ## Vendoring
 
