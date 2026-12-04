@@ -5239,6 +5239,59 @@ return {
 		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 3)
 	end)
 
+	-- src/a/legacy.luau, src/a/other.luau and src/b/other.luau each use bar
+	local function writeBarFixture(config: string): path.Path
+		local moduleDir = writeCompositionFixture()
+		fs.remove(path.join(moduleDir, "src", "sample.luau"))
+		for _, file in { "a/legacy.luau", "a/other.luau", "b/other.luau" } do
+			local filePath = path.join(moduleDir, "src", file)
+			fs.createDirectory(path.dirname(filePath), { makeParents = true })
+			fs.writeStringToFile(filePath, 'print("bar")\n')
+		end
+		fs.writeStringToFile(path.join(moduleDir, "lint.config.luau"), config)
+		return moduleDir
+	end
+
+	suite:case("composedOverrideTurnsPresetRuleBackOn", function(assert)
+		local moduleDir = writeBarFixture([[
+return {
+	extends = { require("./teamlints/recommended") },
+	overrides = {
+		{
+			paths = { "**/a/*.luau" },
+			ruleconfigs = { noBar = { off = false } },
+			overrides = {
+				{ paths = { "**/legacy.luau" }, ruleconfigs = { noBar = { off = true } } },
+			},
+		},
+	},
+}
+]])
+
+		local result = lintModule(moduleDir, "lint.config.luau")
+
+		assert.eq(result.exitcode, 1)
+		-- only src/a/other.luau: src/b is outside the override and src/a/legacy.luau turns it off again
+		assert.strContains(result.stdout, "warning[noBar]: no bar label=preset", 1)
+		assert.strContains(result.stdout, "other.luau", 1)
+		assert.strNotContains(result.stdout, "legacy.luau")
+	end)
+
+	suite:case("composedPresetInOverrideKeepsRulesOff", function(assert)
+		local moduleDir = writeBarFixture([[
+return {
+	overrides = {
+		{ paths = { "**/a/*.luau" }, extends = { require("./teamlints/recommended") } },
+	},
+}
+]])
+
+		local result = lintModule(moduleDir, "lint.config.luau")
+
+		assert.eq(result.exitcode, 0)
+		assert.strNotContains(result.stdout, "noBar")
+	end)
+
 	suite:case("composedDuplicateRuleNameErrors", function(assert)
 		local moduleDir = writeCompositionFixture()
 		fs.writeStringToFile(
