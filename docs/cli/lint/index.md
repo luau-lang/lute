@@ -74,13 +74,14 @@ type Config = {
                             ignores: { string }?,
                             severity: ("warning" | "error" | "info" | "hint")?,
                             options: { [string]: unknown }?,
-					off: boolean?,
-				},
-			}?,
-			-- Nested overrides apply only to files that also match this override's paths
-			overrides: { ... }?,
-		},
-	}?,
+                            off: boolean?,
+                        },
+                    }?,
+                    -- More overrides, in the same shape as this list. They apply only to
+                    -- files that also match this override's paths
+                    overrides: { ... }?,
+                },
+            }?,
         }?,
     }?,
 }
@@ -106,33 +107,33 @@ For example, this config relaxes `unused_variable` in legacy code, makes it an e
 
 ```luau
 return {
-	lute = {
-		lint = {
-			ruleconfigs = {
-				unused_variable = { severity = "warning" },
-			},
-			overrides = {
-				{
-					paths = { "src/legacy/**" },
-					ruleconfigs = {
-						unused_variable = { severity = "info" },
-					},
-				},
-				{
-					paths = { "src/core/**" },
-					ruleconfigs = {
-						unused_variable = { severity = "error" },
-					},
-				},
-				{
-					paths = { "**/*.test.luau" },
-					ruleconfigs = {
-						unused_variable = { off = true },
-					},
-				},
-			},
-		},
-	},
+    lute = {
+        lint = {
+            ruleconfigs = {
+                unused_variable = { severity = "warning" },
+            },
+            overrides = {
+                {
+                    paths = { "src/legacy/**" },
+                    ruleconfigs = {
+                        unused_variable = { severity = "info" },
+                    },
+                },
+                {
+                    paths = { "src/core/**" },
+                    ruleconfigs = {
+                        unused_variable = { severity = "error" },
+                    },
+                },
+                {
+                    paths = { "**/*.test.luau" },
+                    ruleconfigs = {
+                        unused_variable = { off = true },
+                    },
+                },
+            },
+        },
+    },
 }
 ```
 
