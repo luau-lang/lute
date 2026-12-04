@@ -16,6 +16,7 @@ local DEFAULT_RULES = {
 	"divide_by_zero",
 	"duplicate_keys",
 	"empty_if_block",
+	"empty_loop",
 	"global_function_in_scope",
 	"parenthesized_conditions",
 	"unused_variable",
@@ -342,16 +343,19 @@ function lintCore.resolveFileConfig(
 		rules = {},
 	}
 
-	local filePath = pathLib.format(file)
 	local isDirectory = fs.type(file) == "dir"
-	local function matchesGlob(glob: parseIgnores.Glob): boolean
-		return parseIgnores.matchesGlob(glob, filePath, isDirectory)
-	end
-	local function matchesAny(globs: { parseIgnores.Glob }): boolean
-		return tableext.any(globs, matchesGlob)
-	end
+	local absolutePath = pathLib.resolve(file)
 
 	for _, override in configData.overrides do
+		-- Like ignores, override paths are relative to the directory of the config that declares them
+		local relativePath = pathLib.format(pathLib.relative(override.location, absolutePath))
+		local function matchesGlob(glob: parseIgnores.Glob): boolean
+			return parseIgnores.matchesGlob(glob, relativePath, isDirectory)
+		end
+		local function matchesAny(globs: { parseIgnores.Glob }): boolean
+			return tableext.any(globs, matchesGlob)
+		end
+
 		if matchesAny(override.paths) and tableext.all(override.within, matchesAny) then
 			resolvedConfigData = lintCore.mergeConfigs(resolvedConfigData, override)
 		end
@@ -495,6 +499,7 @@ function lintCore.initialize(
 		end
 
 		local resolvedOverride: internalTypes.ResolvedOverride = {
+			location = rootLocation,
 			paths = globPaths,
 			within = withinGlobs,
 			rules = overrideRules,
