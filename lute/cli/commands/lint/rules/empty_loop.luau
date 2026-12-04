@@ -1,33 +1,32 @@
-local lintTypes = require("@lint")
-local path = require("@std/path")
-local query = require("@std/syntax/query")
-local syntax = require("@std/syntax")
-local util = require("../util")
-local utils = require("@std/syntax/utils")
+const lintTypes = require("@lint")
+const path = require("@std/path")
+const query = require("@std/syntax/query")
+const syntax = require("@std/syntax")
+const util = require("../util")
+const utils = require("@std/syntax/utils")
 
-local name = "empty_loop"
-local message = "This loop block is empty. Consider removing it or adding to it."
-local target = "https://lute.luau.org/cli/lint/empty_loop.html"
+const name = "empty_loop"
+const message = "This loop block is empty. Consider removing it or adding to it."
+const target = "https://lute.luau.org/cli/lint/empty_loop.html"
 
 -- A call can return a different value on each check, so an empty body can be a wait.
-local function conditionHasCall(condition: syntax.CstExpr): boolean
+const function conditionHasCall(condition: syntax.CstExpr): boolean
 	return #query.findAllFromRoot(condition, utils.isExprCall).nodes > 0
 end
 
-local function lint(
+const function lint(
 	cst: syntax.CstStatBlock,
 	sourcepath: path.Path?,
 	context: lintTypes.RuleContext
 ): { lintTypes.LintViolation }
 	-- Get the comments_count option from the rule configuration
-	local commentsCount = false
-	if context.options and context.options.comments_count then
-		commentsCount = context.options.comments_count :: boolean
-	end
+	const commentsCount = if context.options and context.options.comments_count
+		then context.options.comments_count :: boolean
+		else false
 
-	local violations: { lintTypes.LintViolation } = {}
+	const violations: { lintTypes.LintViolation } = {}
 
-	local function reportIfEmpty(
+	const function reportIfEmpty(
 		body: syntax.CstStatBlock,
 		leadingTrivia: { syntax.Trivia },
 		trailingTrivia: { syntax.Trivia },
@@ -37,7 +36,7 @@ local function lint(
 			return
 		end
 
-		local violation: lintTypes.LintViolation = {
+		const violation: lintTypes.LintViolation = {
 			lintname = name,
 			location = location,
 			message = message,
@@ -95,7 +94,7 @@ local function lint(
 	return violations
 end
 
-local rule: lintTypes.LintRule = {
+const rule: lintTypes.LintRule = {
 	name = name,
 	lint = lint,
 }

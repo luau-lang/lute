@@ -1,24 +1,23 @@
-local lintTypes = require("@lint")
-local path = require("@std/path")
-local query = require("@std/syntax/query")
-local syntax = require("@std/syntax")
-local util = require("../util")
-local utils = require("@std/syntax/utils")
+const lintTypes = require("@lint")
+const path = require("@std/path")
+const query = require("@std/syntax/query")
+const syntax = require("@std/syntax")
+const util = require("../util")
+const utils = require("@std/syntax/utils")
 
-local name = "empty_if_block"
-local message = "This `if` block is empty. Consider removing it or adding to it."
-local target = "https://lute.luau.org/cli/lint/empty_if_block.html"
+const name = "empty_if_block"
+const message = "This `if` block is empty. Consider removing it or adding to it."
+const target = "https://lute.luau.org/cli/lint/empty_if_block.html"
 
-local function lint(
+const function lint(
 	cst: syntax.CstStatBlock,
 	sourcepath: path.Path?,
 	context: lintTypes.RuleContext
 ): { lintTypes.LintViolation }
 	-- Get the comments_count option from the rule configuration
-	local commentsCount = false
-	if context.options and context.options.comments_count then
-		commentsCount = context.options.comments_count :: boolean
-	end
+	const commentsCount = if context.options and context.options.comments_count
+		then context.options.comments_count :: boolean
+		else false
 
 	-- Find all if statements
 	return query.findAllFromRoot(cst, utils.isStatIf):map(function(ifStat): lintTypes.LintViolation?
@@ -94,7 +93,7 @@ local function lint(
 	end).nodes
 end
 
-local rule: lintTypes.LintRule = {
+const rule: lintTypes.LintRule = {
 	name = name,
 	lint = lint,
 }
