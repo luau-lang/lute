@@ -303,6 +303,8 @@ function lintCore.mergeConfigs(
 ): internalTypes.ResolvedFileConfig
 	-- deep clone base; merge base with override (we don't want to effect the base table)
 	local clonedBase: internalTypes.ResolvedFileConfig = tableext.deepClone(base :: any)
+	-- Rules are compared by identity, so keep the rule objects themselves
+	clonedBase.rules = table.clone(base.rules)
 
 	tableext.combine<<string, unknown>>(clonedBase.globals, override.globals or {})
 	clonedBase.ignoreData = mergeIgnoreData(clonedBase.ignoreData, override.ignoreData)
@@ -318,7 +320,11 @@ function lintCore.mergeConfigs(
 			tableext.combine(baseRuleConfig :: any, overrideRuleConfig :: any)
 		end
 	end
-	tableext.extend(clonedBase.rules, override.rules)
+	for _, rule in override.rules do
+		if not table.find(clonedBase.rules, rule) then
+			table.insert(clonedBase.rules, rule)
+		end
+	end
 
 	return clonedBase
 end
@@ -381,7 +387,12 @@ function lintCore.lintFile(
 	end
 
 	local resolvedRules = table.clone(lintRules)
-	tableext.extend(resolvedRules, resolvedConfig.rules)
+	-- An override may list a rule that already runs everywhere, e.g. by extending a preset the top level extends
+	for _, rule in resolvedConfig.rules do
+		if not table.find(resolvedRules, rule) then
+			table.insert(resolvedRules, rule)
+		end
+	end
 	resolvedConfig.rules = resolvedRules
 	local fileContent = fs.readFileToString(inputFilePath)
 
@@ -555,6 +566,24 @@ function lintCore.initialize(
 			)
 		end
 		registerRule(rule, lintConfig, rootLocation, lintRules, ruleConfigurations, ruleIgnoreData)
+	end
+
+	-- rules given as values by overrides may repeat a top-level or other override's rule, but not reuse its name
+	local rulesByName: { [string]: { rule: types.LintRule, source: string } } = {}
+	for _, rule in lintRules do
+		local source = lintConfig.ruleSources[rule] or "a default, --rules or rulepaths rule"
+		rulesByName[rule.name] = { rule = rule, source = source }
+	end
+	for _, entry in overrides do
+		local override = entry.override :: compose.ComposedConfig
+		for _, rule in override.rules or {} do
+			local existing = rulesByName[rule.name]
+			if existing == nil then
+				rulesByName[rule.name] = { rule = rule, source = override.ruleSources[rule] }
+			elseif existing.rule ~= rule then
+				error(`rule '{rule.name}' is defined by both {existing.source} and {override.ruleSources[rule]}`, 0)
+			end
+		end
 	end
 
 	local configContextData: internalTypes.GlobalRuleConfigData = {

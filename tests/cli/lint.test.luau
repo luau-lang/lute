@@ -5260,6 +5260,52 @@ return {
 		)
 	end)
 
+	suite:case("composedOverrideRepeatingTopLevelPresetRunsRulesOnce", function(assert)
+		local moduleDir = writeCompositionFixture()
+		fs.writeStringToFile(
+			path.join(moduleDir, "lint.config.luau"),
+			[[
+local recommended = require("./teamlints/recommended")
+return {
+	extends = { recommended },
+	overrides = {
+		{ paths = { "**/sample.luau" }, extends = { recommended } },
+		{ paths = { "**/*.luau" }, extends = { recommended }, ruleconfigs = { noFoo = { severity = "info" } } },
+	},
+}
+]]
+		)
+
+		local result = lintModule(moduleDir, "lint.config.luau")
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "[noFoo]", 1)
+		assert.strContains(result.stdout, "info[noFoo]: no foo mode=base", 1)
+	end)
+
+	suite:case("composedOverrideDuplicateRuleNameErrors", function(assert)
+		local moduleDir = writeCompositionFixture()
+		fs.writeStringToFile(
+			path.join(moduleDir, "lint.config.luau"),
+			[[
+return {
+	extends = { require("./teamlints/recommended") },
+	overrides = {
+		{ paths = { "**/sample.luau" }, rules = { { name = "noFoo", lint = function() return {} end } } },
+	},
+}
+]]
+		)
+
+		local result = lintModule(moduleDir, "lint.config.luau")
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(
+			result.stderr,
+			"rule 'noFoo' is defined by both lint.config.luau > team/recommended and lint.config.luau > overrides[1]"
+		)
+	end)
+
 	suite:case("composedExtendsCycleErrors", function(assert)
 		local moduleDir = writeCompositionFixture()
 		fs.writeStringToFile(path.join(moduleDir, "lint.config.luau"), 'return { extends = { "./lint.config" } }')
