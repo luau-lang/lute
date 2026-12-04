@@ -258,6 +258,10 @@ function lintCore.lintString(
 		end
 
 		local ruleConfig = configData.ruleConfigs[rule.name]
+		-- Rules turned off in the top-level config are never registered, but an override can still turn one off
+		if ruleConfig.off then
+			continue
+		end
 		local context: types.RuleContext = {
 			globals = configData.globals,
 			options = if ruleConfig.options then ruleConfig.options else {},
