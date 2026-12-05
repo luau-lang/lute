@@ -10,6 +10,13 @@
 #include "Luau/Frontend.h"
 #include "Luau/LuauConfig.h"
 
+#include <algorithm>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <queue>
+#include <thread>
+
 static void report(const char* name, const Luau::Location& loc, const char* type, const char* message, LuteReporter& reporter)
 {
     // fprintf(stderr, "%s(%d,%d): %s: %s\n", name, loc.begin.line + 1, loc.begin.column + 1, type, message);
@@ -291,6 +298,80 @@ static int loadTypeDefinitions(Luau::Frontend& frontend, LuteReporter& reporter,
     return 0;
 }
 
+struct TaskScheduler
+{
+    explicit TaskScheduler(unsigned threadCount)
+        : threadCount(threadCount)
+    {
+        for (unsigned i = 0; i < threadCount; i++)
+        {
+            workers.emplace_back(
+                [this]
+                {
+                    workerFunction();
+                }
+            );
+        }
+    }
+
+    ~TaskScheduler()
+    {
+        for (unsigned i = 0; i < threadCount; i++)
+            push({});
+
+        for (std::thread& worker : workers)
+            worker.join();
+    }
+
+    TaskScheduler(const TaskScheduler&) = delete;
+    TaskScheduler& operator=(const TaskScheduler&) = delete;
+
+    std::function<void()> pop()
+    {
+        std::unique_lock guard(mtx);
+
+        cv.wait(
+            guard,
+            [this]
+            {
+                return !tasks.empty();
+            }
+        );
+
+        std::function<void()> task = tasks.front();
+        tasks.pop();
+        return task;
+    }
+
+    void push(std::function<void()> task)
+    {
+        {
+            std::unique_lock guard(mtx);
+            tasks.push(std::move(task));
+        }
+
+        cv.notify_one();
+    }
+
+    static unsigned getThreadCount()
+    {
+        return std::max(std::thread::hardware_concurrency(), 1u);
+    }
+
+private:
+    void workerFunction()
+    {
+        while (std::function<void()> task = pop())
+            task();
+    }
+
+    unsigned threadCount = 1;
+    std::mutex mtx;
+    std::condition_variable cv;
+    std::vector<std::thread> workers;
+    std::queue<std::function<void()>> tasks;
+};
+
 int typecheck(const std::vector<std::string>& sourceFilesInput, LuteReporter& reporter, std::optional<std::string> configPathOverride)
 {
     std::vector<std::string> sourceFiles = processSourceFiles(sourceFilesInput);
@@ -325,7 +406,16 @@ int typecheck(const std::vector<std::string>& sourceFilesInput, LuteReporter& re
     std::vector<Luau::ModuleName> checkedModules;
     try
     {
-        checkedModules = frontend.checkQueuedModules(std::nullopt);
+        TaskScheduler scheduler(std::min(TaskScheduler::getThreadCount(), 8u));
+
+        checkedModules = frontend.checkQueuedModules(
+            std::nullopt,
+            [&](std::vector<std::function<void()>> tasks)
+            {
+                for (auto& task : tasks)
+                    scheduler.push(std::move(task));
+            }
+        );
     }
     catch (const Luau::InternalCompilerError& ice)
     {
