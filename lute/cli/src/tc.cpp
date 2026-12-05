@@ -372,7 +372,12 @@ private:
     std::queue<std::function<void()>> tasks;
 };
 
-int typecheck(const std::vector<std::string>& sourceFilesInput, LuteReporter& reporter, std::optional<std::string> configPathOverride)
+int typecheck(
+    const std::vector<std::string>& sourceFilesInput,
+    LuteReporter& reporter,
+    std::optional<std::string> configPathOverride,
+    std::optional<unsigned> threadCount
+)
 {
     std::vector<std::string> sourceFiles = processSourceFiles(sourceFilesInput);
 
@@ -406,7 +411,7 @@ int typecheck(const std::vector<std::string>& sourceFilesInput, LuteReporter& re
     std::vector<Luau::ModuleName> checkedModules;
     try
     {
-        TaskScheduler scheduler(std::min(TaskScheduler::getThreadCount(), 8u));
+        TaskScheduler scheduler(threadCount.value_or(std::min(TaskScheduler::getThreadCount(), 8u)));
 
         checkedModules = frontend.checkQueuedModules(
             std::nullopt,

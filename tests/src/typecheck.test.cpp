@@ -98,7 +98,7 @@ TEST_CASE_FIXTURE(LuteFixture, "typecheck_reports_errors_from_modules_with_share
     std::string firstPath = joinPaths(luteProjectRoot, "tests/src/typecheck/shared_dependency/first.luau");
     std::string secondPath = joinPaths(luteProjectRoot, "tests/src/typecheck/shared_dependency/second.luau");
 
-    auto result = typecheck({firstPath, secondPath}, getReporter());
+    auto result = typecheck({firstPath, secondPath}, getReporter(), std::nullopt, 4);
     CHECK(result == 1);
 
     const std::vector<std::string>& outputs = getReporter().getOutputs();
