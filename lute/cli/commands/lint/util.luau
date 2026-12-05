@@ -1,5 +1,17 @@
 const syntax = require("@std/syntax")
 
+-- Peel parentheses and type assertions so a rule matches the expression inside them.
+const function unwrap(expr: syntax.CstExpr): syntax.CstExpr
+	while expr.tag == "group" or expr.tag == "cast" do
+		if expr.tag == "group" then
+			expr = expr.expression
+		else
+			expr = expr.operand
+		end
+	end
+	return expr
+end
+
 const function containsComment(trivia: { syntax.Trivia }): boolean
 	for _, triv in trivia do
 		if triv.tag ~= "whitespace" then
@@ -36,4 +48,5 @@ end
 return table.freeze({
 	containsComment = containsComment,
 	isBlockEmpty = isBlockEmpty,
+	unwrap = unwrap,
 })
