@@ -33,7 +33,9 @@ test.suite("lint rule docs", function(suite)
 
 		for _, name in pages do
 			local stem = name:sub(1, #name - 3)
-			local source = fs.readFileToString(path.format(path.join(docsDir, name)))
+			-- Windows checkouts use CRLF, so compare the text with newlines normalized.
+			local raw = fs.readFileToString(path.format(path.join(docsDir, name)))
+			local source = raw:gsub("\r\n", "\n"):gsub("\r", "\n")
 			local heading = `# {stem}\n`
 
 			assert.eq(hasTitleField(source), false, name)
