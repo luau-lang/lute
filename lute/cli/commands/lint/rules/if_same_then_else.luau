@@ -1,0 +1,81 @@
+const lintTypes = require("@lint")
+const path = require("@std/path")
+const query = require("@std/syntax/query")
+const syntax = require("@std/syntax")
+const util = require("../util")
+const utils = require("@std/syntax/utils")
+
+const name = "if_same_then_else"
+const message =
+	"This branch has the same body as an earlier branch of the same `if`. Combine the conditions or change one of the bodies."
+const target = "https://lute.luau.org/cli/lint/if_same_then_else.html"
+
+-- `if local` names a different value in each body, and `empty_if_block` already covers an empty one.
+const function comparableBlocks(ifStat: syntax.CstStatIf): { syntax.CstStatBlock }
+	const blocks: { syntax.CstStatBlock } = {}
+
+	const function add(block: syntax.CstStatBlock, binding: syntax.CstLocal?)
+		if binding == nil and #block.statements > 0 then
+			table.insert(blocks, block)
+		end
+	end
+
+	add(ifStat.thenBlock, ifStat.conditionLocal)
+	for _, elseIfStat in ifStat.elseifs do
+		add(elseIfStat.thenBlock, elseIfStat.conditionLocal)
+	end
+	if ifStat.elseBlock then
+		add(ifStat.elseBlock, nil)
+	end
+
+	return blocks
+end
+
+-- A block span runs from after `then` to the next keyword.
+const function statementsSpan(block: syntax.CstStatBlock): syntax.Span
+	const first = block.statements[1].location
+	const last = block.statements[#block.statements].location
+	return syntax.span.create({
+		beginLine = first.beginLine,
+		beginColumn = first.beginColumn,
+		endLine = last.endLine,
+		endColumn = last.endColumn,
+	})
+end
+
+const function lint(
+	cst: syntax.CstStatBlock,
+	sourcepath: path.Path?,
+	_context: lintTypes.RuleContext
+): { lintTypes.LintViolation }
+	const violations: { lintTypes.LintViolation } = {}
+
+	query.findAllFromRoot(cst, utils.isStatIf):forEach(function(ifStat)
+		const earlier: { syntax.CstStatBlock } = {}
+
+		for _, block in comparableBlocks(ifStat) do
+			if util.containsSyntax(earlier, block) then
+				const violation: lintTypes.LintViolation = {
+					lintname = name,
+					location = statementsSpan(block),
+					message = message,
+					severity = "warning",
+					sourcepath = sourcepath,
+					target = target,
+				}
+				table.insert(violations, violation)
+			else
+				table.insert(earlier, block)
+			end
+		end
+	end)
+
+	return violations
+end
+
+const rule: lintTypes.LintRule = {
+	name = name,
+	lint = lint,
+}
+
+return table.freeze(rule)
