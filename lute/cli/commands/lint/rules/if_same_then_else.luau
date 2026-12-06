@@ -33,14 +33,7 @@ end
 
 -- A block span runs from after `then` to the next keyword.
 const function statementsSpan(block: syntax.CstStatBlock): syntax.Span
-	const first = block.statements[1].location
-	const last = block.statements[#block.statements].location
-	return syntax.span.create({
-		beginLine = first.beginLine,
-		beginColumn = first.beginColumn,
-		endLine = last.endLine,
-		endColumn = last.endColumn,
-	})
+	return util.spanFrom(block.statements[1].location, block.statements[#block.statements].location)
 end
 
 const function lint(

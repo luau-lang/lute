@@ -16,6 +16,7 @@ local defaultRulesPaths = {
 	almost_swapped = path.format(path.join(defaultRulesFolder, "almost_swapped.luau")),
 	constant_table_comparison = path.format(path.join(defaultRulesFolder, "constant_table_comparison.luau")),
 	divide_by_zero = path.format(path.join(defaultRulesFolder, "divide_by_zero.luau")),
+	duplicate_code = path.format(path.join(defaultRulesFolder, "duplicate_code.luau")),
 	duplicate_keys = path.format(path.join(defaultRulesFolder, "duplicate_keys.luau")),
 	empty_if_block = path.format(path.join(defaultRulesFolder, "empty_if_block.luau")),
 	empty_loop = path.format(path.join(defaultRulesFolder, "empty_loop.luau")),
@@ -33,6 +34,7 @@ local LINT_RULE_MESSAGES = {
 	almost_swapped = "warning[almost_swapped]: This looks like a failed attempt to swap.",
 	constant_table_comparison = "warning[constant_table_comparison]: Comparing a table reference to a table literal will always evaluate to `false`.",
 	divide_by_zero = "warning[divide_by_zero]: Dividing by zero will always result in NaN, consider using `math.nan` instead.",
+	duplicate_code = "info[duplicate_code]: This code repeats the code starting on line",
 	duplicate_keys = "warning[duplicate_keys]: Duplicate keys in table literals will result in only the last one being included.",
 	empty_if_block = "warning[empty_if_block]: This `if` block is empty. Consider removing it or adding to it.",
 	empty_loop = "warning[empty_loop]: This loop block is empty. Consider removing it or adding to it.",
@@ -6062,6 +6064,160 @@ end
 			disableDefaultLints = true,
 			outputExpectations = {
 				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 0 },
+			},
+		})
+	end)
+
+	const DUPLICATE_CODE_FUNCTIONS = [[
+local function first(items)
+	local total = 0
+	for _, item in items do
+		if item.enabled then
+			total += item.price * 2
+		end
+	end
+	print("first", total)
+	return total
+end
+
+local function second(things)
+	local sum = 0
+	for _, thing in things do
+		if thing.enabled then
+			sum += thing.price * 3
+		end
+	end
+	print("second", sum)
+	return sum
+end
+
+local function third(things)
+	local sum = 0
+	for _, thing in things do
+		if thing.visible then
+			sum += thing.price * 3
+		end
+	end
+	warn("second", sum)
+	return sum
+end
+]]
+
+	const function duplicateCodeConfig(minTokens: number): string
+		return `return \{ lute = \{ lint = \{ ruleconfigs = \{ duplicate_code = \{ options = \{ min_tokens = {minTokens} } } } } } }`
+	end
+
+	suite:case("duplicateCodeRenamedCopy", function(assert)
+		lintTestHelper(assert, {
+			content = DUPLICATE_CODE_FUNCTIONS,
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.duplicate_code,
+			disableDefaultLints = true,
+			configContents = duplicateCodeConfig(20),
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.duplicate_code, count = 1 },
+				{ expectedOutput = "starting on line 1, apart from", count = 1 },
+				{ expectedOutput = "violator.luau:12:1-21:4", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("duplicateCodeMergesOverlappingCopies", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local a, b = {}, {}
+a.x = b.y + 1
+a.z = b.w + 2
+a.q = b.r + 3
+print(a, b)
+a.x = b.y + 4
+a.z = b.w + 5
+a.q = b.r + 6
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.duplicate_code,
+			disableDefaultLints = true,
+			configContents = duplicateCodeConfig(10),
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.duplicate_code, count = 1 },
+				{ expectedOutput = "starting on line 2, apart from", count = 1 },
+				{ expectedOutput = "violator.luau:6:1-8:14", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("duplicateCodeReportsLaterCopy", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function setup(a, b)
+	a.x = b.y + 1
+	a.z = b.w + 2
+end
+local c, d = {}, {}
+c.x = d.y + 1
+c.z = d.w + 2
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.duplicate_code,
+			disableDefaultLints = true,
+			configContents = duplicateCodeConfig(10),
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.duplicate_code, count = 1 },
+				{ expectedOutput = "starting on line 2, apart from", count = 1 },
+				{ expectedOutput = "violator.luau:6:1-7:14", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("duplicateCodeIgnored", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local a, b = {}, {}
+a.x = b.y + 1
+a.z = b.w + 1
+print(a, b)
+a.x = b.y + 1
+a.z = b.w + 2
+print(a, a)
+a.x = a.y + 1
+a.z = b.w + 1
+do
+	a.x = b.y + 1
+	a.x = b.y + 1
+	a.x = b.y + 1
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.duplicate_code,
+			disableDefaultLints = true,
+			configContents = duplicateCodeConfig(10),
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.duplicate_code, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("duplicateCodeDefaultMinTokens", function(assert)
+		lintTestHelper(assert, {
+			content = DUPLICATE_CODE_FUNCTIONS,
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.duplicate_code,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.duplicate_code, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("duplicateCodeRejectsBadMinTokens", function(assert)
+		lintTestHelper(assert, {
+			content = DUPLICATE_CODE_FUNCTIONS,
+			expectedExitCode = 2,
+			rulePath = defaultRulesPaths.duplicate_code,
+			disableDefaultLints = true,
+			configContents = duplicateCodeConfig(0),
+			outputExpectations = {
+				{ expectedOutput = "Expected the min_tokens option to be a positive integer", count = 1 },
 			},
 		})
 	end)

@@ -58,6 +58,15 @@ const function containsSyntax<T>(nodes: { T }, node: unknown): boolean
 	return false
 end
 
+const function spanFrom(first: syntax.Span, last: syntax.Span): syntax.Span
+	return syntax.span.create({
+		beginLine = first.beginLine,
+		beginColumn = first.beginColumn,
+		endLine = last.endLine,
+		endColumn = last.endColumn,
+	})
+end
+
 const function containsComment(trivia: { syntax.Trivia }): boolean
 	for _, triv in trivia do
 		if triv.tag ~= "whitespace" then
@@ -95,5 +104,6 @@ return table.freeze({
 	containsComment = containsComment,
 	containsSyntax = containsSyntax,
 	isBlockEmpty = isBlockEmpty,
+	spanFrom = spanFrom,
 	unwrap = unwrap,
 })
