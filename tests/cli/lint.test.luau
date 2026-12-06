@@ -22,6 +22,7 @@ local defaultRulesPaths = {
 	global_function_in_scope = path.format(path.join(defaultRulesFolder, "global_function_in_scope.luau")),
 	no_any = path.format(path.join(defaultRulesFolder, "no_any.luau")),
 	parenthesized_conditions = path.format(path.join(defaultRulesFolder, "parenthesized_conditions.luau")),
+	prefer_if = path.format(path.join(defaultRulesFolder, "prefer_if.luau")),
 	suspicious_reverse_loop = path.format(path.join(defaultRulesFolder, "suspicious_reverse_loop.luau")),
 	unused_variable = path.format(path.join(defaultRulesFolder, "unused_variable.luau")),
 	reassigned_parameter = path.format(path.join(defaultRulesFolder, "reassigned_parameter.luau")),
@@ -37,6 +38,7 @@ local LINT_RULE_MESSAGES = {
 	global_function_in_scope = "warning[global_function_in_scope]: Non-local function declaration found inside a nested scope. Use 'local function' instead, or move this to the top level.",
 	no_any = "warning[no_any]: Consider using `unknown` instead of `any` as a type-safe alternative that requires narrowing before use.",
 	parenthesized_conditions = "info[parenthesized_conditions]: Luau doesn't require parentheses around conditions. You can remove them for readability.",
+	prefer_if = "info[prefer_if]: This uses `and` or `or` in place of `if`. Write an `if` expression instead.",
 	suspicious_reverse_loop = "warning[suspicious_reverse_loop]: This loop runs at most once. Add a step of `-1` to iterate backwards.",
 	unused_variable = "warning[unused_variable]: This variable is unused. Prefix its name with '_' to indicate that it is intentionally unused.",
 	reassigned_parameter = "warning[reassigned_parameter]: Did you mean to reassign to a function parameter?",
@@ -5817,6 +5819,67 @@ end
 				{ expectedOutput = "violator.luau:1:9-22", count = 1 },
 				{ expectedOutput = "violator.luau:3:9-30", count = 1 },
 				{ expectedOutput = "violator.luau:7:11-20", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("preferIfValues", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local value = found and found.name or "none"
+local name = player and player.Name
+local fallback = value or "none"
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.prefer_if,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.prefer_if, count = 3 },
+				{ expectedOutput = "violator.luau:1:15-45", count = 1 },
+				{ expectedOutput = "violator.luau:2:14-36", count = 1 },
+				{ expectedOutput = "violator.luau:3:18-33", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("preferIfParenthesesCastCallAndBranch", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local grouped = (found and found.name or "none")
+local casted = (player and player.Name) :: string
+foo(found and found.name or "none")
+local nested = if ready then a and b else c
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.prefer_if,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.prefer_if, count = 4 },
+				{ expectedOutput = "violator.luau:1:18-48", count = 1 },
+				{ expectedOutput = "violator.luau:2:17-39", count = 1 },
+				{ expectedOutput = "violator.luau:3:5-35", count = 1 },
+				{ expectedOutput = "violator.luau:4:30-37", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("preferIfIgnored", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if ready and waiting then
+elseif failed or done then
+end
+while ready or waiting do
+end
+repeat
+until failed and done
+local chosen = if ready and waiting then a else b
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.prefer_if,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.prefer_if, count = 0 },
 			},
 		})
 	end)
