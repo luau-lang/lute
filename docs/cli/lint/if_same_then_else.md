@@ -13,9 +13,9 @@ Two branches with the same body are usually a copy and paste mistake, where one 
 `if_same_then_else` will warn on the following:
 
 ```luau
-if shape.kind == ShapeKind.Circle then
+if kind == "circle" then
 	return drawRound(shape)
-elseif shape.kind == ShapeKind.Square then
+elseif kind == "square" then
 	return drawRound(shape)
 else
 	return drawFlat(shape)
@@ -25,7 +25,7 @@ end
 You should instead do:
 
 ```luau
-if shape.kind == ShapeKind.Circle or shape.kind == ShapeKind.Square then
+if kind == "circle" or kind == "square" then
 	return drawRound(shape)
 else
 	return drawFlat(shape)
