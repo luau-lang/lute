@@ -5,6 +5,7 @@
 #include "lute/filevfs.h"
 #include "lute/modulepath.h"
 #include "lute/mountsfile.h"
+#include "lute/mountsource.h"
 #include "lute/mounttable.h"
 
 #include "Luau/Config.h"
@@ -59,7 +60,7 @@ static bool isStrictlyAbove(const std::string& directory, const std::string& des
     return directory.back() == '/' || descendant[directory.size()] == '/';
 }
 
-static const LoadedMountsFile* findGoverningMountsFile(std::optional<ModulePath> modulePath)
+static const LoadedMountsFile* findGoverningMountsFile(MountTable& mounts, std::optional<ModulePath> modulePath)
 {
     if (!modulePath || modulePath->toParent() == NavigationStatus::NotFound)
         return nullptr;
@@ -69,12 +70,17 @@ static const LoadedMountsFile* findGoverningMountsFile(std::optional<ModulePath>
     {
         std::string candidate = joinPaths(*directory, kMountsFileName);
         if (Lute::isFile(candidate))
-            return &loadMountsFile(candidate);
+            return &mounts.load(candidate);
 
         directory = getParentPath(*directory);
     }
 
     return nullptr;
+}
+
+UserlandVfs::UserlandVfs(MountTable& mountTable)
+    : mountTable(mountTable)
+{
 }
 
 NavigationStatus UserlandVfs::resetToStdIn()
@@ -86,7 +92,7 @@ NavigationStatus UserlandVfs::resetToPath(const std::string& path)
 {
     if (std::optional<MountIdentifier> identifier = parseMountIdentifier(path))
     {
-        if (const LoadedMountsFile* entry = findMountsFileById(identifier->id))
+        if (const LoadedMountsFile* entry = mountTable.findById(identifier->id))
         {
             requirer.reset();
             governingMountsFile.reset();
@@ -350,7 +356,7 @@ const LoadedMountsFile* UserlandVfs::getMountsFile() const
         return mount->mountsFile;
 
     if (!governingMountsFile)
-        governingMountsFile = findGoverningMountsFile(requirer);
+        governingMountsFile = findGoverningMountsFile(mountTable, requirer);
 
     return *governingMountsFile;
 }

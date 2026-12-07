@@ -220,6 +220,9 @@ int VM::lua_spawn(lua_State* L)
     child->requireContextFactory = parent->requireContextFactory;
     LUTE_ASSERT(child->requireContextFactory);
 
+    // The child resolves its first require against the caller's chunkname, which can name one of the parent's mounts.
+    child->mounts.inheritFrom(parent->mounts);
+
     void* childCtx = nullptr;
     setupState(
         *child,

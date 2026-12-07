@@ -469,7 +469,7 @@ std::optional<std::string> Target::launch(std::string sourcePath, const std::vec
             for (auto& bp : uninstalled)
                 launchConfig.onBreakpointUninstall(bp);
         };
-        requireCtx = std::make_unique<RequireCtx>(std::make_unique<RequireVfs>(), debugOptions, onChunkLoad);
+        requireCtx = std::make_unique<RequireCtx>(std::make_unique<RequireVfs>(childRuntime->mounts), debugOptions, onChunkLoad);
         launchConfig = config;
         setupState(
             *childRuntime,

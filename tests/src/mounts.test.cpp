@@ -1,4 +1,6 @@
 #include "lute/climain.h"
+#include "lute/mountsource.h"
+#include "lute/mounttable.h"
 #include "lute/userlandvfs.h"
 
 #include "Luau/FileUtils.h"
@@ -82,11 +84,12 @@ TEST_CASE("mounts_reject_absolute_alias_paths_inside_mounts")
 {
     std::string sharedModule = getMountsFixture("project/shared/init.luau");
 
-    UserlandVfs disk;
+    MountTable mounts;
+    UserlandVfs disk{mounts};
     REQUIRE_EQ(disk.resetToPath(getMountsFixture("project/main.luau")), NavigationStatus::Success);
     CHECK_EQ(disk.jumpToAlias(sharedModule), NavigationStatus::Success);
 
-    UserlandVfs mounted;
+    UserlandVfs mounted{mounts};
     REQUIRE_EQ(mounted.resetToPath(getMountsFixture("project/main.luau")), NavigationStatus::Success);
     REQUIRE_EQ(mounted.toAliasFallback("database").status, NavigationStatus::Success);
     REQUIRE(mounted.isMounted());
@@ -111,4 +114,22 @@ TEST_CASE("mounts_resolve_sources_against_the_mounts_file")
 
     mount.source = std::nullopt;
     CHECK_FALSE(resolveMountSource(entry, mount));
+}
+
+TEST_CASE("mounts_tables_share_inherited_entries_and_never_reuse_ids")
+{
+    MountTable parent;
+    const LoadedMountsFile& project = parent.load(getMountsFixture("project/.mounts.json"));
+    CHECK_EQ(&parent.load(getMountsFixture("project/.mounts.json")), &project);
+
+    MountTable child;
+    child.inheritFrom(parent);
+    CHECK_EQ(child.findById(project.id), &project);
+    CHECK_EQ(&child.load(getMountsFixture("project/.mounts.json")), &project);
+
+    const LoadedMountsFile& loadedByChild = child.load(getMountsFixture("broken/.mounts.json"));
+    const LoadedMountsFile& loadedByParent = parent.load(getMountsFixture("initcase/.mounts.json"));
+    CHECK_NE(loadedByChild.id, loadedByParent.id);
+    CHECK_FALSE(parent.findById(loadedByChild.id));
+    CHECK_FALSE(child.findById(loadedByParent.id));
 }

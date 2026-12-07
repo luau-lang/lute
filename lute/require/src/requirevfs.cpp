@@ -9,14 +9,21 @@
 
 #include "lualib.h"
 
-RequireVfs::RequireVfs(CliVfs cliVfs)
+RequireVfs::RequireVfs(MountTable& mountTable)
+    : userlandVfs(mountTable)
+{
+}
+
+RequireVfs::RequireVfs(MountTable& mountTable, CliVfs cliVfs)
     : vfsType(VFSType::Cli)
+    , userlandVfs(mountTable)
     , cliVfs(std::move(cliVfs))
 {
 }
 
-RequireVfs::RequireVfs(BundleVfs bundleVfs)
+RequireVfs::RequireVfs(MountTable& mountTable, BundleVfs bundleVfs)
     : vfsType(VFSType::Bundle)
+    , userlandVfs(mountTable)
     , bundleVfs(std::move(bundleVfs))
 {
 }

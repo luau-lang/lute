@@ -18,9 +18,9 @@
 class RequireVfs : public IRequireVfs
 {
 public:
-    RequireVfs() = default;
-    RequireVfs(CliVfs cliVfs);
-    RequireVfs(BundleVfs bundleVfs);
+    explicit RequireVfs(MountTable& mountTable);
+    RequireVfs(MountTable& mountTable, CliVfs cliVfs);
+    RequireVfs(MountTable& mountTable, BundleVfs bundleVfs);
 
     bool isRequireAllowed(lua_State* L, std::string_view requirerChunkname) const override;
 

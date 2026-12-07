@@ -17,6 +17,8 @@ struct AliasFallbackResult
 class UserlandVfs
 {
 public:
+    explicit UserlandVfs(MountTable& mountTable);
+
     NavigationStatus resetToStdIn();
     NavigationStatus resetToPath(const std::string& path);
     NavigationStatus jumpToAlias(const std::string& path);
@@ -48,6 +50,7 @@ private:
         std::optional<std::string> file;
     };
 
+    MountTable& mountTable;
     FileVfs fileVfs;
     std::optional<MountPosition> mount;
     std::optional<ModulePath> requirer;
