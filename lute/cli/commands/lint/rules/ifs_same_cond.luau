@@ -10,11 +10,6 @@ const message =
 	"This `elseif` has the same condition as an earlier branch, so it never runs. Remove it or change the condition."
 const target = "https://lute.luau.org/cli/lint/ifs_same_cond.html"
 
--- A call can return a different value the next time.
-const function hasCall(expr: syntax.CstExpr): boolean
-	return #query.findAllFromRoot(expr, utils.isExprCall).nodes > 0
-end
-
 const function lint(
 	cst: syntax.CstStatBlock,
 	sourcepath: path.Path?,
@@ -24,13 +19,13 @@ const function lint(
 
 	query.findAllFromRoot(cst, utils.isStatIf):forEach(function(ifStat)
 		const earlier: { syntax.CstExpr } = {}
-		if not hasCall(ifStat.condition) then
+		if not util.containsCall(ifStat.condition) then
 			table.insert(earlier, ifStat.condition)
 		end
 
 		for _, elseIfStat in ifStat.elseifs do
 			const condition = elseIfStat.condition
-			if hasCall(condition) then
+			if util.containsCall(condition) then
 				continue
 			end
 

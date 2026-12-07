@@ -1,4 +1,6 @@
+const query = require("@std/syntax/query")
 const syntax = require("@std/syntax")
+const utils = require("@std/syntax/utils")
 
 -- Peel parentheses and type assertions so a rule matches the expression inside them.
 const function unwrap(expr: syntax.CstExpr): syntax.CstExpr
@@ -12,12 +14,8 @@ const function unwrap(expr: syntax.CstExpr): syntax.CstExpr
 	return expr
 end
 
--- Fields that only say where a node is.
-const POSITION_FIELDS: { [string]: true } = {
-	location = true,
-	argLocation = true,
-	indexLocation = true,
-}
+-- Every `location`, `argLocation` and `indexLocation` is a span, and spans only say where a node is.
+const SPAN_METATABLE = getmetatable(syntax.span.create({ beginLine = 1, beginColumn = 1, endLine = 1, endColumn = 1 }))
 
 type Tree = { [unknown]: unknown }
 
@@ -37,12 +35,12 @@ const function sameSyntax(left: unknown, right: unknown): boolean
 
 	-- `pairs`, because a punctuated list would otherwise iterate only its nodes and skip its separators.
 	for key, value in pairs(leftTree) do
-		if not POSITION_FIELDS[key :: string] and not sameSyntax(value, rightTree[key]) then
+		if getmetatable(value :: any) ~= SPAN_METATABLE and not sameSyntax(value, rightTree[key]) then
 			return false
 		end
 	end
-	for key in pairs(rightTree) do
-		if not POSITION_FIELDS[key :: string] and leftTree[key] == nil then
+	for key, value in pairs(rightTree) do
+		if getmetatable(value :: any) ~= SPAN_METATABLE and leftTree[key] == nil then
 			return false
 		end
 	end
@@ -56,6 +54,11 @@ const function containsSyntax<T>(nodes: { T }, node: unknown): boolean
 		end
 	end
 	return false
+end
+
+-- A call can return a different value the next time, so a condition that has one can change between checks.
+const function containsCall(expr: syntax.CstExpr): boolean
+	return #query.findAllFromRoot(expr, utils.isExprCall).nodes > 0
 end
 
 const function containsComment(trivia: { syntax.Trivia }): boolean
@@ -92,6 +95,7 @@ const function isBlockEmpty(
 end
 
 return table.freeze({
+	containsCall = containsCall,
 	containsComment = containsComment,
 	containsSyntax = containsSyntax,
 	isBlockEmpty = isBlockEmpty,
