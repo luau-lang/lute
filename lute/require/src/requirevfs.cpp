@@ -107,23 +107,7 @@ NavigationStatus RequireVfs::jumpToAlias(lua_State* L, std::string_view path)
 
 NavigationStatus RequireVfs::toAliasOverride(lua_State* L, std::string_view aliasUnprefixed)
 {
-    if (aliasUnprefixed == "std")
-    {
-        vfsType = VFSType::Std;
-        return stdLibVfs.resetToPath("@std");
-    }
-    else if (aliasUnprefixed == "lute")
-    {
-        vfsType = VFSType::Lute;
-        return luteVfs.resetToPath("@lute");
-    }
-    else if (aliasUnprefixed == "batteries" && (vfsType == VFSType::Cli || vfsType == VFSType::Std || vfsType == VFSType::Batteries))
-    {
-        vfsType = VFSType::Batteries;
-        return batteriesVfs.resetToPath("@batteries");
-    }
-
-    return NavigationStatus::NotFound;
+    return toBuiltin(aliasUnprefixed, "@" + std::string(aliasUnprefixed));
 }
 
 NavigationStatus RequireVfs::toAliasFallback(lua_State* L, std::string_view aliasUnprefixed)
@@ -132,22 +116,34 @@ NavigationStatus RequireVfs::toAliasFallback(lua_State* L, std::string_view alia
         return NavigationStatus::NotFound;
 
     AliasFallbackResult result = userlandVfs.toAliasFallback(aliasUnprefixed);
-    if (!result.builtinPath)
+    if (!result.builtin)
         return result.status;
 
-    return jumpToBuiltin(*result.builtinPath);
+    return toBuiltin(result.builtin->alias, result.builtin->path);
 }
 
-NavigationStatus RequireVfs::jumpToBuiltin(const std::string& path)
+NavigationStatus RequireVfs::toBuiltin(std::string_view alias, const std::string& path)
 {
-    if (path.rfind("@std", 0) == 0)
+    if (alias == "std")
     {
         vfsType = VFSType::Std;
         return stdLibVfs.resetToPath(path);
     }
 
-    vfsType = VFSType::Lute;
-    return luteVfs.resetToPath(path);
+    if (alias == "lute")
+    {
+        vfsType = VFSType::Lute;
+        return luteVfs.resetToPath(path);
+    }
+
+    // @batteries is internal, so only CLI, std and batteries modules can use it.
+    if (alias == "batteries" && (vfsType == VFSType::Cli || vfsType == VFSType::Std || vfsType == VFSType::Batteries))
+    {
+        vfsType = VFSType::Batteries;
+        return batteriesVfs.resetToPath(path);
+    }
+
+    return NavigationStatus::NotFound;
 }
 
 NavigationStatus RequireVfs::toParent(lua_State* L)

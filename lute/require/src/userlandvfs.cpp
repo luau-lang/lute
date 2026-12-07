@@ -221,7 +221,7 @@ AliasFallbackResult UserlandVfs::navigateToAliasValue(const LoadedMountsFile& en
     std::string_view rest = slash == std::string_view::npos ? std::string_view{} : path.substr(slash + 1);
 
     if (alias == "std" || alias == "lute")
-        return {NavigationStatus::Success, value};
+        return {NavigationStatus::Success, BuiltinTarget{alias, value}};
 
     if (alias == "mounts")
     {
@@ -241,10 +241,10 @@ AliasFallbackResult UserlandVfs::navigateToAliasValue(const LoadedMountsFile& en
     if (result.status != NavigationStatus::Success)
         return result;
 
-    if (result.builtinPath)
+    if (result.builtin)
     {
         if (!rest.empty())
-            *result.builtinPath += "/" + std::string(rest);
+            result.builtin->path += "/" + std::string(rest);
         return result;
     }
 

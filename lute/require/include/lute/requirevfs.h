@@ -60,7 +60,8 @@ private:
 
     VFSType vfsType = VFSType::Disk;
 
-    NavigationStatus jumpToBuiltin(const std::string& path);
+    // Enters the builtin library named by `alias`, or returns NotFound if the current requirer can't use it.
+    NavigationStatus toBuiltin(std::string_view alias, const std::string& path);
 
     UserlandVfs userlandVfs;
     StdLibVfs stdLibVfs;

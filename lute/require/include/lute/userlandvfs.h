@@ -8,10 +8,17 @@
 #include <string>
 #include <string_view>
 
+// A builtin library that a mount alias chain ends at, such as alias "std" with path "@std/json".
+struct BuiltinTarget
+{
+    std::string alias;
+    std::string path;
+};
+
 struct AliasFallbackResult
 {
     NavigationStatus status = NavigationStatus::NotFound;
-    std::optional<std::string> builtinPath;
+    std::optional<BuiltinTarget> builtin;
 };
 
 class UserlandVfs
