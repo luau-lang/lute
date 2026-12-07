@@ -18,9 +18,11 @@ local defaultRulesPaths = {
 	divide_by_zero = path.format(path.join(defaultRulesFolder, "divide_by_zero.luau")),
 	duplicate_keys = path.format(path.join(defaultRulesFolder, "duplicate_keys.luau")),
 	empty_if_block = path.format(path.join(defaultRulesFolder, "empty_if_block.luau")),
+	empty_loop = path.format(path.join(defaultRulesFolder, "empty_loop.luau")),
 	global_function_in_scope = path.format(path.join(defaultRulesFolder, "global_function_in_scope.luau")),
 	no_any = path.format(path.join(defaultRulesFolder, "no_any.luau")),
 	parenthesized_conditions = path.format(path.join(defaultRulesFolder, "parenthesized_conditions.luau")),
+	suspicious_reverse_loop = path.format(path.join(defaultRulesFolder, "suspicious_reverse_loop.luau")),
 	unused_variable = path.format(path.join(defaultRulesFolder, "unused_variable.luau")),
 	reassigned_parameter = path.format(path.join(defaultRulesFolder, "reassigned_parameter.luau")),
 }
@@ -31,9 +33,11 @@ local LINT_RULE_MESSAGES = {
 	divide_by_zero = "warning[divide_by_zero]: Dividing by zero will always result in NaN, consider using `math.nan` instead.",
 	duplicate_keys = "warning[duplicate_keys]: Duplicate keys in table literals will result in only the last one being included.",
 	empty_if_block = "warning[empty_if_block]: This `if` block is empty. Consider removing it or adding to it.",
+	empty_loop = "warning[empty_loop]: This loop block is empty. Consider removing it or adding to it.",
 	global_function_in_scope = "warning[global_function_in_scope]: Non-local function declaration found inside a nested scope. Use 'local function' instead, or move this to the top level.",
 	no_any = "warning[no_any]: Consider using `unknown` instead of `any` as a type-safe alternative that requires narrowing before use.",
 	parenthesized_conditions = "info[parenthesized_conditions]: Luau doesn't require parentheses around conditions. You can remove them for readability.",
+	suspicious_reverse_loop = "warning[suspicious_reverse_loop]: This loop runs at most once. Add a step of `-1` to iterate backwards.",
 	unused_variable = "warning[unused_variable]: This variable is unused. Prefix its name with '_' to indicate that it is intentionally unused.",
 	reassigned_parameter = "warning[reassigned_parameter]: Did you mean to reassign to a function parameter?",
 }
@@ -4007,6 +4011,144 @@ return {
 		assert.strNotContains(result.stdout, "mode=legacy flag=legacy")
 	end)
 
+	suite:case("luteLintMatchesOverridePathsRelativeToConfig", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		for _, file in { "legacy/file.luau", "other/file.luau" } do
+			local filePath = path.join(sourceDir, file)
+			fs.createDirectory(path.dirname(filePath), { makeParents = true })
+			fs.writeStringToFile(filePath, "print('hello')")
+		end
+
+		local customRulePath = path.join(testSubDir, "customRule.luau")
+		fs.writeStringToFile(
+			customRulePath,
+			[[
+return {
+	name = "customRule",
+	lint = function(cst, sourcepath, context)
+		return {
+			{
+				lintname = "customRule",
+				severity = "warning",
+				message = `mode={context.globals.mode}`,
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			globals = { mode = "base" },
+			overrides = {
+				{ paths = { "src/legacy/**" }, globals = { mode = "legacy" } },
+			},
+		}
+	}
+}
+]]
+		)
+
+		-- the same result whether lint runs from the config's directory or below it with relative paths
+		local runs = {
+			{ cwd = testSubDir, config = path.format(configFile), target = path.format(sourceDir) },
+			{ cwd = sourceDir, config = "../.config.luau", target = "." },
+		}
+		for _, run in runs do
+			local result = runProcess({
+				lutePath,
+				"lint",
+				"--no-default-lints",
+				"-r",
+				path.format(customRulePath),
+				"-c",
+				run.config,
+				run.target,
+			}, path.format(run.cwd))
+
+			assert.eq(result.exitcode, 1)
+			assert.strContains(result.stdout, "warning[customRule]: mode=legacy", 1)
+			assert.strContains(result.stdout, "warning[customRule]: mode=base", 1)
+		end
+	end)
+
+	suite:case("luteLintOverrideCanTurnRuleOff", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		for _, file in { "legacy/file.luau", "other/file.luau" } do
+			local filePath = path.join(sourceDir, file)
+			fs.createDirectory(path.dirname(filePath), { makeParents = true })
+			fs.writeStringToFile(filePath, "print('file')")
+		end
+
+		local customRulePath = path.join(testSubDir, "customRule.luau")
+		fs.writeStringToFile(
+			customRulePath,
+			[[
+return {
+	name = "customRule",
+	lint = function(cst, sourcepath)
+		return {
+			{
+				lintname = "customRule",
+				severity = "warning",
+				message = "customRule",
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			overrides = {
+				{
+					paths = { "**/legacy/**" },
+					ruleconfigs = {
+						customRule = { off = true },
+					},
+				},
+			},
+		}
+	}
+}
+]]
+		)
+
+		local result = runProcess({
+			lutePath,
+			"lint",
+			"--no-default-lints",
+			"-r",
+			path.format(customRulePath),
+			"-c",
+			path.format(configFile),
+			path.format(sourceDir),
+		})
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "warning[customRule]", 1)
+		assert.strContains(result.stdout, "other", 1)
+		assert.strNotContains(result.stdout, "legacy")
+	end)
+
 	suite:case("luteLintAppliesNestedOverridesWhereEveryLevelMatches", function(assert)
 		local testSubDir = path.join(tmpDir, "module")
 		local sourceDir = path.join(testSubDir, "src")
@@ -5022,7 +5164,7 @@ end
 		assert.strContains(outputContent, "divide_by_zero")
 		assert.strNotContains(result.stdout, "divide_by_zero")
 	end)
-
+  
 	-- Writes module/teamlints, a preset with two rules, and module/src/sample.luau, which violates both.
 	-- noFoo reports globals.team.mode; noBar reports options.label and ships off.
 	local function writeCompositionFixture(): path.Path
@@ -5292,5 +5434,4 @@ return {
 		assert.eq(result.exitcode, 1)
 		assert.strContains(result.stderr, "Error loading lint config")
 		assert.strContains(result.stderr, "boom")
-	end)
 end)
