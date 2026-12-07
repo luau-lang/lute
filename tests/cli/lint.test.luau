@@ -5164,7 +5164,7 @@ end
 		assert.strContains(outputContent, "divide_by_zero")
 		assert.strNotContains(result.stdout, "divide_by_zero")
 	end)
-  
+
 	-- Writes module/teamlints, a preset with two rules, and module/src/sample.luau, which violates both.
 	-- noFoo reports globals.team.mode; noBar reports options.label and ships off.
 	local function writeCompositionFixture(): path.Path
@@ -5434,4 +5434,661 @@ return {
 		assert.eq(result.exitcode, 1)
 		assert.strContains(result.stderr, "Error loading lint config")
 		assert.strContains(result.stderr, "boom")
+	end)
+
+	suite:case("emptyLoopWhile", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+while condition do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:1-2:4 ──
+   │
+ 1 │ ╭ while condition do
+ 2 │ │ end
+   │ ╰──────────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopRepeat", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+repeat
+until condition
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:1-2:16 ──
+   │
+ 1 │ ╭ repeat
+ 2 │ │ until condition
+   │ ╰───────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopNumericFor", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for i = 1, 10 do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:1-2:4 ──
+   │
+ 1 │ ╭ for i = 1, 10 do
+ 2 │ │ end
+   │ ╰────────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopGenericFor", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for _, value in items do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:1-2:4 ──
+   │
+ 1 │ ╭ for _, value in items do
+ 2 │ │ end
+   │ ╰────────────────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopOneLineWhile", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+while true do end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:1-18 ──
+   │
+ 1 │ while true do end
+   │ ^^^^^^^^^^^^^^^^^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopWithBody", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+while true do
+	print(1)
+end
+repeat
+	print(1)
+until true
+for i = 1, 10 do
+	print(i)
+end
+for _, value in items do
+	print(value)
+end
+for i = 1, 10 do
+	do
+	end
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("emptyLoopInsideFunctionDoAndIf", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function f()
+	while true do
+	end
+end
+do
+	for i = 1, 3 do
+	end
+end
+if true then
+	for _, value in items do
+	end
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 3 },
+				{
+					expectedOutput = [[
+violator.luau:2:2-3:5 ──
+   │
+ 2 │ ╭     while true do
+ 3 │ │     end
+   │ ╰─────────────────^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:6:2-7:5 ──
+   │
+ 6 │ ╭     for i = 1, 3 do
+ 7 │ │     end
+   │ ╰───────────────────^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:10:2-11:5 ──
+    │
+ 10 │ ╭     for _, value in items do
+ 11 │ │     end
+    │ ╰────────────────────────────^
+    │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopNestedOnlyInner", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+while true do
+	while false do
+	end
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:2:2-3:5 ──
+   │
+ 2 │ ╭     while false do
+ 3 │ │     end
+   │ ╰──────────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopCommentsCountFalse", function(assert)
+		lintTestHelper(assert, {
+			content = [=[
+while condition do
+	-- TODO
+end
+
+repeat
+	--[[ still a comment ]]
+until false
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 2 },
+				{
+					expectedOutput = [[
+violator.luau:1:1-3:4 ──
+   │
+ 1 │ ╭ while condition do
+ 2 │ │     -- TODO
+ 3 │ │ end
+   │ ╰──────────────────^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [=[
+violator.luau:5:1-7:12 ──
+   │
+ 5 │ ╭ repeat
+ 6 │ │     --[[ still a comment ]]
+ 7 │ │ until false
+   │ ╰───────────────────────────^
+   │
+]=],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopCommentsCountTrue", function(assert)
+		local configContents = [[
+return {
+	lute = { lint = { ruleconfigs = {
+		empty_loop = {
+			options = {
+				comments_count = true,
+			},
+		},
+	} } },
+}
+]]
+		lintTestHelper(assert, {
+			content = [=[
+while condition do
+	-- TODO
+end
+
+repeat
+	--[[ still a comment ]]
+until false
+
+for i = 1, 10 do
+end
+
+for _, value in items do
+	-- kept
+end
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			configContents = configContents,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:9:1-10:4 ──
+    │
+ 9  │ ╭ for i = 1, 10 do
+ 10 │ │ end
+    │ ╰────────────────^
+    │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopWaitOnCall", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local start = os.clock()
+while os.clock() - start < 0.2 do
+end
+while true do
+end
+repeat
+until os.clock() - start >= 0.2
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:4:1-5:4 ──
+   │
+ 4 │ ╭ while true do
+ 5 │ │ end
+   │ ╰─────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopSeleneCases", function(assert)
+		lintTestHelper(assert, {
+			content = [=[
+for _ = 1, 10 do
+    return "Should not warn"
+end
+
+for _ = 1, 10 do
+    print("Should not warn")
+end
+
+for _ = 1, 10 do
+    -- Should warn
+end
+
+for _ = 1, 10 do
+    --[[
+    Should warn
+    ]]
+end
+
+for _ = 1, 10 do
+
+
+    
+end
+
+for _ in pairs({}) do
+    return "Should not warn"
+end
+
+for _ in pairs({}) do
+end
+
+for _ in ipairs({}) do
+    return "Should not warn"
+end
+
+for _ in ipairs({}) do
+end
+
+for _ in {} do
+    return "Should not warn"
+end
+
+for _ in {} do
+end
+
+for _ in a() do
+    return "Should not warn"
+end
+
+for _ in a() do
+end
+
+while true do
+    return "Should not warn"
+end
+
+while true do
+end
+
+repeat
+    return "Should not warn"
+until true
+
+repeat
+until true
+-- comment here shouldn't break anything
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 9 },
+				{ expectedOutput = "violator.luau:9:1-", count = 1 },
+				{ expectedOutput = "violator.luau:13:1-", count = 1 },
+				{ expectedOutput = "violator.luau:19:1-", count = 1 },
+				{ expectedOutput = "violator.luau:29:1-", count = 1 },
+				{ expectedOutput = "violator.luau:36:1-", count = 1 },
+				{ expectedOutput = "violator.luau:43:1-", count = 1 },
+				{ expectedOutput = "violator.luau:50:1-", count = 1 },
+				{ expectedOutput = "violator.luau:57:1-", count = 1 },
+				{ expectedOutput = "violator.luau:64:1-", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("emptyLoopSeleneCasesCommentsCount", function(assert)
+		local configContents = [[
+return {
+	lute = { lint = { ruleconfigs = {
+		empty_loop = {
+			options = {
+				comments_count = true,
+			},
+		},
+	} } },
+}
+]]
+		lintTestHelper(assert, {
+			content = [=[
+for _ = 1, 10 do
+    return "Should not warn"
+end
+
+for _ = 1, 10 do
+    print("Should not warn")
+end
+
+for _ = 1, 10 do
+    -- Should not warn
+end
+
+for _ = 1, 10 do
+    --[[
+    Should not warn
+    ]]
+end
+
+for _ = 1, 10 do
+
+
+
+end
+
+for _ in pairs({}) do
+    return "Should not warn"
+end
+
+for _ in pairs({}) do
+end
+
+for _ in ipairs({}) do
+    return "Should not warn"
+end
+
+for _ in ipairs({}) do
+end
+
+for _ in {} do
+    return "Should not warn"
+end
+
+for _ in {} do
+end
+
+for _ in a() do
+    return "Should not warn"
+end
+
+for _ in a() do
+end
+
+while true do
+    return "Should not warn"
+end
+
+while true do
+end
+
+repeat
+    return "Should not warn"
+until true
+
+repeat
+until true
+-- comment here shouldn't break anything
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			configContents = configContents,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 7 },
+				{ expectedOutput = "violator.luau:19:1-", count = 1 },
+				{ expectedOutput = "violator.luau:29:1-", count = 1 },
+				{ expectedOutput = "violator.luau:36:1-", count = 1 },
+				{ expectedOutput = "violator.luau:43:1-", count = 1 },
+				{ expectedOutput = "violator.luau:50:1-", count = 1 },
+				{ expectedOutput = "violator.luau:57:1-", count = 1 },
+				{ expectedOutput = "violator.luau:64:1-", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("suspiciousReverseLoop", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for i = #items, 1 do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:9-18 ──
+   │
+ 1 │ for i = #items, 1 do
+   │         ^^^^^^^^^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("suspiciousReverseLoopOneAndZero", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for _ = #x, 1 do
+end
+
+for _ = #x, 0 do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 2 },
+				{ expectedOutput = "violator.luau:1:9-14", count = 1 },
+				{ expectedOutput = "violator.luau:4:9-14", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("suspiciousReverseLoopIgnored", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for i = #x, 1, -1 do
+end
+for i = #x, 1, y do
+end
+for i = #x, 2 do
+end
+for i = n, 1 do
+end
+for i = #x - 1, 1 do
+end
+for i = #x, -1 do
+end
+for _, value in items do
+end
+local function f()
+	for i = #x, 1, -1 do
+	end
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("suspiciousReverseLoopParenthesesCastAndFraction", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for i = (#items), (1) do
+end
+for i = #items :: number, 1.0 do
+end
+local function f()
+	do
+		for i = #items, 0 do
+		end
+	end
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 3 },
+				{ expectedOutput = "violator.luau:1:9-22", count = 1 },
+				{ expectedOutput = "violator.luau:3:9-30", count = 1 },
+				{ expectedOutput = "violator.luau:7:11-20", count = 1 },
+			},
+		})
+	end)
 end)
