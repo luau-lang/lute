@@ -53,6 +53,37 @@ function tableext.combine<K, V>(tbl: { [K]: V }, ...: { [K]: V }): { [K]: V }
 	return tbl
 end
 
+local function deepCombineInto(target: { [unknown]: unknown }, source: { [unknown]: unknown })
+	for key, value in source do
+		local existing = target[key]
+		if typeof(value) ~= "table" then
+			target[key] = value
+			continue
+		end
+		local valueTable = value :: { [unknown]: unknown }
+		if typeof(existing) == "table" then
+			local existingTable = existing :: { [unknown]: unknown }
+			if not tableext.isArray(valueTable) and not tableext.isArray(existingTable) then
+				deepCombineInto(existingTable, valueTable)
+				continue
+			end
+		end
+		target[key] = tableext.deepClone(valueTable)
+	end
+end
+
+--- Like `combine`, but when both `tbl` and a later table have a table at the same key, merges them key by key
+--- instead of replacing it. Arrays, including empty tables, replace rather than merge. Tables taken from the
+--- additional tables are deep-cloned, so later merges never mutate them. Mutates and returns `tbl`.
+function tableext.deepCombine<K, V>(tbl: { [K]: V }, ...: { [K]: V }): { [K]: V }
+	local tables = table.pack(...)
+	tables.n = nil :: any
+	for _, tocombine in tables do
+		deepCombineInto(tbl :: { [unknown]: unknown }, tocombine :: { [unknown]: unknown })
+	end
+	return tbl
+end
+
 --- Returns an array of all keys in `tbl`. Order is not guaranteed.
 function tableext.keys<K, V>(tbl: { [K]: V }): { K }
 	local keys = {}
@@ -120,6 +151,22 @@ function tableext.deepClone<T>(tbl: T, options: DeepCloneOptions?): T
 end
 
 -- Functions on array-like tables
+
+--- Returns `true` if the keys of `tbl` are exactly the integers from 1 to the number of entries, with no gaps.
+--- Empty tables are arrays.
+function tableext.isArray<K, V>(tbl: { [K]: V }): boolean
+	local count = 0
+	for _ in tbl do
+		count += 1
+	end
+	local array = tbl :: { [unknown]: unknown }
+	for i = 1, count do
+		if array[i] == nil then
+			return false
+		end
+	end
+	return true
+end
 
 --- Converts an array into a set-like table where each element maps to `true`.
 @native
