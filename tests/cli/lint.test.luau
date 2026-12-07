@@ -5425,6 +5425,42 @@ return {
 		assert.strContains(result.stderr, "my-game > team/x: unknown key 'rulez'")
 	end)
 
+	suite:case("composedInvalidFieldErrorNamesChain", function(assert)
+		local moduleDir = writeCompositionFixture()
+		fs.writeStringToFile(
+			path.join(moduleDir, "lint.config.luau"),
+			'return { name = "my-game", extends = { { name = "team/x", ignores = "src" } } }'
+		)
+
+		local result = lintModule(moduleDir, "lint.config.luau")
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "my-game > team/x: ignores must be an array of filepath globs")
+	end)
+
+	suite:case("composedOverrideWithoutPathsErrors", function(assert)
+		local moduleDir = writeCompositionFixture()
+		fs.writeStringToFile(
+			path.join(moduleDir, "lint.config.luau"),
+			"return { overrides = { { ruleconfigs = {} } } }"
+		)
+
+		local result = lintModule(moduleDir, "lint.config.luau")
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "lint.config.luau > overrides[1]: paths is required in an override")
+	end)
+
+	suite:case("configWithNonTableLuteKeyErrors", function(assert)
+		local moduleDir = writeCompositionFixture()
+		fs.writeStringToFile(path.join(moduleDir, ".config.luau"), "return { lute = 5 }")
+
+		local result = lintModule(moduleDir)
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "lute must be a table")
+	end)
+
 	suite:case("configThatFailsToLoadIsReported", function(assert)
 		local moduleDir = writeCompositionFixture()
 		fs.writeStringToFile(path.join(moduleDir, "lint.config.luau"), 'error("boom")')

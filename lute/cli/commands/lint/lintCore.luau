@@ -55,7 +55,7 @@ end
 
 local function registerRule(
 	rule: types.LintRule,
-	config: internalTypes.LintConfig,
+	config: compose.ComposedConfig,
 	rootLocation: string,
 	rules: { types.LintRule },
 	ruleConfigs: internalTypes.RuleConfigurations,
@@ -77,7 +77,7 @@ end
 
 local function loadLintRules(
 	path: string,
-	config: internalTypes.LintConfig,
+	config: compose.ComposedConfig,
 	rootLocation: string,
 	loadErrors: { string }
 ): ({ types.LintRule }, internalTypes.RuleConfigurations, internalTypes.RuleIgnores)
@@ -117,7 +117,7 @@ local function loadLintRules(
 end
 
 local function loadDefaultRules(
-	config: internalTypes.LintConfig,
+	config: compose.ComposedConfig,
 	rootLocation: string
 ): ({ types.LintRule }, internalTypes.RuleConfigurations, internalTypes.RuleIgnores)
 	local rules, ruleConfigs, ruleIgnores = {}, {}, {}
@@ -212,14 +212,14 @@ local function mergeIgnoreData(
 end
 
 type FlatOverride = {
-	override: internalTypes.LintConfigOverride,
+	override: compose.ComposedOverride,
 	-- paths of every enclosing override; the file must match one glob from each
 	within: { { string } },
 }
 
 -- Lists each override followed by the overrides nested in it, so nested overrides merge after their parent
 local function flattenOverrides(
-	overrides: internalTypes.LintConfigOverrides,
+	overrides: { compose.ComposedOverride },
 	within: { { string } },
 	flattened: { FlatOverride }
 )
