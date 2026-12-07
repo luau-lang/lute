@@ -46,15 +46,19 @@ end
 const function lint(
 	cst: syntax.CstStatBlock,
 	sourcepath: path.Path?,
-	_context: lintTypes.RuleContext
+	context: lintTypes.RuleContext
 ): { lintTypes.LintViolation }
+	const commentsCount = if context.options and context.options.comments_count
+		then context.options.comments_count :: boolean
+		else false
+
 	const violations: { lintTypes.LintViolation } = {}
 
 	query.findAllFromRoot(cst, utils.isStatIf):forEach(function(ifStat)
 		const earlier: { syntax.CstStatBlock } = {}
 
 		for _, block in comparableBlocks(ifStat) do
-			if util.containsSyntax(earlier, block) then
+			if util.containsSyntax(earlier, block, commentsCount) then
 				const violation: lintTypes.LintViolation = {
 					lintname = name,
 					location = statementsSpan(block),

@@ -2,7 +2,29 @@
 
 This lint rule checks for a branch of an `if` that has the same body as an earlier branch of the same `if`. It is off by default, because repeated bodies are often deliberate. Separate branches can read better than one combined condition, even though they do the same thing.
 
-It compares how the bodies are written, so differences in whitespace and comments do not matter. The `else` branch counts as well. A branch that is empty, or that starts with `if local x = ...` or `elseif local x = ...`, is left alone. The name such a branch introduces means something different in each body.
+It compares how the bodies are written. Whitespace does not matter, and comments do not matter unless `comments_count` is set. The `else` branch counts as well. A branch that is empty, or that starts with `if local x = ...` or `elseif local x = ...`, is left alone. The name such a branch introduces means something different in each body.
+
+## Options
+
+This rule accepts the following configuration options:
+
+- `comments_count` (boolean, default: `false`): When set to `true`, comments are part of the body. Two branches that differ only by comments are not reported. Whitespace still does not matter.
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				if_same_then_else = {
+					options = {
+						comments_count = true,
+					},
+				},
+			},
+		},
+	},
+}
+```
 
 ## Why this is discouraged
 

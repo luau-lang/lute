@@ -6065,4 +6065,60 @@ end
 			},
 		})
 	end)
+
+	suite:case("ifSameThenElseCommentsCount", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if a then
+	local n = 1
+	print(n)
+elseif b then
+	local n = 1 -- note
+	print(n)
+end
+
+if a then
+	-- keep
+	return 1
+elseif b then
+	return 1
+end
+
+if a then
+	print(n)
+elseif b then
+	print( n )
+end
+
+if a then
+	return 1 -- same
+else
+	return 1 -- same
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.if_same_then_else,
+			disableDefaultLints = true,
+			configContents = [[
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				if_same_then_else = {
+					options = {
+						comments_count = true,
+					},
+				},
+			},
+		},
+	},
+}
+]],
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 2 },
+				{ expectedOutput = "violator.luau:19:2-12", count = 1 },
+				{ expectedOutput = "violator.luau:25:2-10", count = 1 },
+			},
+		})
+	end)
 end)

@@ -19,7 +19,29 @@ const SPAN_METATABLE = getmetatable(syntax.span.create({ beginLine = 1, beginCol
 
 type Tree = { [unknown]: unknown }
 
-const function sameSyntax(left: unknown, right: unknown): boolean
+-- A token comparison stops at its text, so comments in its trivia are skipped unless asked for.
+const function sameComments(left: { syntax.Trivia }, right: { syntax.Trivia }): boolean
+	local rightIndex = 1
+	for _, triv in left do
+		if triv.tag == "whitespace" then
+			continue
+		end
+		while right[rightIndex] and right[rightIndex].tag == "whitespace" do
+			rightIndex += 1
+		end
+		const other = right[rightIndex]
+		if other == nil or other.tag ~= triv.tag or other.text ~= triv.text then
+			return false
+		end
+		rightIndex += 1
+	end
+	while right[rightIndex] and right[rightIndex].tag == "whitespace" do
+		rightIndex += 1
+	end
+	return right[rightIndex] == nil
+end
+
+const function sameSyntax(left: unknown, right: unknown, commentsCount: boolean): boolean
 	if left == right then
 		return true
 	end
@@ -30,12 +52,21 @@ const function sameSyntax(left: unknown, right: unknown): boolean
 	const leftTree = left :: Tree
 	const rightTree = right :: Tree
 	if leftTree.kind == "token" and rightTree.kind == "token" then
-		return leftTree.text == rightTree.text
+		if leftTree.text ~= rightTree.text then
+			return false
+		end
+		if not commentsCount then
+			return true
+		end
+		const leftToken = left :: syntax.CstToken
+		const rightToken = right :: syntax.CstToken
+		return sameComments(leftToken.leadingTrivia, rightToken.leadingTrivia)
+			and sameComments(leftToken.trailingTrivia, rightToken.trailingTrivia)
 	end
 
 	-- `pairs`, because a punctuated list would otherwise iterate only its nodes and skip its separators.
 	for key, value in pairs(leftTree) do
-		if getmetatable(value :: any) ~= SPAN_METATABLE and not sameSyntax(value, rightTree[key]) then
+		if getmetatable(value :: any) ~= SPAN_METATABLE and not sameSyntax(value, rightTree[key], commentsCount) then
 			return false
 		end
 	end
@@ -47,9 +78,10 @@ const function sameSyntax(left: unknown, right: unknown): boolean
 	return true
 end
 
-const function containsSyntax(nodes: { read syntax.CstNode }, node: syntax.CstNode): boolean
+const function containsSyntax(nodes: { read syntax.CstNode }, node: syntax.CstNode, commentsCount: boolean?): boolean
+	const countComments = if commentsCount then commentsCount else false
 	for _, other in nodes do
-		if sameSyntax(other, node) then
+		if sameSyntax(other, node, countComments) then
 			return true
 		end
 	end
