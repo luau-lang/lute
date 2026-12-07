@@ -45,29 +45,6 @@ type ApplyLayer = (
 
 local compose = {}
 
-local function isEmpty(value: { [unknown]: unknown }): boolean
-	return next(value) == nil
-end
-
--- tableext.combine only merges one level, and globals need nested tables merged too.
--- Tables merge key by key; arrays, empty tables and non-tables replace.
-local function deepMerge(base: unknown, override: unknown): unknown
-	if typeof(base) ~= "table" or typeof(override) ~= "table" then
-		return override
-	end
-	local baseTable = base :: { [unknown]: unknown }
-	local overrideTable = override :: { [unknown]: unknown }
-	if configUtils.isArray(overrideTable) or isEmpty(overrideTable) or configUtils.isArray(baseTable) then
-		return override
-	end
-
-	local merged = table.clone(baseTable)
-	for key, value in overrideTable do
-		merged[key] = deepMerge(merged[key], value)
-	end
-	return merged
-end
-
 local function trailString(trail: { string }): string
 	return table.concat(trail, " > ")
 end
@@ -223,7 +200,7 @@ function applyLayer(
 	end
 
 	if layer.globals ~= nil then
-		composed.globals = deepMerge(composed.globals, layer.globals) :: types.GlobalsConfig
+		tableext.deepCombine(composed.globals, layer.globals)
 	end
 
 	for ruleName, ruleConfig in layer.ruleconfigs or {} do

@@ -1,4 +1,5 @@
 local pathLib = require("@std/path")
+local tableext = require("@std/tableext")
 
 local CONFIG_KEYS: { [string]: boolean } = {
 	name = true,
@@ -24,9 +25,8 @@ local function isTableOf(value: unknown, keytype: string, valuetype: string?): b
 	return true
 end
 
--- True for tables with only number keys, including empty tables
 local function isArray(value: unknown, valuetype: string?): boolean
-	return isTableOf(value, "number", valuetype)
+	return isTableOf(value, "number", valuetype) and tableext.isArray(value :: { [unknown]: unknown })
 end
 
 -- Checks the shape of a lint config: the root config, a config it extends, or an override.
@@ -125,5 +125,4 @@ end
 return {
 	assertValidConfig = assertValidConfig,
 	extractConfig = extractConfig,
-	isArray = isArray,
 }
