@@ -47,7 +47,7 @@ const function sameSyntax(left: unknown, right: unknown): boolean
 	return true
 end
 
-const function containsSyntax<T>(nodes: { T }, node: unknown): boolean
+const function containsSyntax(nodes: { read syntax.CstNode }, node: syntax.CstNode): boolean
 	for _, other in nodes do
 		if sameSyntax(other, node) then
 			return true
@@ -56,7 +56,7 @@ const function containsSyntax<T>(nodes: { T }, node: unknown): boolean
 	return false
 end
 
--- A call can return a different value the next time, so a condition that has one can change between checks.
+-- A call can return something different each time it runs.
 const function containsCall(expr: syntax.CstExpr): boolean
 	return #query.findAllFromRoot(expr, utils.isExprCall).nodes > 0
 end
