@@ -73,13 +73,12 @@ local function deepCombineInto(target: { [unknown]: unknown }, source: { [unknow
 end
 
 --- Like `combine`, but when both `tbl` and a later table have a table at the same key, merges them key by key
---- instead of replacing it. Arrays, including empty tables, replace rather than merge. Tables taken from the
---- additional tables are deep-cloned, so later merges never mutate them. Mutates and returns `tbl`.
+--- instead of replacing it. Otherwise the later value replaces the earlier one, as in `combine`: values that
+--- aren't tables, and arrays, including empty tables. Tables taken from the additional tables are deep-cloned,
+--- so later merges never mutate them. Mutates and returns `tbl`.
 function tableext.deepCombine<K, V>(tbl: { [K]: V }, ...: { [K]: V }): { [K]: V }
-	local tables = table.pack(...)
-	tables.n = nil :: any
-	for _, tocombine in tables do
-		deepCombineInto(tbl :: { [unknown]: unknown }, tocombine :: { [unknown]: unknown })
+	for _, tocombine in { ... } do
+		deepCombineInto(tbl, tocombine)
 	end
 	return tbl
 end
@@ -155,17 +154,16 @@ end
 --- Returns `true` if the keys of `tbl` are exactly the integers from 1 to the number of entries, with no gaps.
 --- Empty tables are arrays.
 function tableext.isArray<K, V>(tbl: { [K]: V }): boolean
-	local count = 0
-	for _ in tbl do
-		count += 1
-	end
-	local array = tbl :: { [unknown]: unknown }
-	for i = 1, count do
-		if array[i] == nil then
+	-- Distinct positive integer keys, the largest of which is the number of keys, can only be 1 to that number
+	local count, largest = 0, 0
+	for key in tbl do
+		if typeof(key) ~= "number" or key < 1 or key % 1 ~= 0 then
 			return false
 		end
+		count += 1
+		largest = math.max(largest, key)
 	end
-	return true
+	return largest == count
 end
 
 --- Converts an array into a set-like table where each element maps to `true`.
