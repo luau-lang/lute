@@ -31,7 +31,7 @@ Path to a single lint rule or a folder containing lint rules. If a folder is pro
 
 Path to file containing lute lint configuration table. If unspecified, lute lint will look for a `.config.luau` file in the working directory from which it is invoked.
 
-A `.config.luau` file nests its lint configuration under `lute.lint`, as below. Any other config file may instead return the lint configuration table directly (see [Composing Configs](#composing-configs)).
+A `.config.luau` file nests its lint configuration under `lute.lint`, as below. A dedicated lint config file returns the lint configuration directly (see [Lint Config Files](#lint-config-files)).
 
 Configuration expects the following structure:
 ```luau
@@ -95,9 +95,51 @@ type Config = {
 }
 ```
 
+#### Lint Config Files
+
+Lint configuration can live in the project's `.config.luau` or in a dedicated lint config file, such as `lint.config.luau`. Both support every field above. We recommend a dedicated file, since it can use `require`. The two differ in these ways:
+
+| | `.config.luau` | Dedicated file, e.g. `lint.config.luau` |
+| --- | --- | --- |
+| Shape | Lint configuration nested under `lute.lint` | Returns the lint configuration directly |
+| Found by | lute lint, automatically, in the working directory | Passing it with `--config` |
+| `require` | Not allowed | Allowed |
+| `extends` entries | Paths | Config tables, usually from `require`, or paths |
+
+Luau evaluates `.config.luau` itself to resolve aliases, without support for `require`, so a `.config.luau` that calls `require` breaks `@alias` requires across the project. Instead, it can list `extends` entries as paths, which lute lint resolves like `require` paths, aliases included. A dedicated file that returns a table with a `lute` key is read from `lute.lint`, like `.config.luau`.
+
+The same configuration in each kind of file:
+
+```luau
+-- lint.config.luau, run with `lute lint --config lint.config.luau`
+return {
+    extends = { require("@teamlints/recommended") },
+    ruleconfigs = {
+        rulesOfHooks = { severity = "warning" },
+    },
+}
+```
+
+```luau
+-- .config.luau, found automatically
+return {
+    luau = { aliases = { teamlints = "./Packages/teamlints" } },
+    lute = {
+        lint = {
+            extends = { "@teamlints/recommended" },
+            ruleconfigs = {
+                rulesOfHooks = { severity = "warning" },
+            },
+        },
+    },
+}
+```
+
+The dedicated file still needs the project's `.config.luau` to define the `@teamlints` alias, since that's where Luau looks up aliases for `require`.
+
 #### Composing Configs
 
-Use `extends` to build on shared configs, so a project only states what differs. We recommend a dedicated lint config file, which can use `require`:
+Use `extends` to build on shared configs, so a project only states what differs. Each entry is a config table or a path, depending on the kind of config file (see [Lint Config Files](#lint-config-files)):
 
 ```luau
 -- lint.config.luau
@@ -106,20 +148,6 @@ return {
     ruleconfigs = {
         pedanticRule = { off = false }, -- opt in to a rule the preset ships off
         rulesOfHooks = { severity = "warning" }, -- the preset's options for this rule are kept
-    },
-}
-```
-
-Run it with `lute lint --config lint.config.luau`. Luau also evaluates `.config.luau` to resolve aliases, without `require`, so a `.config.luau` that calls `require` breaks `@alias` requires across the project. A `.config.luau` can still compose by listing paths, which lute lint resolves like `require` paths:
-
-```luau
--- .config.luau
-return {
-    luau = { aliases = { teamlints = "./Packages/teamlints" } },
-    lute = {
-        lint = {
-            extends = { "@teamlints/recommended" },
-        },
     },
 }
 ```
