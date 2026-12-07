@@ -11,21 +11,21 @@ const message =
 const target = "https://lute.luau.org/cli/lint/if_same_then_else.html"
 
 -- `if local` names a different value in each body, and `empty_if_block` already covers an empty one.
+const function addComparable(blocks: { syntax.CstStatBlock }, block: syntax.CstStatBlock, binding: syntax.CstLocal?)
+	if binding == nil and #block.statements > 0 then
+		table.insert(blocks, block)
+	end
+end
+
 const function comparableBlocks(ifStat: syntax.CstStatIf): { syntax.CstStatBlock }
 	const blocks: { syntax.CstStatBlock } = {}
 
-	const function add(block: syntax.CstStatBlock, binding: syntax.CstLocal?)
-		if binding == nil and #block.statements > 0 then
-			table.insert(blocks, block)
-		end
-	end
-
-	add(ifStat.thenBlock, ifStat.conditionLocal)
+	addComparable(blocks, ifStat.thenBlock, ifStat.conditionLocal)
 	for _, elseIfStat in ifStat.elseifs do
-		add(elseIfStat.thenBlock, elseIfStat.conditionLocal)
+		addComparable(blocks, elseIfStat.thenBlock, elseIfStat.conditionLocal)
 	end
 	if ifStat.elseBlock then
-		add(ifStat.elseBlock, nil)
+		addComparable(blocks, ifStat.elseBlock, nil)
 	end
 
 	return blocks

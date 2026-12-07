@@ -9,11 +9,6 @@ const name = "empty_loop"
 const message = "This loop block is empty. Consider removing it or adding to it."
 const target = "https://lute.luau.org/cli/lint/empty_loop.html"
 
--- A call can return a different value on each check, so an empty body can be a wait.
-const function conditionHasCall(condition: syntax.CstExpr): boolean
-	return #query.findAllFromRoot(condition, utils.isExprCall).nodes > 0
-end
-
 const function lint(
 	cst: syntax.CstStatBlock,
 	sourcepath: path.Path?,
@@ -48,7 +43,7 @@ const function lint(
 	end
 
 	query.findAllFromRoot(cst, utils.isStatWhile):forEach(function(whileStat)
-		if conditionHasCall(whileStat.condition) then
+		if util.containsCall(whileStat.condition) then
 			return
 		end
 
@@ -61,7 +56,7 @@ const function lint(
 	end)
 
 	query.findAllFromRoot(cst, utils.isStatRepeat):forEach(function(repeatStat)
-		if conditionHasCall(repeatStat.condition) then
+		if util.containsCall(repeatStat.condition) then
 			return
 		end
 
