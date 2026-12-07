@@ -101,6 +101,37 @@ test.suite("TableExt", function(suite)
 		assert.eq(c, { a = 1 })
 	end)
 
+	suite:case("deepCombineKeyMatrix", function(assert)
+		-- What tbl and the later table hold at the same key: nothing, a non-table, a map or an array
+		local kinds = { "absent", "value", "map", "array" }
+		local samples: { [string]: { [string]: unknown } } = {
+			target = { value = 1, map = { a = 1, shared = 1 }, array = { 1, 2 } },
+			source = { value = 2, map = { b = 2, shared = 2 }, array = { 3 } },
+		}
+		local function copy(value: unknown): unknown
+			return if typeof(value) == "table" then tableext.deepClone(value) else value
+		end
+		local function expected(targetKind: string, sourceKind: string): unknown
+			if sourceKind == "absent" then
+				return samples.target[targetKind]
+			elseif targetKind == "map" and sourceKind == "map" then
+				return { a = 1, b = 2, shared = 2 }
+			end
+			return samples.source[sourceKind]
+		end
+
+		for _, targetKind in kinds do
+			for _, sourceKind in kinds do
+				local tbl: { [string]: unknown } = { key = copy(samples.target[targetKind]) }
+				tableext.deepCombine(tbl, { key = copy(samples.source[sourceKind]) })
+				assert.eq(
+					{ targetKind, sourceKind, tbl.key },
+					{ targetKind, sourceKind, expected(targetKind, sourceKind) }
+				)
+			end
+		end
+	end)
+
 	suite:case("deepCombineDoesNotMutateLaterTables", function(assert)
 		local source = { nested = { a = 1 }, list = { 1 } }
 		local target = {}
