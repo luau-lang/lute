@@ -14,6 +14,10 @@ return {
 			source = "packages/withinit",
 			installPath = "packages/withinit",
 			dependencies = {},
+			exports = {
+				util = "util",
+				["sub/inner"] = "sub/inner",
+			},
 		},
 		noinit = {
 			name = "noinit",
@@ -21,6 +25,11 @@ return {
 			source = "packages/noinit",
 			installPath = "packages/noinit",
 			dependencies = {},
+			exports = {
+				base64 = "base64",
+				["nested/deep"] = "nested/deep",
+				dir = "dir",
+			},
 		},
 		srconly = {
 			name = "srconly",
@@ -28,6 +37,9 @@ return {
 			source = "packages/srconly",
 			installPath = "packages/srconly",
 			dependencies = {},
+			exports = {
+				src = "src",
+			},
 		},
 		escapes = {
 			name = "escapes",

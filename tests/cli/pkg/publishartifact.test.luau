@@ -110,6 +110,39 @@ test.suite("Publish artifact", function(suite)
 		assert.eq(files, { "PUBLISHED_README.md", "pkg.luau", "src/init.luau" })
 	end)
 
+	suite:case("validatesExportTargetsAgainstThePublishedFiles", function(assert)
+		local packageDirectory = path.join(workingDirectory, "package")
+		fs.createDirectory(packageDirectory)
+		local sourceManifestPath = writePackageManifest(packageDirectory)
+		writeFile(path.join(packageDirectory, "file.luau"), "return 'file'\n")
+		writeFile(path.join(packageDirectory, "directory", "init.luau"), "return 'directory'\n")
+
+		publishArtifact.validateExports(path.format(packageDirectory), path.format(sourceManifestPath), {
+			File = "file",
+			Directory = "directory",
+		})
+
+		assert.throwsWith("Export 'Missing' must resolve to exactly one published module: missing", function()
+			publishArtifact.validateExports(path.format(packageDirectory), path.format(sourceManifestPath), {
+				Missing = "missing",
+			})
+		end)
+
+		writeFile(path.join(packageDirectory, "ambiguous.luau"), "return 'file'\n")
+		writeFile(path.join(packageDirectory, "ambiguous", "init.luau"), "return 'directory'\n")
+		assert.throwsWith("Export 'Ambiguous' must resolve to exactly one published module: ambiguous", function()
+			publishArtifact.validateExports(path.format(packageDirectory), path.format(sourceManifestPath), {
+				Ambiguous = "ambiguous",
+			})
+		end)
+
+		assert.throwsWith("Export 'Excluded' must resolve to exactly one published module: file", function()
+			publishArtifact.validateExports(path.format(packageDirectory), path.format(sourceManifestPath), {
+				Excluded = "file",
+			}, { files = { "directory/" } })
+		end)
+	end)
+
 	suite:case("copiesTheReadmeToThePublishedReadmeEntryEvenWhenExcluded", function(assert)
 		local packageDirectory = path.join(workingDirectory, "package")
 		fs.createDirectory(packageDirectory)

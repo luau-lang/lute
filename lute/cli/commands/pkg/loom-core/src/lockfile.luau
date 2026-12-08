@@ -2,6 +2,7 @@ local fs = require("@std/fs")
 local luau = require("@std/luau")
 local manifest = require("./manifest")
 local path = require("@std/path")
+local pp = require("@batteries/pp")
 local registryUrlUtil = require("./registryurl")
 local semver = require("./semver")
 local store = require("./store")
@@ -16,6 +17,7 @@ export type LockfileDependency = {
 	read dependencies: { [string]: string },
 	read devDependencies: { [string]: string }?,
 	read registry: string?,
+	read exports: manifest.Exports?,
 }
 
 export type Lockfile = {
@@ -66,6 +68,49 @@ local function validatePackageEntry(key: string, entry: any)
 		entry.registry == nil or typeof(entry.registry) == "string",
 		`Expected 'registry' field to be a string or nil for dependency '{key}'`
 	)
+	if entry.exports ~= nil then
+		local normalized = manifest.normalizeExports(entry.exports, `exports of '{key}'`)
+		assert(
+			manifest.exportsEqual(entry.exports, normalized),
+			`Expected 'exports' of '{key}' to use normalized public names and targets`
+		)
+		table.freeze(entry.exports)
+	end
+end
+
+export type ExportsUpdate = {
+	read exports: manifest.Exports?,
+}
+
+local function withExports(lock: Lockfile, updates: { [string]: ExportsUpdate }): Lockfile
+	local packages: { [string]: LockfileDependency } = {}
+	for key, pkg in lock.packages do
+		local update = updates[key]
+		if update == nil then
+			packages[key] = pkg
+		else
+			local copy: any = table.clone(pkg)
+			copy.exports = update.exports
+			packages[key] = table.freeze(copy)
+		end
+	end
+	return table.freeze({
+		version = lock.version,
+		packages = table.freeze(packages),
+		dependencies = lock.dependencies,
+		devDependencies = lock.devDependencies,
+		overrides = lock.overrides,
+		registry = lock.registry,
+	})
+end
+
+local function writeFile(lockfilePath: string, lock: Lockfile)
+	-- Keep the last known-good lockfile in place until the complete replacement
+	-- has been written. The temporary file shares the lockfile's directory, so
+	-- fs.move is a same-filesystem rename.
+	local temporaryPath = `{lockfilePath}.tmp`
+	fs.writeStringToFile(temporaryPath, `return {pp(lock)}\n`)
+	fs.move(temporaryPath, lockfilePath)
 end
 
 local function parseLockfile(t: any): Lockfile
@@ -238,54 +283,56 @@ local function expectedSourceInstallPath(
 	key: string,
 	pkg: LockfileDependency,
 	rootDirectory: string
-): (string?, string?)
+): (string?, string?, manifest.Exports?)
 	local selectedDirectory: string
 	local checkoutDirectory: string? = nil
 	if pkg.sourceKind == "path" then
 		selectedDirectory = path.format(path.resolve(rootDirectory, pkg.source))
 	elseif pkg.sourceKind == "github" then
 		if pkg.rev == nil then
-			return nil, `github revision missing: {key}`
+			return nil, `github revision missing: {key}`, nil
 		end
 		checkoutDirectory = store.getPackagePath(store.getGitHubCheckoutKey(pkg.source, pkg.rev))
-		-- verify checkout directory actually exists
+		-- If the local GitHub cache is missing, retain the locked map until install
+		-- materializes it. The subsequent manifest comparison checks that the
+		-- declared exports have not changed.
 		if not fs.exists(checkoutDirectory) then
 			local checkoutPath = store.toStorePath(store.getGitHubCheckoutKey(pkg.source, pkg.rev))
 			if
 				pkg.installPath ~= checkoutPath
 				and string.sub(pkg.installPath, 1, #checkoutPath + 1) ~= `{checkoutPath}/`
 			then
-				return nil, `github store path changed: {key}`
+				return nil, `github store path changed: {key}`, nil
 			end
-			return pkg.installPath, nil
+			return pkg.installPath, nil, pkg.exports
 		end
 		selectedDirectory = checkoutDirectory
 		-- revalidate target not changed to leave checkout
 		if pkg.target then
 			if path.isAbsolute(pkg.target) then
-				return nil, `github target is absolute: {key}`
+				return nil, `github target is absolute: {key}`, nil
 			end
 			local target = path.normalize(pkg.target)
 			if target.parts[1] == ".." then
-				return nil, `github target leaves checkout: {key}`
+				return nil, `github target leaves checkout: {key}`, nil
 			end
 			selectedDirectory = path.format(path.resolve(checkoutDirectory, target))
 		end
 	else
-		return nil, `unsupported source kind: {key}`
+		return nil, `unsupported source kind: {key}`, nil
 	end
 
 	local manifestPath = path.format(path.join(selectedDirectory, "pkg.luau"))
 	if not fs.exists(manifestPath) or fs.type(manifestPath) ~= "file" then
-		return nil, `package '{pkg.name}' has no manifest`
+		return nil, `package '{pkg.name}' has no manifest`, nil
 	end
 	local ok, packageManifest = pcall(manifest.parseFile, manifestPath)
 	if not ok then
-		return nil, `package '{pkg.name}' has an invalid manifest`
+		return nil, `package '{pkg.name}' has an invalid manifest`, nil
 	end
 	-- virtual packages should never be a dependency
 	if packageManifest.package.name == nil then
-		return nil, `package '{pkg.name}' is virtual`
+		return nil, `package '{pkg.name}' is virtual`, nil
 	end
 
 	local importRoot = selectedDirectory
@@ -293,16 +340,16 @@ local function expectedSourceInstallPath(
 		importRoot = path.format(path.resolve(selectedDirectory, packageManifest.package.contentRoot))
 	end
 	if not fs.exists(importRoot) or fs.type(importRoot) ~= "dir" then
-		return nil, `package '{pkg.name}' content root is not a directory: {importRoot}`
+		return nil, `package '{pkg.name}' content root is not a directory: {importRoot}`, nil
 	end
-
 	-- for path, return import root relative to the project "../pathpkg/src"
 	if pkg.sourceKind == "path" then
 		return path.posix.format({
 			parts = path.relative(rootDirectory, importRoot).parts,
 			absolute = false,
 		}),
-			nil
+			nil,
+			packageManifest.package.exports
 	end
 
 	-- for git, return store path  @pkg/<checkout-key>/modules/apple/src
@@ -315,14 +362,37 @@ local function expectedSourceInstallPath(
 			absolute = false,
 		})
 	),
-		nil
+		nil,
+		packageManifest.package.exports
+end
+
+-- Export changes refresh lockfile metadata without re-resolving dependencies.
+local function getSourceExportsUpdates(lock: Lockfile, rootDirectory: string): ({ [string]: ExportsUpdate }?, string?)
+	local updates: { [string]: ExportsUpdate } = {}
+	for key, pkg in lock.packages do
+		if pkg.sourceKind == "path" or pkg.sourceKind == "github" then
+			local expectedInstallPath, sourceReason, expectedExports =
+				expectedSourceInstallPath(key, pkg, rootDirectory)
+			if expectedInstallPath == nil then
+				return nil, sourceReason
+			end
+			if pkg.installPath ~= expectedInstallPath then
+				return nil, `package import root changed: {key}`
+			end
+			if not manifest.exportsEqual(pkg.exports, expectedExports) then
+				updates[key] = { exports = expectedExports }
+			end
+		end
+	end
+	return updates, nil
 end
 
 local function satisfiesManifest(
 	lock: Lockfile,
 	rootManifest: manifest.ProjectManifest,
 	rootDirectory: string,
-	excludeDev: boolean
+	excludeDev: boolean,
+	ignoreSourceExports: boolean?
 ): (boolean, string?)
 	if lock.version ~= 5 then
 		return false, "lockfile version changed"
@@ -369,12 +439,16 @@ local function satisfiesManifest(
 				return false, `registry store path changed: {key}`
 			end
 		elseif pkg.sourceKind == "path" or pkg.sourceKind == "github" then
-			local expectedInstallPath, sourceReason = expectedSourceInstallPath(key, pkg, rootDirectory)
+			local expectedInstallPath, sourceReason, expectedExports =
+				expectedSourceInstallPath(key, pkg, rootDirectory)
 			if expectedInstallPath == nil then
 				return false, sourceReason
 			end
 			if pkg.installPath ~= expectedInstallPath then
 				return false, `package import root changed: {key}`
+			end
+			if not ignoreSourceExports and not manifest.exportsEqual(pkg.exports, expectedExports) then
+				return false, `package exports changed: {key}`
 			end
 		end
 	end
@@ -423,4 +497,7 @@ return {
 	isSameSource = isSameSource,
 	getReachablePackageKeys = getReachablePackageKeys,
 	serializeOverrides = serializeOverrides,
+	withExports = withExports,
+	getSourceExportsUpdates = getSourceExportsUpdates,
+	writeFile = writeFile,
 }
