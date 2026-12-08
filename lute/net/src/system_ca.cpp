@@ -2,6 +2,8 @@
 
 #include "curl/curl.h"
 
+#include <cstdlib>
+
 #if defined(__linux__)
 #include <sys/stat.h>
 #endif
@@ -44,8 +46,37 @@ const char* findPath(const char* const* paths, size_t count, bool wantDir)
 } // namespace
 #endif
 
+namespace
+{
+
+const char* nonEmptyEnv(const char* name)
+{
+    const char* value = std::getenv(name);
+    return value && *value ? value : nullptr;
+}
+
+bool applyEnvCA(CURL* curl)
+{
+    const char* cafile = nonEmptyEnv("CURL_CA_BUNDLE");
+    if (!cafile)
+        cafile = nonEmptyEnv("SSL_CERT_FILE");
+    const char* capath = nonEmptyEnv("SSL_CERT_DIR");
+
+    if (cafile)
+        curl_easy_setopt(curl, CURLOPT_CAINFO, cafile);
+    if (capath)
+        curl_easy_setopt(curl, CURLOPT_CAPATH, capath);
+
+    return cafile || capath;
+}
+
+} // namespace
+
 void applySystemCA(CURL* curl)
 {
+    if (applyEnvCA(curl))
+        return;
+
 #if defined(_WIN32)
     curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
 #elif defined(__APPLE__)
