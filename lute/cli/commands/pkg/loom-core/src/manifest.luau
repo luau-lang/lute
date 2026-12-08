@@ -10,6 +10,8 @@ export type PathDependencySpec = {
 	-- normalized absolute path resolved from the declaring manifest, everything
 	-- after parsing uses this
 	read directory: string,
+	-- A publish-only registry requirement
+	read version: string?,
 }
 
 export type GitHubDependencySpec = {
@@ -18,6 +20,8 @@ export type GitHubDependencySpec = {
 	read source: string,
 	read rev: string,
 	read target: string?,
+	-- A publish-only registry requirement
+	read version: string?,
 }
 
 export type RegistryDependencySpec = {
@@ -37,6 +41,14 @@ export type PackageManifest = {
 	-- must be included
 	read name: string?,
 	read version: string?,
+	read contentRoot: string?,
+	-- Optional path to specify a readme, if missing tries readme at pkg.luau directory
+	-- or assumes no readme.
+	read readme: string?,
+	read metadata: { [any]: any }?,
+	-- Publish filters relative to contentRoot. Positive patterns include files;
+	-- patterns prefixed with ! exclude them.
+	read files: { string }?,
 	read dependencies: { [string]: DependencySpec },
 	read devDependencies: { [string]: DependencySpec },
 }
@@ -88,6 +100,58 @@ local function parseTarget(target: unknown, name: string, sectionName: string): 
 	})
 end
 
+local function normalizePackagePath(value: unknown, field: string): path.Path
+	assert(typeof(value) == "string" and #value > 0, `Expected '{field}' to be a non-empty string`)
+	assert(not path.isAbsolute(value), `'{field}' must be relative to the package directory`)
+
+	local normalized = path.normalize(value)
+	assert(normalized.parts[1] ~= "..", `'{field}' must stay inside the package directory`)
+	return normalized
+end
+
+local function parseContentRoot(contentRoot: unknown): string?
+	if contentRoot == nil then
+		return nil
+	end
+
+	local normalized = normalizePackagePath(contentRoot, "content_root")
+	if #normalized.parts == 0 then
+		return nil
+	end
+	return path.format(normalized)
+end
+
+local function parseReadme(readme: unknown): string?
+	if readme == nil then
+		return nil
+	end
+
+	assert(typeof(readme) == "string" and #readme > 0, "Expected 'readme' to be a non-empty string")
+	assert(not path.isAbsolute(readme), "'readme' must be relative to the package directory")
+	return path.format(path.normalize(readme))
+end
+
+local function parseFiles(files: unknown): { string }?
+	if files == nil then
+		return nil
+	end
+
+	assert(typeof(files) == "table", "Expected 'files' field in package manifest to be an array of strings")
+	local patterns = files :: { [number]: unknown }
+	local length = 0
+	for index, pattern in patterns do
+		assert(
+			typeof(index) == "number" and index >= 1 and index % 1 == 0 and typeof(pattern) == "string",
+			"Expected 'files' field in package manifest to be an array of strings"
+		)
+		length += 1
+	end
+	for index = 1, length do
+		assert(patterns[index] ~= nil, "Expected 'files' field in package manifest to be an array of strings")
+	end
+	return table.freeze(table.clone(patterns :: { string }))
+end
+
 local function parseDependencyMap(
 	raw: any,
 	sectionName: string,
@@ -121,6 +185,10 @@ local function parseDependencyMap(
 			spec.source ~= nil and typeof(spec.source) == "string",
 			`Expected 'source' field in dependency spec for '{name}' in {sectionName}`
 		)
+		assert(
+			spec.version == nil or typeof(spec.version) == "string",
+			`Optional 'version' field in dependency spec for '{name}' in {sectionName} expected to be a string`
+		)
 		if spec.sourceKind == "path" then
 			assert(
 				spec.target == nil,
@@ -131,6 +199,7 @@ local function parseDependencyMap(
 				sourceKind = "path" :: "path",
 				source = spec.source,
 				directory = path.format(path.resolve(manifestDirectory, spec.source)),
+				version = spec.version,
 			})
 		elseif spec.sourceKind == "github" then
 			assert(typeof(spec.rev) == "string", `Expected 'rev' field for github dependency '{name}' in {sectionName}`)
@@ -140,6 +209,7 @@ local function parseDependencyMap(
 				source = spec.source,
 				rev = spec.rev,
 				target = parseTarget(spec.target, name, sectionName),
+				version = spec.version,
 			})
 		elseif spec.sourceKind == "registry" then
 			assert(
@@ -173,12 +243,15 @@ local function parseManifest(t: unknown, manifestDirectory: string): ProjectMani
 
 	local pkg = t.package
 
-	assert(pkg.name == nil or typeof(pkg.name) == "string", "Expected 'name' field in package manifest")
+	assert(
+		pkg.name == nil or (typeof(pkg.name) == "string" and #pkg.name > 0),
+		"Expected 'name' field in package manifest to be a non-empty string"
+	)
 	-- FIXME(Luau): Luau currently refines `pkg` to have `version` based on this check, but
 	-- also produces a type error for the access _in_ the condition without the cast here.
 	assert(
-		(pkg :: any).version == nil or typeof((pkg :: any).version) == "string",
-		"Expected 'version' field in package manifest"
+		(pkg :: any).version == nil or (typeof((pkg :: any).version) == "string" and #(pkg :: any).version > 0),
+		"Expected 'version' field in package manifest to be a non-empty string"
 	)
 
 	local hasName = pkg.name ~= nil
@@ -186,6 +259,14 @@ local function parseManifest(t: unknown, manifestDirectory: string): ProjectMani
 	assert(
 		hasName == hasVersion,
 		"Package manifest must specify both 'name' and 'version', or neither for a virtual package"
+	)
+	local contentRoot = parseContentRoot((pkg :: any).content_root)
+	local readme = parseReadme((pkg :: any).readme)
+	local files = parseFiles((pkg :: any).files)
+	local metadata = (pkg :: any).metadata
+	assert(
+		metadata == nil or typeof(metadata) == "table",
+		"Expected 'metadata' field in package manifest to be a table"
 	)
 
 	local dependencies = parseDependencyMap((pkg :: any).dependencies, "dependencies", manifestDirectory)
@@ -205,6 +286,10 @@ local function parseManifest(t: unknown, manifestDirectory: string): ProjectMani
 
 	return table.freeze({
 		package = table.freeze({
+			contentRoot = contentRoot,
+			readme = readme,
+			metadata = metadata,
+			files = files,
 			name = pkg.name,
 			version = pkg.version,
 			dependencies = dependencies,
@@ -220,8 +305,14 @@ local function parseFile(manifestPath: string): ProjectManifest
 	return parseManifest(manifestTable, path.dirname(path.format(path.resolve(manifestPath))))
 end
 
+local function parseString(contents: string): ProjectManifest
+	local manifestTable = luau.load(luau.compile(contents))()
+	return parseManifest(manifestTable, ".")
+end
+
 return {
 	isSourceKind = isSourceKind,
 	parseSourceKind = parseSourceKind,
 	parseFile = parseFile,
+	parseString = parseString,
 }

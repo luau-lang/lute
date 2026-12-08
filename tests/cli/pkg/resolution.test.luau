@@ -32,7 +32,7 @@ local function writeConfig(
 	local registrySection = if registryUrl then `\n\tregistry = "{registryUrl}",` else ""
 
 	fs.writeStringToFile(
-		path.join(dir, "loom.config.luau"),
+		path.join(dir, "pkg.luau"),
 		`return \{\n\tpackage = \{\n\t\tname = "{name}",\n\t\tversion = "0.0.0",\n{sections},\n\t},{overridesSection}{registrySection}\n}\n`
 	)
 end
@@ -51,6 +51,8 @@ local function req(name: string, constraintStr: string): solver.Requirement
 	return table.freeze({
 		name = name,
 		constraint = parser.parseConstraint(constraintStr),
+		requiredBy = nil,
+		aliasedAs = nil,
 	})
 end
 
@@ -89,6 +91,49 @@ test.suite("RegistryResolution", function(suite)
 		assert.neq(lock.dependencies.citrus, nil)
 		assert.eq(lock.dependencies.citrus, "citrus@1.3.0")
 		assert.neq(lock.packages["citrus@1.3.0"], nil)
+	end)
+
+	suite:case("skipsHistoricalVersionsWithInvalidDependencyConstraints", function(assert)
+		local instance = server.serve({
+			port = 0,
+			handler = function(req: server.ReceivedRequest): server.ServerResponse
+				assert.eq(req.path, "/api/v1/package-index/citrus")
+				return {
+					status = 200,
+					body = [[
+[
+	{
+		"name":"citrus",
+		"version":"0.1.18",
+		"yanked":false,
+		"dependencies":[{"name":"historical-dependency","versionRequirement":"master"}]
+	},
+	{"name":"citrus","version":"0.1.20","yanked":false,"dependencies":[]}
+]
+]],
+				}
+			end,
+		})
+
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "0.1.20",
+			},]],
+			nil,
+			nil,
+			`http://{instance.hostname}:{instance.port}`
+		)
+
+		local lock = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(lock.dependencies.citrus, "citrus@0.1.20")
+
+		instance.close()
 	end)
 
 	suite:case("lockfileEntryHasCorrectShape", function(assert)
@@ -226,6 +271,92 @@ test.suite("RegistryResolution", function(suite)
 		assert.eq(lock.packages["lemon@1.0.0"].dependencies.citrus, "citrus@2.1.0")
 	end)
 
+	suite:case("keepsMajorVersionSlotsWhenStitchingLockfileEdges", function(assert)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lemon = {
+				sourceKind = "registry",
+				source = "lemon",
+				version = "^1.0.0",
+			},
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]]
+		)
+
+		local universe: solver.Universe = {
+			lemon = {
+				namedVersion("lemon", "1.0.0", { citrus = req("citrus", "^0.5.0") }),
+			},
+			citrus = {
+				namedVersion("citrus", "1.2.0"),
+				namedVersion("citrus", "0.5.1"),
+			},
+		}
+
+		local lock = resolution.resolve(path.format(workingDirectory), universe)
+
+		assert.neq(lock.packages["citrus@1.2.0"], nil)
+		assert.neq(lock.packages["citrus@0.5.1"], nil)
+		assert.eq(lock.dependencies.citrus, "citrus@1.2.0")
+		assert.eq(lock.packages["lemon@1.0.0"].dependencies.citrus, "citrus@0.5.1")
+	end)
+
+	suite:case("keepsMajorVersionSlotsForDeferredPathPackageEdges", function(assert)
+		local registryUrl = "https://registry.example.com"
+		local libDirectory = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDirectory)
+		writeConfig(
+			libDirectory,
+			"lib",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^0.5.0",
+			},]],
+			nil,
+			nil,
+			registryUrl
+		)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			registryUrl
+		)
+
+		local universe: solver.Universe = {
+			citrus = {
+				namedVersion("citrus", "1.2.0"),
+				namedVersion("citrus", "0.5.1"),
+			},
+		}
+
+		local lock = resolution.resolve(path.format(workingDirectory), universe)
+
+		assert.eq(lock.dependencies.citrus, "citrus@1.2.0")
+		assert.eq(lock.packages.lib.dependencies.citrus, "citrus@0.5.1")
+	end)
+
 	suite:case("registryAliasesUseSourceAsThePackageName", function(assert)
 		writeConfig(
 			workingDirectory,
@@ -307,7 +438,7 @@ test.suite("RegistryResolution", function(suite)
 		)
 
 		assert.throwsWith(
-			"No registry configured for package 'citrus'. Add a 'registry' field to your loom.config.luau.",
+			"No registry configured for package 'citrus'. Add a 'registry' field to your pkg.luau.",
 			function()
 				resolution.resolve(path.format(workingDirectory), nil)
 			end
@@ -377,7 +508,7 @@ test.suite("RegistryResolution", function(suite)
 		local libDir = path.join(workingDirectory, "lib")
 		fs.createDirectory(libDir)
 		fs.writeStringToFile(
-			path.join(libDir, "loom.config.luau"),
+			path.join(libDir, "pkg.luau"),
 			[[return {
 	package = {
 		name = "lib",
@@ -626,12 +757,101 @@ test.suite("RegistryResolution", function(suite)
 
 		resolution.resolve(path.format(workingDirectory), universe)
 
-		local lockfilePath = path.join(workingDirectory, "loom.lock.luau")
+		local lockfilePath = path.join(workingDirectory, "pkg.lock.luau")
 		assert.that(fs.exists(lockfilePath))
 
 		local content = fs.readFileToString(lockfilePath)
 		assert.strContains(content, '"registry"')
 		assert.strContains(content, "citrus@1.0.0")
+	end)
+end)
+
+test.suite("SourcePackageImportRoots", function(suite)
+	suite:beforeEach(function()
+		if fs.exists(workingDirectory) then
+			fs.removeDirectory(workingDirectory, { recursive = true })
+		end
+		fs.createDirectory(workingDirectory)
+	end)
+
+	suite:case("usesPathPackageContentRootAndInvalidatesItsOldImportRoot", function(assert)
+		local libDirectory = path.join(workingDirectory, "lib")
+		fs.createDirectory(path.join(libDirectory, "src"), { makeParents = true })
+		fs.createDirectory(path.join(libDirectory, "alternate"), { makeParents = true })
+		fs.writeStringToFile(
+			path.join(libDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "lib",
+		version = "1.0.0",
+		content_root = "src",
+		dependencies = {},
+	},
+}
+]]
+		)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},]]
+		)
+
+		local first = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(first.packages.lib.installPath, "lib/src")
+
+		fs.writeStringToFile(
+			path.join(libDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "lib",
+		version = "1.0.0",
+		content_root = "alternate",
+		dependencies = {},
+	},
+}
+]]
+		)
+		local refreshed = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(refreshed.packages.lib.installPath, "lib/alternate")
+	end)
+
+	suite:case("rejectsMissingPathPackageContentRoot", function(assert)
+		local libDirectory = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDirectory)
+		fs.writeStringToFile(
+			path.join(libDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "lib",
+		version = "1.0.0",
+		content_root = "missing",
+		dependencies = {},
+	},
+}
+]]
+		)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},]]
+		)
+
+		assert.throwsWith(
+			`Package 'lib' content root is not a directory: {path.format(path.join(libDirectory, "missing"))}`,
+			function()
+				resolution.resolve(path.format(workingDirectory), nil)
+			end
+		)
 	end)
 end)
 
@@ -966,7 +1186,7 @@ test.suite("DevDependencies", function(suite)
 		end)
 	end)
 
-	suite:case("lockfileVersionIsFour", function(assert)
+	suite:case("lockfileVersionIsFive", function(assert)
 		local devDir = path.join(workingDirectory, "testlib")
 		fs.createDirectory(devDir)
 		writeConfig(devDir, "testlib", "")
@@ -984,9 +1204,9 @@ test.suite("DevDependencies", function(suite)
 
 		resolution.resolve(path.format(workingDirectory), nil)
 
-		local lockfilePath = path.join(workingDirectory, "loom.lock.luau")
+		local lockfilePath = path.join(workingDirectory, "pkg.lock.luau")
 		local content = fs.readFileToString(lockfilePath)
-		assert.strContains(content, "version = 4")
+		assert.strContains(content, "version = 5")
 	end)
 end)
 
@@ -1275,7 +1495,7 @@ test.suite("LockfileReuse", function(suite)
 		fs.createDirectory(libDir)
 
 		local function writeLibConfig(registryUrl: string)
-			fs.writeStringToFile(path.join(libDir, "loom.config.luau"), [[return {
+			fs.writeStringToFile(path.join(libDir, "pkg.luau"), [[return {
 	package = {
 		name = "lib",
 		version = "0.0.0",
@@ -1324,7 +1544,7 @@ test.suite("LockfileReuse", function(suite)
 		fs.createDirectory(libDir)
 
 		local function writeLibConfig(version: string)
-			fs.writeStringToFile(path.join(libDir, "loom.config.luau"), [[return {
+			fs.writeStringToFile(path.join(libDir, "pkg.luau"), [[return {
 	package = {
 		name = "lib",
 		version = "0.0.0",
@@ -1824,7 +2044,7 @@ test.suite("Overrides", function(suite)
 		})
 		local registryUrl = `http://{instance.hostname}:{instance.port}`
 
-		fs.writeStringToFile(path.join(workingDirectory, "loom.config.luau"), [[return {
+		fs.writeStringToFile(path.join(workingDirectory, "pkg.luau"), [[return {
 	package = {
 		name = "root",
 		version = "0.0.0",
@@ -2146,7 +2366,7 @@ test.suite("Overrides", function(suite)
 		assert.eq((lock.overrides :: any).citrus, "2.0.0")
 	end)
 
-	suite:case("lockfileVersionIsFourWithOverrides", function(assert)
+	suite:case("lockfileVersionIsFiveWithOverrides", function(assert)
 		writeConfig(
 			workingDirectory,
 			"root",
@@ -2174,7 +2394,7 @@ test.suite("Overrides", function(suite)
 		}
 
 		local lock = resolution.resolve(path.format(workingDirectory), universe)
-		assert.eq(lock.version, 4)
+		assert.eq(lock.version, 5)
 	end)
 
 	suite:case("reResolvesWhenOverrideAdded", function(assert)
@@ -2324,7 +2544,7 @@ test.suite("Overrides", function(suite)
 
 	suite:case("shorthandStringSyntaxParsesAsRegistryDep", function(assert)
 		fs.writeStringToFile(
-			path.join(workingDirectory, "loom.config.luau"),
+			path.join(workingDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		name = "root",
@@ -2355,7 +2575,7 @@ test.suite("Overrides", function(suite)
 
 	suite:case("registryUrlStoredInLockfile", function(assert)
 		fs.writeStringToFile(
-			path.join(workingDirectory, "loom.config.luau"),
+			path.join(workingDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		name = "root",
@@ -2384,7 +2604,7 @@ test.suite("Overrides", function(suite)
 
 	suite:case("reResolvesWhenRegistryUrlChanges", function(assert)
 		fs.writeStringToFile(
-			path.join(workingDirectory, "loom.config.luau"),
+			path.join(workingDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		name = "root",
@@ -2414,7 +2634,7 @@ test.suite("Overrides", function(suite)
 
 		-- Change registry URL — should trigger re-resolution
 		fs.writeStringToFile(
-			path.join(workingDirectory, "loom.config.luau"),
+			path.join(workingDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		name = "root",
@@ -2493,7 +2713,7 @@ test.suite("Overrides", function(suite)
 
 	suite:case("reResolvesWhenRegistrySourceChanges", function(assert)
 		fs.writeStringToFile(
-			path.join(workingDirectory, "loom.config.luau"),
+			path.join(workingDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		name = "root",
@@ -2520,7 +2740,7 @@ test.suite("Overrides", function(suite)
 
 		-- Change source — should trigger re-resolution
 		fs.writeStringToFile(
-			path.join(workingDirectory, "loom.config.luau"),
+			path.join(workingDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		name = "root",
@@ -2559,7 +2779,7 @@ test.suite("Overrides", function(suite)
 		fs.createDirectory(devToolDirectory, { makeParents = true })
 
 		fs.writeStringToFile(
-			path.join(workingDirectory, "loom.config.luau"),
+			path.join(workingDirectory, "pkg.luau"),
 			[[local workspace = require("./workspace")
 return {
 	common = workspace.common,
@@ -2575,7 +2795,7 @@ return {
 			[[return { common = table.freeze({ version = "1.0.0" }) }]]
 		)
 		fs.writeStringToFile(
-			path.join(appleDirectory, "loom.config.luau"),
+			path.join(appleDirectory, "pkg.luau"),
 			[[local root = require("../../workspace")
 return {
 	package = {
@@ -2591,7 +2811,7 @@ return {
 }]]
 		)
 		fs.writeStringToFile(
-			path.join(coreDirectory, "loom.config.luau"),
+			path.join(coreDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		name = "core",
@@ -2603,7 +2823,7 @@ return {
 }]]
 		)
 		fs.writeStringToFile(
-			path.join(devToolDirectory, "loom.config.luau"),
+			path.join(devToolDirectory, "pkg.luau"),
 			[[return { package = { name = "dev-tool", version = "1.0.0" } }]]
 		)
 
@@ -2627,7 +2847,7 @@ return {
 		local appleDirectory = path.join(workingDirectory, "repository", "modules", "apple")
 		fs.createDirectory(appleDirectory, { makeParents = true })
 		fs.writeStringToFile(
-			path.join(workingDirectory, "loom.config.luau"),
+			path.join(workingDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		dependencies = {
@@ -2640,7 +2860,7 @@ return {
 }]]
 		)
 		fs.writeStringToFile(
-			path.join(appleDirectory, "loom.config.luau"),
+			path.join(appleDirectory, "pkg.luau"),
 			[[return { package = { name = "apple", version = "1.0.0" } }]]
 		)
 
@@ -2661,7 +2881,7 @@ return {
 		fs.createDirectory(helperDirectory, { makeParents = true })
 
 		fs.writeStringToFile(
-			path.join(workingDirectory, "loom.config.luau"),
+			path.join(workingDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		dependencies = {
@@ -2674,7 +2894,7 @@ return {
 }]]
 		)
 		fs.writeStringToFile(
-			path.join(toolkitDirectory, "loom.config.luau"),
+			path.join(toolkitDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		name = "toolkit",
@@ -2686,7 +2906,7 @@ return {
 }]]
 		)
 		fs.writeStringToFile(
-			path.join(helperDirectory, "loom.config.luau"),
+			path.join(helperDirectory, "pkg.luau"),
 			[[return { package = { name = "helper", version = "1.0.0" } }]]
 		)
 
@@ -2701,7 +2921,7 @@ return {
 		fs.createDirectory(appleDirectory, { makeParents = true })
 
 		fs.writeStringToFile(
-			path.join(workingDirectory, "loom.config.luau"),
+			path.join(workingDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		name = "root",
@@ -2712,10 +2932,7 @@ return {
 	},
 }]]
 		)
-		fs.writeStringToFile(
-			path.join(appleDirectory, "loom.config.luau"),
-			[[return { package = { dependencies = {} } }]]
-		)
+		fs.writeStringToFile(path.join(appleDirectory, "pkg.luau"), [[return { package = { dependencies = {} } }]])
 
 		assert.throwsWith(
 			"'apple' points at a virtual package, which cannot be depended on; point at one of its packages' directories instead (for GitHub, set 'target')",
@@ -2732,7 +2949,7 @@ return {
 		fs.createDirectory(bananaDirectory, { makeParents = true })
 
 		fs.writeStringToFile(
-			path.join(workingDirectory, "loom.config.luau"),
+			path.join(workingDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		dependencies = {
@@ -2743,11 +2960,11 @@ return {
 }]]
 		)
 		fs.writeStringToFile(
-			path.join(appleDirectory, "loom.config.luau"),
+			path.join(appleDirectory, "pkg.luau"),
 			[[return { package = { name = "apple", version = "1.0.0" } }]]
 		)
 		fs.writeStringToFile(
-			path.join(bananaDirectory, "loom.config.luau"),
+			path.join(bananaDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		name = "banana",
@@ -2771,7 +2988,7 @@ return {
 		fs.createDirectory(bananaDirectory, { makeParents = true })
 
 		fs.writeStringToFile(
-			path.join(workingDirectory, "loom.config.luau"),
+			path.join(workingDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		dependencies = {
@@ -2784,11 +3001,11 @@ return {
 }]]
 		)
 		fs.writeStringToFile(
-			path.join(appleDirectory, "loom.config.luau"),
+			path.join(appleDirectory, "pkg.luau"),
 			[[return { package = { name = "apple", version = "1.0.0" } }]]
 		)
 		fs.writeStringToFile(
-			path.join(bananaDirectory, "loom.config.luau"),
+			path.join(bananaDirectory, "pkg.luau"),
 			[[return {
 	package = {
 		name = "banana",

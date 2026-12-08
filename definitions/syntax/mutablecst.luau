@@ -115,15 +115,6 @@ export type CstExprConstantNumber = {
 	token: CstToken<string>,
 }
 
---- An integer literal node.
-export type CstExprConstantInteger = {
-	location: Span,
-	kind: "expr",
-	tag: "integer",
-	value: number,
-	token: CstToken<string>,
-}
-
 --- A string literal node.
 export type CstExprConstantString = {
 	location: Span,
@@ -317,6 +308,9 @@ export type CstExprTypeAssertion = {
 --- An `elseif` clause in an if-else expression.
 export type CstElseIfExpr = {
 	elseIfKeyword: CstToken<"elseif">,
+	localKeyword: CstToken<"local" | "const">?,
+	conditionLocal: CstLocal?,
+	equals: CstToken<"=">?,
 	condition: CstExpr,
 	thenKeyword: CstToken<"then">,
 	thenExpr: CstExpr,
@@ -328,6 +322,9 @@ export type CstExprIfElse = {
 	kind: "expr",
 	tag: "conditional",
 	ifKeyword: CstToken<"if">,
+	localKeyword: CstToken<"local" | "const">?,
+	conditionLocal: CstLocal?,
+	equals: CstToken<"=">?,
 	condition: CstExpr,
 	thenKeyword: CstToken<"then">,
 	thenExpr: CstExpr,
@@ -342,7 +339,6 @@ export type CstExpr =
 	| CstExprConstantNil
 	| CstExprConstantBool
 	| CstExprConstantNumber
-	| CstExprConstantInteger
 	| CstExprConstantString
 	| CstExprLocal
 	| CstExprGlobal
@@ -380,6 +376,9 @@ export type CstStatDo = {
 --- An `elseif` clause in an if statement.
 export type CstElseIfStat = {
 	elseIfKeyword: CstToken<"elseif">,
+	localKeyword: CstToken<"local" | "const">?,
+	conditionLocal: CstLocal?,
+	equals: CstToken<"=">?,
 	condition: CstExpr,
 	thenKeyword: CstToken<"then">,
 	thenBlock: CstStatBlock,
@@ -391,6 +390,9 @@ export type CstStatIf = {
 	kind: "stat",
 	tag: "conditional",
 	ifKeyword: CstToken<"if">,
+	localKeyword: CstToken<"local" | "const">?,
+	conditionLocal: CstLocal?,
+	equals: CstToken<"=">?,
 	condition: CstExpr,
 	thenKeyword: CstToken<"then">,
 	thenBlock: CstStatBlock,
@@ -456,6 +458,8 @@ export type CstStatLocal = {
 	location: Span,
 	kind: "stat",
 	tag: "local",
+	isExported: boolean,
+	exportKeyword: CstToken<"export">?,
 	localKeyword: CstToken<"local">,
 	variables: CstPunctuated<CstLocal>,
 	equals: CstToken<"=">?,
@@ -467,6 +471,8 @@ export type CstStatConst = {
 	location: Span,
 	kind: "stat",
 	tag: "const",
+	isExported: boolean,
+	exportKeyword: CstToken<"export">?,
 	constKeyword: CstToken<"const">,
 	variables: CstPunctuated<CstLocal>,
 	equals: CstToken<"=">?,
@@ -541,12 +547,12 @@ export type CstStatFunction = {
 	func: CstExprFunction,
 }
 
---- A `local function` declaration statement node.
+--- A `local function`, `const function`, or `export function` declaration statement node.
 export type CstStatLocalFunction = {
 	location: Span,
 	kind: "stat",
 	tag: "localfunction",
-	localKeyword: CstToken<"local">,
+	modifierKeyword: CstToken<"const" | "local" | "export">,
 	name: CstLocal,
 	func: CstExprFunction,
 }
@@ -708,6 +714,7 @@ export type CstTypeArray = {
 
 --- A computed-key indexer entry in a table type (e.g., `[K]: V`).
 export type CstTableTypeItemIndexer = {
+	location: Span,
 	kind: "indexer",
 	access: CstToken<"read" | "write">?,
 	indexerOpen: CstToken<"[">,
@@ -720,6 +727,7 @@ export type CstTableTypeItemIndexer = {
 
 --- A named property entry in a table type (e.g., `key: T`).
 export type CstTableTypeItemProperty = {
+	location: Span,
 	kind: "property",
 	access: CstToken<"read" | "write">?,
 	indexerOpen: CstToken<"[">?,

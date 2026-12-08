@@ -114,15 +114,6 @@ export type CstExprConstantNumber = {
 	read token: CstToken<string>,
 }
 
---- An integer literal node.
-export type CstExprConstantInteger = {
-	read location: Span,
-	read kind: "expr",
-	read tag: "integer",
-	read value: number,
-	read token: CstToken<string>,
-}
-
 --- A string literal node.
 export type CstExprConstantString = {
 	read location: Span,
@@ -347,7 +338,6 @@ export type CstExpr =
 	| CstExprConstantNil
 	| CstExprConstantBool
 	| CstExprConstantNumber
-	| CstExprConstantInteger
 	| CstExprConstantString
 	| CstExprLocal
 	| CstExprGlobal
@@ -467,6 +457,8 @@ export type CstStatLocal = {
 	read location: Span,
 	read kind: "stat",
 	read tag: "local",
+	read isExported: boolean,
+	read exportKeyword: CstToken<"export">?,
 	read localKeyword: CstToken<"local">,
 	read variables: CstPunctuated<CstLocal>,
 	read equals: CstToken<"=">?,
@@ -478,6 +470,8 @@ export type CstStatConst = {
 	read location: Span,
 	read kind: "stat",
 	read tag: "const",
+	read isExported: boolean,
+	read exportKeyword: CstToken<"export">?,
 	read constKeyword: CstToken<"const">,
 	read variables: CstPunctuated<CstLocal>,
 	read equals: CstToken<"=">?,
@@ -552,12 +546,12 @@ export type CstStatFunction = {
 	read func: CstExprFunction,
 }
 
---- A `local function` declaration statement node.
+--- A `local function`, `const function`, or `export function` declaration statement node.
 export type CstStatLocalFunction = {
 	read location: Span,
 	read kind: "stat",
 	read tag: "localfunction",
-	read localKeyword: CstToken<"local">,
+	read modifierKeyword: CstToken<"const" | "local" | "export">,
 	read name: CstLocal,
 	read func: CstExprFunction,
 }
@@ -719,6 +713,7 @@ export type CstTypeArray = {
 
 --- A computed-key indexer entry in a table type (e.g., `[K]: V`).
 export type CstTableTypeItemIndexer = {
+	read location: Span,
 	read kind: "indexer",
 	read access: CstToken<"read" | "write">?,
 	read indexerOpen: CstToken<"[">,
@@ -731,6 +726,7 @@ export type CstTableTypeItemIndexer = {
 
 --- A named property entry in a table type (e.g., `key: T`).
 export type CstTableTypeItemProperty = {
+	read location: Span,
 	read kind: "property",
 	read access: CstToken<"read" | "write">?,
 	read indexerOpen: CstToken<"[">?,

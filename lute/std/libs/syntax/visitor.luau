@@ -43,7 +43,6 @@ export type Visitor = {
 	visitExprConstantString: (types.CstExprConstantString) -> boolean,
 	visitExprConstantBool: (types.CstExprConstantBool) -> boolean,
 	visitExprConstantNumber: (types.CstExprConstantNumber) -> boolean,
-	visitExprConstantInteger: (types.CstExprConstantInteger) -> boolean,
 	visitExprLocal: (types.CstExprLocal) -> boolean,
 	visitExprGlobal: (types.CstExprGlobal) -> boolean,
 	visitExprCall: (types.CstExprCall) -> boolean,
@@ -88,6 +87,11 @@ export type Visitor = {
 	visitAttribute: (types.CstAttribute) -> boolean,
 }
 
+export type CreateOptions = {
+	--- Whether the `...End` callbacks, which run after a node's children, call `visit`. Defaults to true.
+	visitOnEnd: boolean?,
+}
+
 local function alwaysVisit(...: types.CstNode)
 	return true
 end
@@ -124,7 +128,6 @@ local defaultVisitor: Visitor = {
 	visitExprConstantString = alwaysVisit,
 	visitExprConstantBool = alwaysVisit,
 	visitExprConstantNumber = alwaysVisit,
-	visitExprConstantInteger = alwaysVisit,
 	visitExprEnd = alwaysVisit :: (types.CstNode) -> (),
 	visitExprLocal = alwaysVisit,
 	visitExprGlobal = alwaysVisit,
@@ -297,6 +300,10 @@ end
 
 local function visitLocalStatement(node: types.CstStatLocal, visitor: Visitor)
 	if visitor.visitStatLocalDeclaration(node) then
+		if node.isExported and node.exportKeyword then
+			visitToken(node.exportKeyword, visitor)
+		end
+
 		visitToken(node.localKeyword, visitor)
 		visitPunctuated(node.variables, visitor, visitLocal)
 		if node.equals then
@@ -310,6 +317,9 @@ end
 
 local function visitConstStatement(node: types.CstStatConst, visitor: Visitor)
 	if visitor.visitStatConstDeclaration(node) then
+		if node.isExported and node.exportKeyword then
+			visitToken(node.exportKeyword, visitor)
+		end
 		visitToken(node.constKeyword, visitor)
 		visitPunctuated(node.variables, visitor, visitLocal)
 		if node.equals then
@@ -447,12 +457,6 @@ local function visitExprConstantNumber(node: types.CstExprConstantNumber, visito
 	end
 end
 
-local function visitExprConstantInteger(node: types.CstExprConstantInteger, visitor: Visitor)
-	if visitor.visitExprConstantInteger(node) then
-		visitToken(node.token, visitor)
-	end
-end
-
 local function visitExprLocal(node: types.CstExprLocal, visitor: Visitor)
 	if visitor.visitExprLocal(node) then
 		visitor.visitToken(node.token)
@@ -582,7 +586,8 @@ local function visitStatLocalFunction(node: types.CstStatLocalFunction, visitor:
 		for _, attribute in node.func.attributes do
 			visitAttribute(attribute, visitor)
 		end
-		visitToken(node.localKeyword, visitor)
+
+		visitToken(node.modifierKeyword, visitor)
 		visitToken(node.func.functionKeyword, visitor)
 		visitLocal(node.name, visitor)
 		visitExprFunction(node.func, visitor, false, false)
@@ -912,8 +917,6 @@ function visitExpr(expression: types.CstExpr, visitor: Visitor)
 			visitExprConstantBool(expression, visitor)
 		elseif expression.tag == "number" then
 			visitExprConstantNumber(expression, visitor)
-		elseif expression.tag == "integer" then
-			visitExprConstantInteger(expression, visitor)
 		elseif expression.tag == "string" then
 			visitExprConstantString(expression, visitor)
 		elseif expression.tag == "local" then
@@ -1045,14 +1048,18 @@ function visitTypePack(type: types.CstTypePack, visitor: Visitor)
 end
 
 --- Creates a `Visitor` where every callback delegates to `visit`. If `visit` is omitted, all callbacks default to visiting every node.
-local function create(visit: ((types.CstNode) -> boolean)?): Visitor
+--- Set `options.visitOnEnd` to false to stop the `...End` callbacks, which run after a node's children, from calling `visit`.
+local function create(visit: ((types.CstNode) -> boolean)?, options: CreateOptions?): Visitor
 	if visit then
+		local visitEnd = if options and options.visitOnEnd == false
+			then function(_) end
+			else function(node: types.CstNode)
+				visit(node)
+			end
 		return {
 			visitStat = visit,
 			visitStatBlock = visit,
-			visitStatBlockEnd = function(s)
-				visit(s)
-			end,
+			visitStatBlockEnd = visitEnd,
 			visitStatDo = visit,
 			visitStatIf = visit,
 			visitStatWhile = visit,
@@ -1061,21 +1068,13 @@ local function create(visit: ((types.CstNode) -> boolean)?): Visitor
 			visitStatContinue = visit,
 			visitStatReturn = visit,
 			visitStatLocalDeclaration = visit,
-			visitStatLocalDeclarationEnd = function(s)
-				visit(s)
-			end,
+			visitStatLocalDeclarationEnd = visitEnd,
 			visitStatConstDeclaration = visit,
-			visitStatConstDeclarationEnd = function(s)
-				visit(s)
-			end,
+			visitStatConstDeclarationEnd = visitEnd,
 			visitStatFor = visit,
-			visitStatForEnd = function(s)
-				visit(s)
-			end,
+			visitStatForEnd = visitEnd,
 			visitStatForIn = visit,
-			visitStatForInEnd = function(s)
-				visit(s)
-			end,
+			visitStatForInEnd = visitEnd,
 			visitStatAssign = visit,
 			visitStatCompoundAssign = visit,
 			visitStatFunction = visit,
@@ -1085,18 +1084,14 @@ local function create(visit: ((types.CstNode) -> boolean)?): Visitor
 			visitStatExpr = visit,
 
 			visitExpr = visit,
-			visitExprEnd = function(s)
-				visit(s)
-			end,
+			visitExprEnd = visitEnd,
 			visitExprLocal = visit,
 			visitExprGlobal = visit,
 			visitExprCall = visit,
 			visitExprUnary = visit,
 			visitExprBinary = visit,
 			visitExprFunction = visit,
-			visitExprFunctionEnd = function(s)
-				visit(s)
-			end,
+			visitExprFunctionEnd = visitEnd,
 			visitExprInstantiate = visit,
 			visitTableExprItem = visit :: (types.CstTableExprItem) -> boolean,
 			visitExprTable = visit,
@@ -1131,7 +1126,6 @@ local function create(visit: ((types.CstNode) -> boolean)?): Visitor
 			visitExprConstantString = visit,
 			visitExprConstantBool = visit,
 			visitExprConstantNumber = visit,
-			visitExprConstantInteger = visit,
 			visitLocal = visit,
 			visitExprVarargs = visit,
 
@@ -1160,12 +1154,17 @@ local function visit(node: types.CstNode, visitor: Visitor)
 		visitToken(node, visitor)
 	elseif (node :: types.CstTableExprItem).isTableItem then
 		visitTableExprItem(node :: types.CstTableExprItem, visitor)
+	elseif
+		(node :: types.CstTableTypeItem).kind == "indexer" or (node :: types.CstTableTypeItem).kind == "property"
+	then
+		visitTableTypeItem(node :: types.CstTableTypeItem, visitor)
 	else
 		exhaustiveMatch(node.kind)
 	end
 end
 
 --- Creates a `Visitor` where every callback delegates to `visit`. If `visit` is omitted, all callbacks default to visiting every node.
+--- Set `options.visitOnEnd` to false to stop the `...End` callbacks, which run after a node's children, from calling `visit`.
 visitorlib.create = create
 --- Visits all statements in a block.
 visitorlib.visitBlock = visitStatBlock

@@ -67,6 +67,99 @@ test.suite("TableExt", function(suite)
 		assert.eq(a["d"], 5)
 	end)
 
+	suite:case("deepCombine", function(assert)
+		local a = { x = 1, nested = { a = 1, deeper = { keep = true } }, list = { 1, 2 } }
+		local b = { y = 2, nested = { b = 2, deeper = { added = true } }, list = { 3 } }
+		local c = { y = 3, nested = { a = 10 } }
+		local result = tableext.deepCombine(a, b, c)
+
+		-- mutates and returns tbl
+		assert.eq(result, a)
+		-- later tables win, nested tables merge key by key at every level
+		assert.eq(a, {
+			x = 1,
+			y = 3,
+			nested = { a = 10, b = 2, deeper = { keep = true, added = true } },
+			-- arrays replace instead of merging
+			list = { 3 },
+		})
+	end)
+
+	suite:case("deepCombineReplacesWithEmptyTablesAndNonTables", function(assert)
+		local a = { emptied = { a = 1 }, scalar = { a = 1 }, becomesTable = 1, mapToArray = { a = 1 } }
+		tableext.deepCombine(a, { emptied = {}, scalar = 5, becomesTable = { b = 2 }, mapToArray = { 1, 2 } })
+		assert.eq(a, { emptied = {}, scalar = 5, becomesTable = { b = 2 }, mapToArray = { 1, 2 } })
+
+		-- an array in tbl is replaced by a map too
+		local b = { arrayToMap = { 1, 2 } }
+		tableext.deepCombine(b, { arrayToMap = { a = 1 } })
+		assert.eq(b, { arrayToMap = { a = 1 } })
+
+		-- the top level always merges, like combine
+		local c = { a = 1 }
+		tableext.deepCombine(c, {})
+		assert.eq(c, { a = 1 })
+	end)
+
+	suite:case("deepCombineKeyMatrix", function(assert)
+		-- What tbl and the later table hold at the same key: nothing, a non-table, a map or an array
+		local kinds = { "absent", "value", "map", "array" }
+		local samples: { [string]: { [string]: unknown } } = {
+			target = { value = 1, map = { a = 1, shared = 1 }, array = { 1, 2 } },
+			source = { value = 2, map = { b = 2, shared = 2 }, array = { 3 } },
+		}
+		local function copy(value: unknown): unknown
+			return if typeof(value) == "table" then tableext.deepClone(value) else value
+		end
+		local function expected(targetKind: string, sourceKind: string): unknown
+			if sourceKind == "absent" then
+				return samples.target[targetKind]
+			elseif targetKind == "map" and sourceKind == "map" then
+				return { a = 1, b = 2, shared = 2 }
+			end
+			return samples.source[sourceKind]
+		end
+
+		for _, targetKind in kinds do
+			for _, sourceKind in kinds do
+				local tbl: { [string]: unknown } = { key = copy(samples.target[targetKind]) }
+				tableext.deepCombine(tbl, { key = copy(samples.source[sourceKind]) })
+				assert.eq(
+					{ targetKind, sourceKind, tbl.key },
+					{ targetKind, sourceKind, expected(targetKind, sourceKind) }
+				)
+			end
+		end
+	end)
+
+	suite:case("deepCombineDoesNotMutateLaterTables", function(assert)
+		local source = { nested = { a = 1 }, list = { 1 } }
+		local target = {}
+		tableext.deepCombine(target, source)
+		tableext.deepCombine(target, { nested = { b = 2 } })
+
+		assert.eq(target, { nested = { a = 1, b = 2 }, list = { 1 } })
+		assert.eq(source, { nested = { a = 1 }, list = { 1 } })
+		assert.eq(rawequal(target.nested, source.nested), false)
+		assert.eq(rawequal(target.list, source.list), false)
+	end)
+
+	suite:case("isArray", function(assert)
+		assert.eq(tableext.isArray({}), true)
+		assert.eq(tableext.isArray({ 1, 2, 3 }), true)
+		assert.eq(tableext.isArray({ "a", { 1 }, false }), true)
+		assert.eq(tableext.isArray({ [1] = "a", [2] = "b" }), true)
+
+		assert.eq(tableext.isArray({ a = 1 }), false)
+		assert.eq(tableext.isArray({ 1, 2, a = 3 }), false)
+		-- gaps and keys that aren't positive integers
+		assert.eq(tableext.isArray({ [1] = "a", [3] = "c" }), false)
+		assert.eq(tableext.isArray({ [2] = "b", [5] = "e" }), false)
+		assert.eq(tableext.isArray({ [0] = "a" }), false)
+		assert.eq(tableext.isArray({ [1.5] = "a" }), false)
+		assert.eq(tableext.isArray({ [-1] = "a" }), false)
+	end)
+
 	suite:case("keys", function(assert)
 		local a = { a = 1, b = 2, c = 3 }
 		local keys = tableext.keys(a)

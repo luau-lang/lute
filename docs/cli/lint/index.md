@@ -56,10 +56,83 @@ type Config = {
                     options: { [string]: unknown }?,
                     -- Disable a rule
                     off: boolean?,
+                    -- Set to false to make suppression comments not apply to this rule
+                    suppressible: boolean?,
+                },
+            }?,
+            -- Apply lint configuration only to files matching one of the override's paths
+            overrides: {
+                {
+                    -- Array of globs (.gitignore style) that select files for this override
+                    paths: { string },
+                    -- Overrides support the same fields as the top-level lint config
+                    ignores: { string }?,
+                    globals: { [string]: unknown }?,
+                    rulepaths: { [string] }?,
+                    ruleconfigs: {
+                        [RuleName]: {
+                            ignores: { string }?,
+                            severity: ("warning" | "error" | "info" | "hint")?,
+                            options: { [string]: unknown }?,
+                            off: boolean?,
+                        },
+                    }?,
+                    -- Nested overrides apply only to files that match the paths from all overrides in the chain
+                    overrides: { ... }?,
                 },
             }?,
         }?,
     }?,
+}
+```
+
+#### Config Overrides
+
+Use `overrides` to apply lint configuration to specific paths in a repo. Each override has a required `paths` array containing `.gitignore`-style globs. When a file matches any glob in an override's `paths`, that override is applied for that file.
+
+Overrides are evaluated in order and are cumulative. If multiple overrides match a file, later overrides are merged on top of earlier ones.
+
+An override can contain its own `overrides`. A nested override applies only to files that match its own `paths` and the `paths` of every override enclosing it, and is merged after the enclosing override.
+
+Prefer a flat list of overrides where you can. With nesting, working out which settings apply to a file means tracing through every enclosing level.
+
+Merge behavior:
+
+- `ignores`, rule-specific `ignores`, and `rulepaths` are appended.
+- `globals` are shallow-merged, with later values replacing earlier values for the same key.
+- `ruleconfigs` are merged one level per rule. For example, an override can add `severity = "error"` to a rule while preserving that rule's existing `options`.
+
+For example, this config relaxes `unused_variable` in legacy code, makes it an error in actively maintained code, and turns it off in tests. The tests override comes last, so it wins for test files under `src/core`:
+
+```luau
+return {
+    lute = {
+        lint = {
+            ruleconfigs = {
+                unused_variable = { severity = "warning" },
+            },
+            overrides = {
+                {
+                    paths = { "src/legacy/**" },
+                    ruleconfigs = {
+                        unused_variable = { severity = "info" },
+                    },
+                },
+                {
+                    paths = { "src/core/**" },
+                    ruleconfigs = {
+                        unused_variable = { severity = "error" },
+                    },
+                },
+                {
+                    paths = { "**/*.test.luau" },
+                    ruleconfigs = {
+                        unused_variable = { off = true },
+                    },
+                },
+            },
+        },
+    },
 }
 ```
 
@@ -86,6 +159,34 @@ Disables the default lint rules.
 ## Arguments
 
 Path(s) to the Luau file(s) or folders containing Luau files to be linted. Only files with .luau or .lua extensions will be linted.
+
+## Suppression comments
+
+Comments in the linted code can suppress violations of a rule:
+
+- `-- lute-lint-ignore(RULE)` suppresses violations of `RULE` in the statement that follows the comment.
+- `-- lute-lint-report(RULE)` reports violations of `RULE` in the statement that follows the comment, even inside a suppressed scope.
+- `-- lute-lint-global-ignore(RULE)` at the start of a file suppresses violations of `RULE` in the whole file.
+
+To enforce a rule everywhere, set `suppressible = false` in its `ruleconfigs` entry. Suppression comments then do not apply to that rule:
+
+```luau
+return {
+    lute = {
+        lint = {
+            ruleconfigs = {
+                divide_by_zero = { suppressible = false },
+            },
+        },
+    },
+}
+```
+
+## Exit codes
+
+- `0`: No lint violations were found. With `--json`, linting completed, and any violations are in the JSON output.
+- `1`: A lint rule reported a violation. Not used with `--json`.
+- `2`: Linting did not complete: a lint rule errored, a file could not be linted (for example, it does not parse), or a lint rule could not be loaded. `lute lint` still lints everything else and reports all other violations. This code takes precedence over `1`.
 
 ## Examples
 

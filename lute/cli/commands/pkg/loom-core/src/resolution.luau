@@ -10,11 +10,11 @@ local semver = require("./semver")
 local store = require("./store")
 
 local function getManifestPath(directory: string): string
-	return `{directory}/loom.config.luau`
+	return `{directory}/pkg.luau`
 end
 
 local function getLockfilePath(directory: string): string
-	return `{directory}/loom.lock.luau`
+	return `{directory}/pkg.lock.luau`
 end
 
 local function getKey(spec: manifest.DependencySpec): string
@@ -85,7 +85,7 @@ local function resolveDependencySource(spec: manifest.DependencySpec, from: Sour
 				parts = target.parts,
 				absolute = false,
 			}),
-	})
+	} :: manifest.GitHubDependencySpec)
 end
 
 local function fetchSource(spec: manifest.DependencySpec): SourceLocation
@@ -112,16 +112,48 @@ local function fetchSource(spec: manifest.DependencySpec): SourceLocation
 	end
 end
 
-local function getSourceInstallPath(spec: manifest.DependencySpec, rootDirectory: string, selectedPath: string): string
+local function getSourceImportRoot(
+	key: string,
+	selectedDirectory: string,
+	packageManifest: manifest.ProjectManifest
+): string
+	-- manifest has already verified content root does not leave package
+	local contentRoot = packageManifest.package.contentRoot
+	local importRoot = if contentRoot
+		then path.format(path.resolve(selectedDirectory, contentRoot))
+		else selectedDirectory
+	assert(
+		fs.exists(importRoot) and fs.type(importRoot) == "dir",
+		`Package '{key}' content root is not a directory: {importRoot}`
+	)
+	return importRoot
+end
+
+local function getSourceInstallPath(
+	spec: manifest.DependencySpec,
+	rootDirectory: string,
+	location: SourceLocation,
+	importRoot: string
+): string
 	if spec.sourceKind == "path" then
 		return path.posix.format({
-			parts = path.relative(rootDirectory, selectedPath).parts,
+			parts = path.relative(rootDirectory, importRoot).parts,
 			absolute = false,
 		})
 	end
 
 	assert(spec.sourceKind == "github", `Unsupported source kind: {spec.sourceKind} for package {spec.name}`)
-	return store.getGitHubInstallPath(spec.source, spec.rev, spec.target)
+	local checkout = location.checkout
+	assert(checkout ~= nil, `GitHub package '{spec.name}' has no checkout`)
+	local relativeImportRoot = path.relative(checkout.root, importRoot)
+	return store.getGitHubInstallPath(
+		spec.source,
+		spec.rev,
+		path.posix.format({
+			parts = relativeImportRoot.parts,
+			absolute = false,
+		})
+	)
 end
 
 export type ResolveOptions = {
@@ -147,9 +179,11 @@ type ResolutionState = {
 	-- Maps an unqualified registry package name to all source-qualified identities seen for it.
 	registryIdentitiesBySource: { [string]: { [string]: boolean } },
 	rootRegistryAliases: { RootRegistryAlias },
-	unresolvedRegistryDependencies: { [string]: { [string]: string } },
+	-- Requirements are retained until registry resolution so dependency edges can
+	-- target the solver-selected compatibility slot rather than a package name.
+	unresolvedRegistryDependencies: { [string]: { [string]: semver.Requirement } },
 	openDependencies: { [string]: { [string]: string } },
-	unresolvedRegistryDevDependencies: { [string]: { [string]: string } },
+	unresolvedRegistryDevDependencies: { [string]: { [string]: semver.Requirement } },
 	openDevDependencies: { [string]: { [string]: string } },
 	registryUrlByPackage: { [string]: string },
 	memberKeys: { [string]: boolean },
@@ -234,6 +268,7 @@ end
 local function collectSourcePackageDependencies(
 	key: string,
 	location: SourceLocation,
+	dependencyManifest: manifest.ProjectManifest,
 	overrides: { [string]: manifest.DependencySpec },
 	rootRegistryUrl: string?,
 	transitiveDependencies: { [string]: string },
@@ -242,22 +277,14 @@ local function collectSourcePackageDependencies(
 	registryRequirements: { [string]: semver.Requirement },
 	registrySources: { [string]: string },
 	registryIdentitiesBySource: { [string]: { [string]: boolean } },
-	unresolvedRegistryDependencies: { [string]: { [string]: string } },
-	unresolvedRegistryDevDependencies: { [string]: { [string]: string } },
+	unresolvedRegistryDependencies: { [string]: { [string]: semver.Requirement } },
+	unresolvedRegistryDevDependencies: { [string]: { [string]: semver.Requirement } },
 	registryUrlByPackage: { [string]: string }
 )
-	local nestedManifestPath = getManifestPath(location.directory)
-	if not fs.exists(nestedManifestPath) then
-		error(`Package '{key}' does not contain a manifest: {nestedManifestPath}`)
-	end
-
-	local dependencyManifest = manifest.parseFile(nestedManifestPath)
-	assertNotVirtualPackage(key, dependencyManifest)
-
 	local function collectDependencies(
 		dependencies: { [string]: manifest.DependencySpec },
 		targetDependencies: { [string]: string },
-		targetUnresolvedRegistryDependencies: { [string]: { [string]: string } }
+		targetUnresolvedRegistryDependencies: { [string]: { [string]: semver.Requirement } }
 	)
 		for dependencyAlias, dependencySpec in dependencies do
 			local sourceSpec = resolveDependencySource(dependencySpec, location)
@@ -281,18 +308,19 @@ local function collectSourcePackageDependencies(
 					effectiveRegistryUrl
 				)
 
-				registryRequirements[`{key}:{dependencyAlias}`] = {
+				local requirement: semver.Requirement = table.freeze({
 					name = registryPackageName,
 					constraint = semver.parseConstraint(effectiveSpec.version),
 					requiredBy = key,
 					aliasedAs = if dependencyAlias ~= effectiveSpec.name then dependencyAlias else nil,
-				}
+				})
+				registryRequirements[`{key}:{dependencyAlias}`] = requirement
 
 				if not targetUnresolvedRegistryDependencies[key] then
 					targetUnresolvedRegistryDependencies[key] = {}
 				end
 
-				targetUnresolvedRegistryDependencies[key][dependencyAlias] = registryPackageName
+				targetUnresolvedRegistryDependencies[key][dependencyAlias] = requirement
 			else
 				targetDependencies[dependencyAlias] = getKey(effectiveSpec)
 				table.insert(queue, effectiveSpec)
@@ -320,8 +348,8 @@ local function resolveSourcePackage(
 	registryRequirements: { [string]: semver.Requirement },
 	registrySources: { [string]: string },
 	registryIdentitiesBySource: { [string]: { [string]: boolean } },
-	unresolvedRegistryDependencies: { [string]: { [string]: string } },
-	unresolvedRegistryDevDependencies: { [string]: { [string]: string } },
+	unresolvedRegistryDependencies: { [string]: { [string]: semver.Requirement } },
+	unresolvedRegistryDevDependencies: { [string]: { [string]: semver.Requirement } },
 	registryUrlByPackage: { [string]: string },
 	overrides: { [string]: manifest.DependencySpec },
 	rootRegistryUrl: string?,
@@ -352,10 +380,18 @@ local function resolveSourcePackage(
 	end
 
 	local location = fetchSource(spec)
+	local nestedManifestPath = getManifestPath(location.directory)
+	if not fs.exists(nestedManifestPath) then
+		error(`Package '{key}' does not contain a manifest: {nestedManifestPath}`)
+	end
+	local dependencyManifest = manifest.parseFile(nestedManifestPath)
+	assertNotVirtualPackage(key, dependencyManifest)
+	local importRoot = getSourceImportRoot(key, location.directory, dependencyManifest)
 
 	collectSourcePackageDependencies(
 		key,
 		location,
+		dependencyManifest,
 		overrides,
 		rootRegistryUrl,
 		transitiveDependencies,
@@ -380,9 +416,10 @@ local function resolveSourcePackage(
 			else spec.source,
 		sourceKind = spec.sourceKind,
 		target = if spec.sourceKind == "github" then spec.target else nil,
-		installPath = getSourceInstallPath(spec, rootDirectory, location.directory),
+		installPath = getSourceInstallPath(spec, rootDirectory, location, importRoot),
 		dependencies = transitiveDependencies,
 		devDependencies = transitiveDevDependencies,
+		registry = nil,
 	})
 
 	return key
@@ -548,8 +585,10 @@ local function pathDepsAreStale(
 		if pkg.sourceKind ~= "path" then
 			continue
 		end
-		local packageInstallPath = path.format(path.join(rootDirectory, pkg.installPath))
-		local depManifestPath = path.format(path.join(packageInstallPath, "loom.config.luau"))
+		-- installPath is the package's import root and can be below the directory
+		-- containing its manifest when the package declares content_root.
+		local packageDirectory = path.format(path.resolve(rootDirectory, pkg.source))
+		local depManifestPath = path.format(path.join(packageDirectory, "pkg.luau"))
 		if not fs.exists(depManifestPath) then
 			return true, `path dependency '{pkg.name}' has no manifest`
 		end
@@ -848,7 +887,7 @@ local function resolveRegistryDependencies(
 			local url = state.registryUrlByPackage[req.name]
 			assert(
 				url ~= nil,
-				`No registry configured for package '{req.name}'. Add a 'registry' field to your loom.config.luau.`
+				`No registry configured for package '{req.name}'. Add a 'registry' field to your pkg.luau.`
 			)
 
 			if not packagesByRegistryUrl[url] then
@@ -891,10 +930,12 @@ local function resolveRegistryDependencies(
 
 	local resolution = semver.solve(effectiveUniverse, state.registryRequirements, lockedRegistryVersions)
 
-	-- Build a lookup from package name to resolved version(s) for slot-keyed results.
-	local versionsByPackageName = {}
-	for _, pkgVersion in resolution do
-		versionsByPackageName[pkgVersion.name] = pkgVersion
+	-- Look up the solver-selected version for a dependency's compatibility slot.
+	local function getResolvedVersion(requirement: semver.Requirement): semver.PackageVersion
+		local slotKey = semver.getSlotKey(requirement.name, requirement.constraint, effectiveUniverse)
+		local pkgVersion = resolution[slotKey]
+		assert(pkgVersion ~= nil, `Solver did not resolve registry dependency '{requirement.name}' in slot '{slotKey}'`)
+		return pkgVersion
 	end
 
 	for _, pkgVersion in resolution do
@@ -905,8 +946,7 @@ local function resolveRegistryDependencies(
 
 		local transitiveDependencies: { [string]: string } = {}
 		for alias, dependency in pkgVersion.dependencies do
-			local resolvedVersion = versionsByPackageName[dependency.name]
-			assert(resolvedVersion ~= nil, `Solver produced an incomplete resolution: missing '{dependency.name}'`)
+			local resolvedVersion = getResolvedVersion(dependency)
 
 			transitiveDependencies[alias] = getRegistryLockKey(state, dependency.name, resolvedVersion.versionString)
 		end
@@ -927,8 +967,10 @@ local function resolveRegistryDependencies(
 			rev = pkgVersion.versionString,
 			source = state.registrySources[registryPackageName] or registryPackageName,
 			sourceKind = "registry" :: "registry",
+			target = nil,
 			installPath = store.toStorePath(storeKey),
 			dependencies = table.freeze(transitiveDependencies),
+			devDependencies = nil,
 			registry = registryUrl,
 		})
 	end
@@ -936,18 +978,16 @@ local function resolveRegistryDependencies(
 	-- Fill in pending registry dependency keys directly into the unversioned packages' dependency tables.
 	for pkgKey, unresolvedAliases in state.unresolvedRegistryDependencies do
 		local packageDependencies = state.openDependencies[pkgKey]
-		for dependencyAlias, registryName in unresolvedAliases do
-			local pkgVersion = versionsByPackageName[registryName]
-			assert(pkgVersion ~= nil, `Solver did not resolve transitive registry dependency '{registryName}'`)
-			packageDependencies[dependencyAlias] = getRegistryLockKey(state, registryName, pkgVersion.versionString)
+		for dependencyAlias, requirement in unresolvedAliases do
+			local pkgVersion = getResolvedVersion(requirement)
+			packageDependencies[dependencyAlias] = getRegistryLockKey(state, requirement.name, pkgVersion.versionString)
 		end
 	end
 	for pkgKey, unresolvedAliases in state.unresolvedRegistryDevDependencies do
 		local packageDependencies = state.openDevDependencies[pkgKey]
-		for dependencyAlias, registryName in unresolvedAliases do
-			local pkgVersion = versionsByPackageName[registryName]
-			assert(pkgVersion ~= nil, `Solver did not resolve transitive registry dependency '{registryName}'`)
-			packageDependencies[dependencyAlias] = getRegistryLockKey(state, registryName, pkgVersion.versionString)
+		for dependencyAlias, requirement in unresolvedAliases do
+			local pkgVersion = getResolvedVersion(requirement)
+			packageDependencies[dependencyAlias] = getRegistryLockKey(state, requirement.name, pkgVersion.versionString)
 		end
 	end
 
@@ -957,8 +997,7 @@ local function resolveRegistryDependencies(
 		if req == nil then
 			continue
 		end
-		local pkgVersion = versionsByPackageName[req.name]
-		assert(pkgVersion ~= nil, `Solver did not resolve root dependency '{req.name}'`)
+		local pkgVersion = getResolvedVersion(req)
 		local rootDependencies = if rootAlias.dev then state.devDependencies else state.dependencies
 		rootDependencies[rootAlias.alias] = getRegistryLockKey(state, req.name, pkgVersion.versionString)
 	end
@@ -989,7 +1028,7 @@ local function buildLockfile(
 		else nil
 
 	local lock: lockfile.Lockfile = table.freeze({
-		version = 4,
+		version = 5,
 		packages = state.packages,
 		dependencies = state.dependencies,
 		devDependencies = frozenDevDependencies,

@@ -1,6 +1,3 @@
----
-title: constant_table_comparison
----
 # constant_table_comparison
 
 This lint rule checks for instances of attempting to compare to table literals.

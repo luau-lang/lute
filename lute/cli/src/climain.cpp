@@ -452,12 +452,19 @@ int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness
         std::optional<std::string> lockfile = getAbsolutePathToNearestLockfile(validPath);
         if (!lockfile)
         {
-            reporter.formatError("Error: No loom.lock file found for '%s'", validPath.c_str());
+            reporter.formatError("Error: No pkg.lock file found for '%s'", validPath.c_str());
             return 1;
         }
 
-        auto [directDependencies, allDependencies] = getDependenciesFromLockfile(*lockfile);
-        setupPkgRunState(runtime, std::move(directDependencies), std::move(allDependencies));
+        Lute::Result<LockfileDependencies> dependencies = getDependenciesFromLockfile(*lockfile);
+        if (!dependencies.ok())
+        {
+            reporter.formatError("Error: Invalid lockfile '%s': %s", lockfile->c_str(), dependencies.error().c_str());
+            return 1;
+        }
+
+        LockfileDependencies deps = dependencies.value();
+        setupPkgRunState(runtime, std::move(deps.directDependencies), std::move(deps.allDependencies));
     }
     else
     {

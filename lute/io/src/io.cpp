@@ -1,6 +1,7 @@
 #include "lute/io.h"
 
 #include "lute/runtime.h"
+#include "lute/uvfile.h"
 
 #include "Luau/Variant.h"
 
@@ -10,7 +11,11 @@
 #include "uv.h"
 
 #include <memory>
+#include <string>
 
+// `fs::write_impl` reads the UVFile again for each later chunk after the call yields, so these outlive every write.
+static fs::UVFile stdoutFile{fileno(stdout)};
+static fs::UVFile stderrFile{fileno(stderr)};
 
 namespace
 {
@@ -89,7 +94,7 @@ static void onWrite(uv_write_t* req, int status)
     IOHandle* handle = static_cast<IOHandle*>(req->data);
 
     if (status < 0)
-        handle->resumeToken->fail(uv_strerror(status));
+        handle->resumeToken->fail(std::string("Failed to write: ") + uv_strerror(status) + " (error " + std::to_string(status) + ")");
     else
         handle->resumeToken->complete(
             [](lua_State* L)
@@ -101,7 +106,15 @@ static void onWrite(uv_write_t* req, int status)
     handle->close();
 }
 
-int write(lua_State* L)
+// Closes the stream, which keeps `handle` alive until libuv releases it, then raises a Lua error.
+static void closeAndRaise(lua_State* L, const std::shared_ptr<IOHandle>& handle, const char* what, const char* streamName, int status)
+{
+    handle->self = handle;
+    handle->close();
+    luaL_error(L, "%s %s: %s (error %d)", what, streamName, uv_strerror(status), status);
+}
+
+static int writeTo(lua_State* L, int fd, const char* streamName)
 {
     int nargs = lua_gettop(L);
 
@@ -118,38 +131,59 @@ int write(lua_State* L)
 
     auto handle = std::make_shared<IOHandle>();
     handle->loop = getRuntimeLoop(L);
-    handle->resumeToken = getResumeToken(L);
-    handle->self = handle;
-    handle->buffer.assign(toWrite.begin(), toWrite.end());
 
-    uv_handle_type ht = uv_guess_handle(fileno(stdout));
-    if (ht == UV_TTY)
+    uv_handle_type ht = uv_guess_handle(fd);
+    if (ht == UV_FILE)
     {
-        uv_tty_t& tty = handle->streamVariant.emplace<uv_tty_t>();
-        int status = uv_tty_init(handle->loop, &tty, fileno(stdout), 0);
-        if (status < 0)
-            luaL_error(L, "Failed to initialize TTY: %s", uv_strerror(status));
+        // A regular file is not a stream, and on Windows `uv_pipe_open` rejects file handles.
+        fs::UVFile* file = fd == fileno(stderr) ? &stderrFile : &stdoutFile;
+        return fs::write_impl(L, file, toWrite.data(), toWrite.size());
     }
-    else if (ht == UV_NAMED_PIPE || ht == UV_FILE)
+    else if (ht == UV_NAMED_PIPE)
     {
         uv_pipe_t& pipe = handle->streamVariant.emplace<uv_pipe_t>();
         int status = uv_pipe_init(handle->loop, &pipe, 0);
         if (status < 0)
-            luaL_error(L, "Failed to initialize pipe: %s", uv_strerror(status));
-        uv_pipe_open(&pipe, fileno(stdout));
+            luaL_error(L, "Failed to initialize pipe: %s (error %d)", uv_strerror(status), status);
+        pipe.data = handle.get();
+
+        status = uv_pipe_open(&pipe, fd);
+        if (status < 0)
+            closeAndRaise(L, handle, "Failed to open", streamName, status);
+    }
+    else if (ht == UV_TTY)
+    {
+        uv_tty_t& tty = handle->streamVariant.emplace<uv_tty_t>();
+        int status = uv_tty_init(handle->loop, &tty, fd, 0);
+        if (status < 0)
+            luaL_error(L, "Failed to initialize TTY: %s (error %d)", uv_strerror(status), status);
+        tty.data = handle.get();
     }
     else
     {
-        luaL_error(L, "Unsupported stdout type");
+        luaL_error(L, "Unsupported %s type", streamName);
     }
 
-    uv_stream_t* stream = handle->getStream();
-    stream->data = handle.get();
+    handle->buffer.assign(toWrite.begin(), toWrite.end());
     handle->iov = uv_buf_init(handle->buffer.data(), handle->buffer.size());
     handle->writeReq.data = handle.get();
-    uv_write(&handle->writeReq, stream, &handle->iov, 1, onWrite);
+    int status = uv_write(&handle->writeReq, handle->getStream(), &handle->iov, 1, onWrite);
+    if (status < 0)
+        closeAndRaise(L, handle, "Failed to write to", streamName, status);
 
+    handle->resumeToken = getResumeToken(L);
+    handle->self = handle;
     return lua_yield(L, 0);
+}
+
+int write(lua_State* L)
+{
+    return writeTo(L, fileno(stdout), "stdout");
+}
+
+int ewrite(lua_State* L)
+{
+    return writeTo(L, fileno(stderr), "stderr");
 }
 
 int read(lua_State* L)
@@ -192,6 +226,7 @@ const char* const IO::properties[] = {nullptr};
 
 const luaL_Reg IO::lib[] = {
     {"write", write},
+    {"ewrite", ewrite},
     {"read", read},
     {nullptr, nullptr},
 };

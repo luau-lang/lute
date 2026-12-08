@@ -810,22 +810,6 @@ struct AstSerialize : public Luau::AstVisitor
         lua_setfield(L, -2, "token");
     }
 
-    void serialize(Luau::AstExprConstantInteger* node)
-    {
-        lua_rawcheckstack(L, 2);
-        lua_createtable(L, 0, preambleSize + 2);
-
-        const auto cstNode = lookupCstNode<Luau::CstExprConstantInteger>(node);
-
-        serializeNodePreamble(node, "integer", "expr");
-
-        lua_pushnumber(L, node->value);
-        lua_setfield(L, -2, "value");
-
-        serializeToken(node->location.begin, cstNode->value.data);
-        lua_setfield(L, -2, "token");
-    }
-
     void serialize(Luau::AstExprConstantString* node)
     {
         lua_rawcheckstack(L, 2);
@@ -1607,14 +1591,26 @@ struct AstSerialize : public Luau::AstVisitor
     void serializeStat(Luau::AstStatLocal* node)
     {
         lua_rawcheckstack(L, 2);
-        lua_createtable(L, 0, preambleSize + 4);
+        lua_createtable(L, 0, preambleSize + 6);
 
         const char* keyword = node->isConst ? "const" : "local";
         const char* keywordField = node->isConst ? "constKeyword" : "localKeyword";
 
         serializeNodePreamble(node, keyword, "stat");
 
-        serializeToken(node->location.begin, keyword);
+        lua_pushboolean(L, node->isExported);
+        lua_setfield(L, -2, "isExported");
+
+        if (node->isExported)
+        {
+            serializeToken(node->location.begin, "export");
+            lua_setfield(L, -2, "exportKeyword");
+            LUTE_ASSERT(node->keywordLocation);
+        }
+
+        Luau::Position& nextToSerialize = node->isExported ? node->keywordLocation->begin : node->location.begin;
+
+        serializeToken(nextToSerialize, keyword);
         lua_setfield(L, -2, keywordField);
 
         const auto cstNode = lookupCstNode<Luau::CstStatLocal>(node);
@@ -1790,8 +1786,11 @@ struct AstSerialize : public Luau::AstVisitor
 
         const auto cstNode = lookupCstNode<Luau::CstStatLocalFunction>(node);
 
-        serializeToken(cstNode->localKeywordPosition, "local");
-        lua_setfield(L, -3, "localKeyword");
+        const char* keyword = node->name->isExported ? "export" : node->isConst ? "const" : "local";
+
+        // The CST reuses localKeywordPosition for local, const, and export function declarations.
+        serializeToken(cstNode->localKeywordPosition, keyword);
+        lua_setfield(L, -3, "modifierKeyword");
 
         serializeToken(cstNode->functionKeywordPosition, "function");
 
@@ -2023,10 +2022,15 @@ struct AstSerialize : public Luau::AstVisitor
             {
                 LUTE_ASSERT(node->indexer);
 
-                lua_createtable(L, 0, 8);
+                lua_createtable(L, 0, 9);
 
                 lua_pushstring(L, "indexer");
                 lua_setfield(L, -2, "kind");
+
+                withLocation(Luau::Location{
+                    node->indexer->accessLocation ? node->indexer->accessLocation->begin : item.indexerOpenPosition,
+                    node->indexer->resultType->location.end
+                });
 
                 if (node->indexer->accessLocation)
                 {
@@ -2060,10 +2064,17 @@ struct AstSerialize : public Luau::AstVisitor
             }
             else
             {
-                lua_createtable(L, 0, 9);
+                lua_createtable(L, 0, 10);
 
                 lua_pushstring(L, "property");
                 lua_setfield(L, -2, "kind");
+
+                Luau::Position itemBegin = prop->location.begin;
+                if (prop->accessLocation)
+                    itemBegin = prop->accessLocation->begin;
+                else if (item.kind == Luau::CstTypeTable::Item::Kind::StringProperty)
+                    itemBegin = item.indexerOpenPosition;
+                withLocation(Luau::Location{itemBegin, prop->type->location.end});
 
                 if (prop->accessLocation)
                 {
@@ -2556,12 +2567,6 @@ struct AstSerialize : public Luau::AstVisitor
     }
 
     bool visit(Luau::AstExprConstantNumber* node) override
-    {
-        serialize(node);
-        return false;
-    }
-
-    bool visit(Luau::AstExprConstantInteger* node) override
     {
         serialize(node);
         return false;

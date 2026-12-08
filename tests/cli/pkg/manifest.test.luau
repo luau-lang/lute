@@ -5,7 +5,7 @@ local system = require("@std/system")
 local test = require("@std/test")
 
 local workingDirectory = path.join(system.tmpdir(), "lute-pkg-manifest")
-local manifestPath = path.join(workingDirectory, "loom.config.luau")
+local manifestPath = path.join(workingDirectory, "pkg.luau")
 
 local function writeManifest(contents: string)
 	fs.writeStringToFile(manifestPath, contents)
@@ -43,6 +43,205 @@ test.suite("PackageManifest", function(suite)
 		assert.eq(registryCitrus.version, "^1.0.0")
 	end)
 
+	suite:case("normalizesPackageContentRoot", function(assert)
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		content_root = "./src/../src",
+	},
+}
+]])
+
+		local package = manifest.parseFile(path.format(manifestPath)).package
+		assert.eq(package.contentRoot, "src")
+	end)
+
+	suite:case("parsesPackageFilesPatterns", function(assert)
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		files = { "*.luau", "!**/*.spec.luau", "!**/__tests__/" },
+	},
+}
+]])
+
+		local package = manifest.parseFile(path.format(manifestPath)).package
+		assert.eq(package.files, { "*.luau", "!**/*.spec.luau", "!**/__tests__/" })
+	end)
+
+	suite:case("normalizesPackageReadme", function(assert)
+		fs.createDirectory(path.join(workingDirectory, "docs"))
+		fs.writeStringToFile(path.join(workingDirectory, "docs", "overview.md"), "overview\n")
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		readme = "./docs/../docs/overview.md",
+	},
+}
+]])
+
+		assert.eq(
+			manifest.parseFile(path.format(manifestPath)).package.readme,
+			path.format(path.join("docs", "overview.md"))
+		)
+
+		writeManifest([[return {
+	package = { name = "root", version = "0.0.0" },
+}
+]])
+		fs.writeStringToFile(path.join(workingDirectory, "README.md"), "default\n")
+		assert.eq(manifest.parseFile(path.format(manifestPath)).package.readme, nil)
+	end)
+
+	suite:case("rejectsANonStringPackageReadme", function(assert)
+		writeManifest([[return {
+	package = { name = "root", version = "0.0.0", readme = false },
+}
+]])
+		assert.throwsWith("Expected 'readme' to be a non-empty string", function()
+			manifest.parseFile(path.format(manifestPath))
+		end)
+	end)
+
+	suite:case("allowsAPackageReadmeOutsideThePackageDirectory", function(assert)
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		readme = "../private.md",
+	},
+}
+]])
+
+		assert.eq(
+			manifest.parseFile(path.format(manifestPath)).package.readme,
+			path.format(path.join("..", "private.md"))
+		)
+	end)
+
+	suite:case("acceptsOpaquePackageMetadata", function(assert)
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		metadata = { authors = { "Alice <alice@example.com>" }, visibility = false },
+	},
+}
+]])
+
+		local metadata = manifest.parseFile(path.format(manifestPath)).package.metadata :: any
+		assert.eq(metadata.authors, { "Alice <alice@example.com>" })
+		assert.eq(metadata.visibility, false)
+	end)
+
+	suite:case("rejectsNonArrayPackageFiles", function(assert)
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		files = "*.luau",
+	},
+}
+]])
+
+		assert.throwsWith("Expected 'files' field in package manifest to be an array of strings", function()
+			manifest.parseFile(path.format(manifestPath))
+		end)
+	end)
+
+	suite:case("rejectsNonStringPackageFilesPattern", function(assert)
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		files = { "*.luau", 1 },
+	},
+}
+]])
+
+		assert.throwsWith("Expected 'files' field in package manifest to be an array of strings", function()
+			manifest.parseFile(path.format(manifestPath))
+		end)
+	end)
+
+	suite:case("rejectsUnsafePackageContentRoot", function(assert)
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		content_root = "../src",
+	},
+}
+]])
+
+		assert.throwsWith("'content_root' must stay inside the package directory", function()
+			manifest.parseFile(path.format(manifestPath))
+		end)
+	end)
+
+	suite:case("rejectsWindowsPathsInPackageContentRoot", function(assert)
+		if not system.win32 then
+			return
+		end
+
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		content_root = "..\\private",
+	},
+}
+]])
+
+		assert.throwsWith("'content_root' must stay inside the package directory", function()
+			manifest.parseFile(path.format(manifestPath))
+		end)
+
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		content_root = "C:/private",
+	},
+}
+]])
+
+		assert.throwsWith("'content_root' must be relative to the package directory", function()
+			manifest.parseFile(path.format(manifestPath))
+		end)
+	end)
+
+	suite:case("rejectsAnEmptyPackageName", function(assert)
+		writeManifest([[return {
+	package = {
+		name = "",
+		version = "0.0.0",
+	},
+}
+]])
+
+		assert.throwsWith("Expected 'name' field in package manifest to be a non-empty string", function()
+			manifest.parseFile(path.format(manifestPath))
+		end)
+	end)
+
+	suite:case("rejectsAnEmptyPackageVersion", function(assert)
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "",
+	},
+}
+]])
+
+		assert.throwsWith("Expected 'version' field in package manifest to be a non-empty string", function()
+			manifest.parseFile(path.format(manifestPath))
+		end)
+	end)
+
 	suite:case("usesExplicitRegistrySourceAsThePackageName", function(assert)
 		writeManifest([[return {
 	package = {
@@ -64,6 +263,37 @@ test.suite("PackageManifest", function(suite)
 
 		assert.eq(citrus.name, "org/citrus")
 		assert.eq(citrus.source, "org/citrus")
+	end)
+
+	suite:case("preservesOptionalPublishVersionsForSourceDependencies", function(assert)
+		writeManifest([[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		dependencies = {
+			pathDependency = { sourceKind = "path", source = "./path", version = "^1.2.3" },
+			gitDependency = { sourceKind = "github", source = "owner/repo", rev = "revision", version = ">=2.0.0 <3.0.0" },
+		},
+	},
+}
+]])
+
+		local dependencies = (manifest.parseFile(path.format(manifestPath)).package :: manifest.PackageManifest).dependencies
+		assert.eq((dependencies.pathDependency :: manifest.PathDependencySpec).version, "^1.2.3")
+		assert.eq((dependencies.gitDependency :: manifest.GitHubDependencySpec).version, ">=2.0.0 <3.0.0")
+	end)
+
+	suite:case("rejectsNonStringPublishVersionForSourceDependencies", function(assert)
+		writeManifest([[return { package = { name = "root", version = "0.0.0", dependencies = {
+	pathDependency = { sourceKind = "path", source = "./path", version = 1 },
+} } }]])
+
+		assert.throwsWith(
+			"Optional 'version' field in dependency spec for 'pathDependency' in dependencies expected to be a string",
+			function()
+				manifest.parseFile(path.format(manifestPath))
+			end
+		)
 	end)
 
 	suite:case("rejectsExplicitNameForRegistryDependency", function(assert)

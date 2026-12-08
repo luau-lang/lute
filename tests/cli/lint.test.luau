@@ -18,9 +18,11 @@ local defaultRulesPaths = {
 	divide_by_zero = path.format(path.join(defaultRulesFolder, "divide_by_zero.luau")),
 	duplicate_keys = path.format(path.join(defaultRulesFolder, "duplicate_keys.luau")),
 	empty_if_block = path.format(path.join(defaultRulesFolder, "empty_if_block.luau")),
+	empty_loop = path.format(path.join(defaultRulesFolder, "empty_loop.luau")),
 	global_function_in_scope = path.format(path.join(defaultRulesFolder, "global_function_in_scope.luau")),
 	no_any = path.format(path.join(defaultRulesFolder, "no_any.luau")),
 	parenthesized_conditions = path.format(path.join(defaultRulesFolder, "parenthesized_conditions.luau")),
+	suspicious_reverse_loop = path.format(path.join(defaultRulesFolder, "suspicious_reverse_loop.luau")),
 	unused_variable = path.format(path.join(defaultRulesFolder, "unused_variable.luau")),
 	reassigned_parameter = path.format(path.join(defaultRulesFolder, "reassigned_parameter.luau")),
 }
@@ -31,14 +33,25 @@ local LINT_RULE_MESSAGES = {
 	divide_by_zero = "warning[divide_by_zero]: Dividing by zero will always result in NaN, consider using `math.nan` instead.",
 	duplicate_keys = "warning[duplicate_keys]: Duplicate keys in table literals will result in only the last one being included.",
 	empty_if_block = "warning[empty_if_block]: This `if` block is empty. Consider removing it or adding to it.",
+	empty_loop = "warning[empty_loop]: This loop block is empty. Consider removing it or adding to it.",
 	global_function_in_scope = "warning[global_function_in_scope]: Non-local function declaration found inside a nested scope. Use 'local function' instead, or move this to the top level.",
 	no_any = "warning[no_any]: Consider using `unknown` instead of `any` as a type-safe alternative that requires narrowing before use.",
 	parenthesized_conditions = "info[parenthesized_conditions]: Luau doesn't require parentheses around conditions. You can remove them for readability.",
+	suspicious_reverse_loop = "warning[suspicious_reverse_loop]: This loop runs at most once. Add a step of `-1` to iterate backwards.",
 	unused_variable = "warning[unused_variable]: This variable is unused. Prefix its name with '_' to indicate that it is intentionally unused.",
 	reassigned_parameter = "warning[reassigned_parameter]: Did you mean to reassign to a function parameter?",
 }
 
 local USAGE = "Usage: lute lint [options] [paths...]"
+
+const alwaysErrorsRule = [[
+return table.freeze({
+	name = "AlwaysErrors",
+	lint = function(cst, sourcepath)
+		error("This rule always errors")
+	end,
+})
+]]
 
 local LUAURC_CONTENT = [[
 {
@@ -233,6 +246,72 @@ violator.luau:1:11-16 ──
 					count = 1,
 				},
 			},
+		})
+	end)
+
+	-- Fixes on one line are applied last-to-first so the columns of the earlier ones stay valid
+	suite:case("autofixes many fixes on one line", function(assert)
+		lintTestHelper(assert, {
+			content = "local _t = {1 / 0, 2 / 0, 3 / 0, 4 / 0, 5 / 0, 6 / 0, 7 / 0, 8 / 0, 9 / 0, 10 / 0, 11 / 0, 12 / 0, 13 / 0, 14 / 0, 15 / 0, 16 / 0, 17 / 0, 18 / 0, 19 / 0, 20 / 0, 21 / 0, 22 / 0, 23 / 0, 24 / 0}\n",
+			expectedExitCode = 0,
+			expectedAutofixContents = "local _t = {math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge, math.huge}\n",
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
+		})
+	end)
+
+	suite:case("autofixes two shortening fixes on each of several lines", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local compact = true
+local v1 = if compact then UDim2.new(0, 1, 0, 1) else UDim2.new(0, 11, 0, 21)
+local v2 = if compact then UDim2.new(0, 2, 0, 2) else UDim2.new(0, 12, 0, 22)
+return { v1, v2 }
+]],
+			expectedExitCode = 0,
+			expectedAutofixContents = [[
+local compact = true
+local v1 = if compact then UDim2.fromOffset(1, 1) else UDim2.fromOffset(11, 21)
+local v2 = if compact then UDim2.fromOffset(2, 2) else UDim2.fromOffset(12, 22)
+return { v1, v2 }
+]],
+			customRuleContents = [[
+local query = require("@std/syntax/query")
+local utils = require("@std/syntax/utils")
+
+local function isZero(expr)
+	return expr.tag == "number" and expr.value == 0
+end
+
+return table.freeze({
+	name = "prefer_from_offset",
+	lint = function(cst, sourcepath)
+		return query
+			.findAllFromRoot(cst, utils.isExprCall)
+			:filter(function(call)
+				local func, args = call.func, call.arguments
+				return func.tag == "indexname"
+					and func.expression.tag == "global"
+					and func.expression.name.text == "UDim2"
+					and func.index.text == "new"
+					and #args == 4
+					and isZero(args[1])
+					and isZero(args[3])
+			end)
+			:mapToArray(function(call)
+				return {
+					lintname = "prefer_from_offset",
+					location = call.location,
+					message = "Use UDim2.fromOffset for an offset-only UDim2.",
+					severity = "warning",
+					sourcepath = sourcepath,
+					suggestedfix = { fix = `UDim2.fromOffset({call.arguments[2].value}, {call.arguments[4].value})` },
+				}
+			end)
+	end,
+})
+]],
+			disableDefaultLints = true,
 		})
 	end)
 
@@ -439,23 +518,13 @@ violator.luau:3:1-4:6 ──
 		-- Copy almostSwapped.luau to rulesDir/almostSwapped.luau
 		fs.copy(defaultRulesPaths.almost_swapped, path.join(rulesDir, "almost_swapped.luau"))
 		-- Create a rule that fails
-		fs.writeStringToFile(
-			path.join(rulesDir, "erroring_rule.luau"),
-			[[
-return table.freeze({
-	name = "AlwaysErrors",
-	lint = function(cst, sourcepath)
-		error("This rule always errors")
-	end,
-})
-]]
-		)
+		fs.writeStringToFile(path.join(rulesDir, "erroring_rule.luau"), alwaysErrorsRule)
 
 		local output = lintTestHelper(assert, {
 			content = [[a = b
 b = a
 ]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			rulePath = rulesDir,
 			disableDefaultLints = true,
 			outputExpectations = {
@@ -483,6 +552,94 @@ b = a
 
 		-- Teardown
 		fs.removeDirectory(rulesDir, { recursive = true })
+	end)
+
+	suite:case("luteLintViolationInFileWithoutStatements", function(assert)
+		local wholeFileRule = [[
+return table.freeze({
+	name = "whole_file",
+	lint = function(cst, sourcepath)
+		return {
+			{
+				lintname = "whole_file",
+				location = cst.location,
+				message = "Reported for the whole file.",
+				severity = "warning",
+				sourcepath = sourcepath,
+			},
+		}
+	end,
+})
+]]
+
+		for _, content in { "", "-- only a comment\n" } do
+			lintTestHelper(assert, {
+				content = content,
+				expectedExitCode = 1,
+				customRuleContents = wholeFileRule,
+				disableDefaultLints = true,
+				outputExpectations = {
+					{ expectedOutput = "warning[whole_file]: Reported for the whole file.", count = 1 },
+					{ expectedOutput = "Error linting file", count = 0 },
+				},
+			})
+		end
+	end)
+
+	suite:case("luteLintRuleErrorExitsWith2", function(assert)
+		lintTestHelper(assert, {
+			content = "local _x = 1\n",
+			expectedExitCode = 2,
+			customRuleContents = alwaysErrorsRule,
+			disableDefaultLints = true,
+			outputExpectations = { { expectedOutput = "Error applying lint rule 'AlwaysErrors'", count = 1 } },
+		})
+	end)
+
+	suite:case("luteLintRuleErrorWithJsonExitsWith2", function(assert)
+		lintTestHelper(assert, {
+			content = "local _x = 1\n",
+			expectedExitCode = 2,
+			customRuleContents = alwaysErrorsRule,
+			disableDefaultLints = true,
+			extraOptions = { "--json" },
+			outputExpectations = { { expectedOutput = "Error applying lint rule 'AlwaysErrors'", count = 1 } },
+		})
+	end)
+
+	suite:case("luteLintInvalidRuleExitsWith2", function(assert)
+		lintTestHelper(assert, {
+			content = "local _x = 1\n",
+			expectedExitCode = 2,
+			customRuleContents = [[
+return table.freeze({
+	name = "NoLintFunction",
+})
+]],
+			disableDefaultLints = true,
+			outputExpectations = {
+				{
+					expectedOutput = "custom_rule.luau: must return a table with a 'lint' function property",
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("luteLintFileThatFailsToParseExitsWith2", function(assert)
+		local lintee = path.format(path.join(tmpDir, "lintee.luau"))
+		fs.writeStringToFile(lintee, "bogus")
+
+		for _, args in executionModeArgs do
+			local lintArgs = { lutePath, "lint", lintee }
+			tableext.extend(lintArgs, args)
+			local result = runProcess(lintArgs)
+
+			assert.eq(result.exitcode, 2)
+			assert.strContains(result.stdout, "Error linting file")
+		end
+
+		fs.remove(lintee)
 	end)
 
 	suite:case("luteLintMultipleInputFiles", function(assert)
@@ -591,10 +748,10 @@ b = a
 		local result = runProcess({ lutePath, "lint", lintee, violatorPath })
 
 		-- Check
-		assert.eq(result.exitcode, 1)
+		assert.eq(result.exitcode, 2)
 
 		local expected = [[
-lintee.luau': @std/syntax/parser.luau:12: parsing failed:
+lintee.luau': @std/syntax/parser.luau:22: parsing failed:
 (0, 0) - (0, 5): Incomplete statement: expected assignment or a function call
 ]]
 		assert.strContains(result.stdout, expected)
@@ -916,6 +1073,95 @@ violator.luau:3:1-4:6 ──
 		})
 	end)
 
+	suite:case("suppressionOfOneStatementAmongMany", function(assert)
+		local lines = {}
+		local reported: { { expectedOutput: string, count: number? } } = {}
+		for index = 1, 60 do
+			if index == 30 then
+				table.insert(lines, "-- lute-lint-ignore(divide_by_zero)")
+			end
+			if index == 10 or index == 30 or index == 31 or index == 50 then
+				table.insert(lines, "print(n / 0)")
+				if index ~= 30 then
+					table.insert(reported, { expectedOutput = `violator.luau:{#lines}:7-12 ──`, count = 1 })
+				end
+			else
+				table.insert(lines, "print(n)")
+			end
+		end
+		table.insert(reported, { expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 3 })
+
+		lintTestHelper(assert, {
+			content = table.concat(lines, "\n") .. "\n",
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
+			outputExpectations = reported,
+		})
+	end)
+
+	suite:case("suppressionForMultiNodeViolationAmongMany", function(assert)
+		local lines = {}
+		local reportedLine = 0
+		for index = 1, 60 do
+			if index == 20 then
+				table.insert(lines, "-- lute-lint-ignore(almost_swapped)")
+			end
+			if index == 20 or index == 40 then
+				table.insert(lines, "a = b")
+				if index == 40 then
+					reportedLine = #lines
+				end
+				table.insert(lines, "b = a")
+			else
+				table.insert(lines, "print(n)")
+			end
+		end
+
+		lintTestHelper(assert, {
+			content = table.concat(lines, "\n") .. "\n",
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.almost_swapped,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.almost_swapped, count = 1 },
+				{ expectedOutput = `violator.luau:{reportedLine}:1-{reportedLine + 1}:6 ──`, count = 1 },
+			},
+		})
+	end)
+
+	suite:case("suppressionInsideAFunctionAmongMany", function(assert)
+		local lines = {}
+		for _ = 1, 30 do
+			table.insert(lines, "print(n)")
+		end
+		table.insert(lines, "local function _f()")
+		local reportedLine = 0
+		for index = 1, 40 do
+			if index == 20 then
+				table.insert(lines, "\t-- lute-lint-ignore(divide_by_zero)")
+				table.insert(lines, "\tprint(n / 0)")
+			elseif index == 21 then
+				table.insert(lines, "\tprint(n / 0)")
+				reportedLine = #lines
+			else
+				table.insert(lines, "\tprint(n)")
+			end
+		end
+		table.insert(lines, "end")
+
+		lintTestHelper(assert, {
+			content = table.concat(lines, "\n") .. "\n",
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 1 },
+				{ expectedOutput = `violator.luau:{reportedLine}:8-13 ──`, count = 1 },
+			},
+		})
+	end)
+
 	suite:case("nestedSuppressions", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -1098,6 +1344,46 @@ violator.luau:6:12-18 ──
 		})
 	end)
 
+	suite:case("luteLintReportDirectiveInsideIgnoredStatements", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+-- lute-lint-ignore(divide_by_zero)
+local f = function()
+	-- lute-lint-report(divide_by_zero)
+	print(1 / 0)
+end
+
+-- lute-lint-ignore(divide_by_zero)
+for _ = 1, 2 do
+	-- lute-lint-report(divide_by_zero)
+	print(2 / 0)
+end
+
+-- lute-lint-ignore(divide_by_zero)
+function g()
+	-- lute-lint-report(divide_by_zero)
+	print(3 / 0)
+end
+
+-- lute-lint-ignore(divide_by_zero)
+do
+	-- lute-lint-report(divide_by_zero)
+	print(4 / 0)
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 4 },
+				{ expectedOutput = "violator.luau:4:8-13", count = 1 },
+				{ expectedOutput = "violator.luau:10:8-13", count = 1 },
+				{ expectedOutput = "violator.luau:16:8-13", count = 1 },
+				{ expectedOutput = "violator.luau:22:8-13", count = 1 },
+			},
+		})
+	end)
+
 	suite:case("luteLintGlobalIgnoreDirective", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -1123,6 +1409,44 @@ violator.luau:5:12-17 ──
 ]],
 					count = 1,
 				},
+			},
+		})
+	end)
+
+	suite:case("luteLintUnsuppressibleRuleIgnoresDirectives", function(assert)
+		local configContents = [[
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				["divide_by_zero"] = {
+					suppressible = false
+				}
+			}
+		}
+	}
+}
+]]
+
+		lintTestHelper(assert, {
+			content = [[
+-- lute-lint-global-ignore(divide_by_zero)
+-- lute-lint-global-ignore(almost_swapped)
+local x = 1 / 0
+-- lute-lint-ignore(divide_by_zero)
+if true then
+	local y = 10 / 0
+	-- lute-lint-report(divide_by_zero)
+	local z = 3 / 0
+end
+a = b
+b = a
+    ]],
+			expectedExitCode = 1,
+			configContents = configContents,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.divide_by_zero, count = 3 },
+				{ expectedOutput = LINT_RULE_MESSAGES.almost_swapped, count = 0 },
 			},
 		})
 	end)
@@ -1670,6 +1994,43 @@ end
 			expectedExitCode = 0,
 			rulePath = defaultRulesPaths.no_any,
 			disableDefaultLints = true,
+		})
+	end)
+
+	suite:case("noAnyInTableType", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+type _Property = { x: any }
+type _Indexer = { [string]: any }
+type _Quoted = { ["y"]: any }
+type _Access = { read z: any }
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.no_any,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.no_any, count = 4 },
+				{ expectedOutput = "Error linting file", count = 0 },
+			},
+		})
+	end)
+
+	suite:case("noAnyInTableTypeIgnoreComment", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+type _T = {
+	-- lute-lint-ignore(no_any)
+	x: any,
+	y: any,
+}
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.no_any,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.no_any, count = 1 },
+				{ expectedOutput = "Error linting file", count = 0 },
+			},
 		})
 	end)
 
@@ -2322,6 +2683,50 @@ end
 		})
 	end)
 
+	suite:case("unusedVariableConst", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+const x = 3
+    ]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.unused_variable,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{
+					expectedOutput = LINT_RULE_MESSAGES.unused_variable,
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:1:7-8 ──
+   │
+ 1 │ const x = 3
+   │       ^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("unusedVariableConstUsed", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+const x = 3
+
+print(x)
+    ]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.unused_variable,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.unused_variable, count = 0 },
+				{ expectedOutput = "Error applying lint rule", count = 0 },
+			},
+		})
+	end)
+
 	suite:case("unusedVariableWithTableInsertDefaultWriteOnlyApi", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -2580,7 +2985,7 @@ violator.luau:2:7-13 ──
 	suite:case("unusedVariableWithDeepNestingErrors", function(assert)
 		lintTestHelper(assert, {
 			content = "local x = 1",
-			expectedExitCode = 0,
+			expectedExitCode = 2,
 			rulePath = defaultRulesPaths.unused_variable,
 			disableDefaultLints = true,
 			configContents = [[
@@ -2610,7 +3015,7 @@ return {
 	suite:case("unusedVariableWithConflictingApiDefinitionsErrors", function(assert)
 		lintTestHelper(assert, {
 			content = "local x = 1",
-			expectedExitCode = 0,
+			expectedExitCode = 2,
 			rulePath = defaultRulesPaths.unused_variable,
 			disableDefaultLints = true,
 			configContents = [[
@@ -3122,6 +3527,42 @@ print(y)
 		})
 	end)
 
+	suite:case("luteLintPassesEofTokenToRules", function(assert)
+		-- custom rule that reports each comment after the last statement
+		local customRuleContents = [[
+			return {
+				name = "trailingComments",
+				lint = function(cst, sourcepath, context)
+					local violations = {}
+					for _, trivia in context.eof.leadingTrivia do
+						if trivia.tag == "comment" then
+							table.insert(violations, {
+								lintname = "trailingComments",
+								location = trivia.location,
+								severity = "warning",
+								message = `Trailing comment: {trivia.text}`,
+								sourcepath = sourcepath,
+							})
+						end
+					end
+					return violations
+				end
+			}
+		]]
+
+		lintTestHelper(assert, {
+			content = "local _x = 1\n-- first\n-- second\n",
+			expectedExitCode = 1,
+			customRuleContents = customRuleContents,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = "Trailing comment: -- first", count = 1 },
+				{ expectedOutput = "Trailing comment: -- second", count = 1 },
+				{ expectedOutput = "Error applying lint rule", count = 0 },
+			},
+		})
+	end)
+
 	suite:case("luteLintAccountsForRuleSpecificIgnores", function(assert)
 		local testSubDir = path.join(tmpDir, "module")
 		fs.createDirectory(testSubDir)
@@ -3464,6 +3905,687 @@ return {
 			assert.strContains(result.stdout, "Configured Rule Ran with options.a = 1") -- options are correctly passed through
 		end
 	)
+
+	suite:case("luteLintAppliesCumulativeOverridesByPath", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		local legacyDir = path.join(sourceDir, "legacy")
+		local unmatchedDir = path.join(sourceDir, "unmatched")
+		fs.createDirectory(testSubDir)
+		fs.createDirectory(sourceDir)
+		fs.createDirectory(legacyDir)
+		fs.createDirectory(unmatchedDir)
+
+		local legacyFile = path.join(legacyDir, "file.luau")
+		local unmatchedFile = path.join(unmatchedDir, "file.luau")
+		fs.writeStringToFile(legacyFile, "print('legacy')")
+		fs.writeStringToFile(unmatchedFile, "print('unmatched')")
+
+		local customRulePath = path.join(testSubDir, "customRule.luau")
+		fs.writeStringToFile(
+			customRulePath,
+			[[
+return {
+	name = "customRule",
+	lint = function(cst, sourcepath, context)
+		return {
+			{
+				lintname = "customRule",
+				severity = "warning",
+				message = `mode={context.globals.mode} flag={context.options.flag}`,
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			globals = {
+				mode = "base",
+			},
+			ruleconfigs = {
+				customRule = {
+					options = {
+						flag = "base",
+					},
+				},
+			},
+			overrides = {
+				{
+					paths = { "**/legacy/**" },
+					globals = {
+						mode = "legacy",
+					},
+					ruleconfigs = {
+						customRule = {
+							severity = "error",
+							options = {
+								flag = "legacy",
+							},
+						},
+					},
+				},
+				{
+					paths = { "**/legacy/file.luau" },
+					globals = {
+						mode = "final",
+					},
+					ruleconfigs = {
+						customRule = {
+							options = {
+								flag = "final",
+							},
+						},
+					},
+				},
+			},
+		}
+	}
+}
+]]
+		)
+
+		local result = runProcess({
+			lutePath,
+			"lint",
+			"--no-default-lints",
+			"-r",
+			path.format(customRulePath),
+			"-c",
+			path.format(configFile),
+			path.format(sourceDir),
+		})
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "error[customRule]: mode=final flag=final", 1)
+		assert.strContains(result.stdout, "warning[customRule]: mode=base flag=base", 1)
+		assert.strNotContains(result.stdout, "mode=legacy flag=legacy")
+	end)
+
+	suite:case("luteLintMatchesOverridePathsRelativeToConfig", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		for _, file in { "legacy/file.luau", "other/file.luau" } do
+			local filePath = path.join(sourceDir, file)
+			fs.createDirectory(path.dirname(filePath), { makeParents = true })
+			fs.writeStringToFile(filePath, "print('hello')")
+		end
+
+		local customRulePath = path.join(testSubDir, "customRule.luau")
+		fs.writeStringToFile(
+			customRulePath,
+			[[
+return {
+	name = "customRule",
+	lint = function(cst, sourcepath, context)
+		return {
+			{
+				lintname = "customRule",
+				severity = "warning",
+				message = `mode={context.globals.mode}`,
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			globals = { mode = "base" },
+			overrides = {
+				{ paths = { "src/legacy/**" }, globals = { mode = "legacy" } },
+			},
+		}
+	}
+}
+]]
+		)
+
+		-- the same result whether lint runs from the config's directory or below it with relative paths
+		local runs = {
+			{ cwd = testSubDir, config = path.format(configFile), target = path.format(sourceDir) },
+			{ cwd = sourceDir, config = "../.config.luau", target = "." },
+		}
+		for _, run in runs do
+			local result = runProcess({
+				lutePath,
+				"lint",
+				"--no-default-lints",
+				"-r",
+				path.format(customRulePath),
+				"-c",
+				run.config,
+				run.target,
+			}, path.format(run.cwd))
+
+			assert.eq(result.exitcode, 1)
+			assert.strContains(result.stdout, "warning[customRule]: mode=legacy", 1)
+			assert.strContains(result.stdout, "warning[customRule]: mode=base", 1)
+		end
+	end)
+
+	suite:case("luteLintOverrideCanTurnRuleOff", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		for _, file in { "legacy/file.luau", "other/file.luau" } do
+			local filePath = path.join(sourceDir, file)
+			fs.createDirectory(path.dirname(filePath), { makeParents = true })
+			fs.writeStringToFile(filePath, "print('file')")
+		end
+
+		local customRulePath = path.join(testSubDir, "customRule.luau")
+		fs.writeStringToFile(
+			customRulePath,
+			[[
+return {
+	name = "customRule",
+	lint = function(cst, sourcepath)
+		return {
+			{
+				lintname = "customRule",
+				severity = "warning",
+				message = "customRule",
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			overrides = {
+				{
+					paths = { "**/legacy/**" },
+					ruleconfigs = {
+						customRule = { off = true },
+					},
+				},
+			},
+		}
+	}
+}
+]]
+		)
+
+		local result = runProcess({
+			lutePath,
+			"lint",
+			"--no-default-lints",
+			"-r",
+			path.format(customRulePath),
+			"-c",
+			path.format(configFile),
+			path.format(sourceDir),
+		})
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "warning[customRule]", 1)
+		assert.strContains(result.stdout, "other", 1)
+		assert.strNotContains(result.stdout, "legacy")
+	end)
+
+	suite:case("luteLintAppliesNestedOverridesWhereEveryLevelMatches", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		for _, file in { "a/legacy.luau", "a/other.luau", "b/legacy.luau" } do
+			local filePath = path.join(sourceDir, file)
+			fs.createDirectory(path.dirname(filePath), { makeParents = true })
+			fs.writeStringToFile(filePath, "print('hello')")
+		end
+
+		local customRulePath = path.join(testSubDir, "customRule.luau")
+		fs.writeStringToFile(
+			customRulePath,
+			[[
+return {
+	name = "customRule",
+	lint = function(cst, sourcepath, context)
+		return {
+			{
+				lintname = "customRule",
+				severity = "warning",
+				message = `mode={context.globals.mode}`,
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			globals = { mode = "base" },
+			overrides = {
+				{
+					paths = { "**/a/*.luau" },
+					globals = { mode = "a" },
+					overrides = {
+						{
+							paths = { "**/legacy.luau" },
+							ruleconfigs = { customRule = { severity = "error" } },
+							overrides = {
+								{ paths = { "**/*.luau" }, globals = { mode = "deepest" } },
+							},
+						},
+					},
+				},
+			},
+		}
+	}
+}
+]]
+		)
+
+		local result = runProcess({
+			lutePath,
+			"lint",
+			"--no-default-lints",
+			"-r",
+			path.format(customRulePath),
+			"-c",
+			path.format(configFile),
+			path.format(sourceDir),
+		})
+
+		assert.eq(result.exitcode, 1)
+		-- src/a/legacy.luau matches all three levels
+		assert.strContains(result.stdout, "error[customRule]: mode=deepest", 1)
+		-- src/a/other.luau matches only the outermost override
+		assert.strContains(result.stdout, "warning[customRule]: mode=a", 1)
+		-- src/b/legacy.luau matches the nested paths but not the outermost override, so nothing applies
+		assert.strContains(result.stdout, "warning[customRule]: mode=base", 1)
+	end)
+
+	suite:case("luteLintMergesOverrideRuleIgnoresWithBaseRuleIgnores", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		local legacyDir = path.join(sourceDir, "legacy")
+		fs.createDirectory(testSubDir)
+		fs.createDirectory(sourceDir)
+		fs.createDirectory(legacyDir)
+
+		local baseIgnoredFile = path.join(legacyDir, "baseIgnored.luau")
+		local overrideIgnoredFile = path.join(legacyDir, "overrideIgnored.luau")
+		local reportedFile = path.join(legacyDir, "reported.luau")
+		fs.writeStringToFile(baseIgnoredFile, "print('base ignored')")
+		fs.writeStringToFile(overrideIgnoredFile, "print('override ignored')")
+		fs.writeStringToFile(reportedFile, "print('reported')")
+
+		local customRulePath = path.join(testSubDir, "customRule.luau")
+		fs.writeStringToFile(
+			customRulePath,
+			[[
+local path = require("@std/path")
+
+return {
+	name = "customRule",
+	lint = function(cst, sourcepath, context)
+		return {
+			{
+				lintname = "customRule",
+				severity = "warning",
+				message = `custom rule ran on {path.basename(sourcepath)}`,
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				customRule = {
+					ignores = { "**/baseIgnored.luau" },
+				},
+			},
+			overrides = {
+				{
+					paths = { "**/legacy/**" },
+					ruleconfigs = {
+						customRule = {
+							ignores = { "**/overrideIgnored.luau" },
+						},
+					},
+				},
+			},
+		}
+	}
+}
+]]
+		)
+
+		local result = runProcess({
+			lutePath,
+			"lint",
+			"--no-default-lints",
+			"-r",
+			path.format(customRulePath),
+			"-c",
+			path.format(configFile),
+			path.format(sourceDir),
+		})
+
+		assert.eq(result.exitcode, 1)
+		assert.strNotContains(result.stdout, "baseIgnored.luau")
+		assert.strNotContains(result.stdout, "overrideIgnored.luau")
+		assert.strContains(result.stdout, "reported.luau")
+		assert.strContains(result.stdout, "custom rule ran", 1)
+	end)
+
+	suite:case("luteLintAppliesOverrideIgnoresOnlyWithinMatchedOverride", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		local legacyDir = path.join(sourceDir, "legacy")
+		local strictDir = path.join(sourceDir, "strict")
+		fs.createDirectory(testSubDir)
+		fs.createDirectory(sourceDir)
+		fs.createDirectory(legacyDir)
+		fs.createDirectory(strictDir)
+
+		local legacyIgnoredFile = path.join(legacyDir, "legacyIgnored.luau")
+		local legacyReportedFile = path.join(legacyDir, "legacyReported.luau")
+		local strictIgnoredFile = path.join(strictDir, "strictIgnored.luau")
+		fs.writeStringToFile(legacyIgnoredFile, "print('legacy ignored')")
+		fs.writeStringToFile(legacyReportedFile, "print('legacy reported')")
+		fs.writeStringToFile(strictIgnoredFile, "print('strict ignored')")
+
+		local customRulePath = path.join(testSubDir, "customRule.luau")
+		fs.writeStringToFile(
+			customRulePath,
+			[[
+local path = require("@std/path")
+
+return {
+	name = "customRule",
+	lint = function(cst, sourcepath, context)
+		return {
+			{
+				lintname = "customRule",
+				severity = "warning",
+				message = `custom rule ran on {path.basename(sourcepath)}`,
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			overrides = {
+				{
+					paths = { "**/legacy/**" },
+					ignores = { "**/legacyIgnored.luau" },
+				},
+			},
+		}
+	}
+}
+]]
+		)
+
+		local result = runProcess({
+			lutePath,
+			"lint",
+			"--no-default-lints",
+			"-r",
+			path.format(customRulePath),
+			"-c",
+			path.format(configFile),
+			path.format(sourceDir),
+		})
+
+		assert.eq(result.exitcode, 1)
+		assert.strNotContains(result.stdout, "custom rule ran on legacyIgnored.luau")
+		assert.strContains(result.stdout, "custom rule ran on legacyReported.luau", 1)
+		assert.strContains(result.stdout, "custom rule ran on strictIgnored.luau", 1)
+	end)
+
+	suite:case("luteLintAppliesOverrideRulePathsOnlyWithinMatchedOverride", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		local legacyDir = path.join(sourceDir, "legacy")
+		local strictDir = path.join(sourceDir, "strict")
+		fs.createDirectory(testSubDir)
+		fs.createDirectory(sourceDir)
+		fs.createDirectory(legacyDir)
+		fs.createDirectory(strictDir)
+
+		local legacyFile = path.join(legacyDir, "file.luau")
+		local strictFile = path.join(strictDir, "file.luau")
+		fs.writeStringToFile(legacyFile, "print('legacy')")
+		fs.writeStringToFile(strictFile, "print('strict')")
+
+		local baseRulePath = path.join(testSubDir, "baseRule.luau")
+		fs.writeStringToFile(
+			baseRulePath,
+			[[
+return {
+	name = "baseRule",
+	lint = function(cst, sourcepath, context)
+		return {
+			{
+				lintname = "baseRule",
+				severity = "warning",
+				message = "base rule ran",
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local overrideRulePath = path.join(testSubDir, "overrideRule.luau")
+		fs.writeStringToFile(
+			overrideRulePath,
+			[[
+return {
+	name = "overrideRule",
+	lint = function(cst, sourcepath, context)
+		return {
+			{
+				lintname = "overrideRule",
+				severity = "warning",
+				message = "override rule ran",
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			overrides = {
+				{
+					paths = { "**/legacy/**" },
+					rulepaths = { "./overrideRule.luau" },
+				},
+			},
+		}
+	}
+}
+]]
+		)
+
+		local result = runProcess({
+			lutePath,
+			"lint",
+			"--no-default-lints",
+			"-r",
+			path.format(baseRulePath),
+			"-c",
+			path.format(configFile),
+			path.format(sourceDir),
+		})
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "base rule ran", 2)
+		assert.strContains(result.stdout, "override rule ran", 1)
+	end)
+
+	suite:case("luteLintAppliesOverrideRuleConfigsToOverrideRulePaths", function(assert)
+		local testSubDir = path.join(tmpDir, "module")
+		local sourceDir = path.join(testSubDir, "src")
+		local legacyDir = path.join(sourceDir, "legacy")
+		local strictDir = path.join(sourceDir, "strict")
+		fs.createDirectory(testSubDir)
+		fs.createDirectory(sourceDir)
+		fs.createDirectory(legacyDir)
+		fs.createDirectory(strictDir)
+
+		local legacyFile = path.join(legacyDir, "file.luau")
+		local strictFile = path.join(strictDir, "file.luau")
+		fs.writeStringToFile(legacyFile, "print('legacy')")
+		fs.writeStringToFile(strictFile, "print('strict')")
+
+		local baseRulePath = path.join(testSubDir, "baseRule.luau")
+		fs.writeStringToFile(
+			baseRulePath,
+			[[
+local path = require("@std/path")
+
+return {
+	name = "baseRule",
+	lint = function(cst, sourcepath, context)
+		return {
+			{
+				lintname = "baseRule",
+				severity = "warning",
+				message = `base rule flag={context.options.flag} file={path.basename(sourcepath)}`,
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local overrideRulePath = path.join(testSubDir, "overrideRule.luau")
+		fs.writeStringToFile(
+			overrideRulePath,
+			[[
+return {
+	name = "overrideRule",
+	lint = function(cst, sourcepath, context)
+		return {
+			{
+				lintname = "overrideRule",
+				severity = "warning",
+				message = `override rule flag={context.options.flag}`,
+				location = cst.location,
+				sourcepath = sourcepath,
+			}
+		}
+	end
+}
+]]
+		)
+
+		local configFile = path.join(testSubDir, ".config.luau")
+		fs.writeStringToFile(
+			configFile,
+			[[
+return {
+	lute = {
+		lint = {
+			overrides = {
+				{
+					paths = { "**/legacy/**" },
+					rulepaths = { "./overrideRule.luau" },
+					ruleconfigs = {
+						overrideRule = {
+							options = {
+								flag = "configured",
+							},
+						},
+						baseRule = {
+							options = {
+								flag = "configured",
+							},
+						},
+					},
+				},
+			},
+		}
+	}
+}
+]]
+		)
+
+		local result = runProcess({
+			lutePath,
+			"lint",
+			"--no-default-lints",
+			"-r",
+			path.format(baseRulePath),
+			"-c",
+			path.format(configFile),
+			path.format(sourceDir),
+		})
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "override rule flag=configured", 1)
+		assert.strContains(result.stdout, "base rule flag=configured file=file.luau", 1)
+		assert.strContains(result.stdout, "base rule flag=nil file=file.luau", 1)
+	end)
 
 	suite:case("emptyIfBlockBasic", function(assert)
 		lintTestHelper(assert, {
@@ -4041,5 +5163,661 @@ end
 		end)
 		assert.strContains(outputContent, "divide_by_zero")
 		assert.strNotContains(result.stdout, "divide_by_zero")
+	end)
+
+	suite:case("emptyLoopWhile", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+while condition do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:1-2:4 ──
+   │
+ 1 │ ╭ while condition do
+ 2 │ │ end
+   │ ╰──────────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopRepeat", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+repeat
+until condition
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:1-2:16 ──
+   │
+ 1 │ ╭ repeat
+ 2 │ │ until condition
+   │ ╰───────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopNumericFor", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for i = 1, 10 do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:1-2:4 ──
+   │
+ 1 │ ╭ for i = 1, 10 do
+ 2 │ │ end
+   │ ╰────────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopGenericFor", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for _, value in items do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:1-2:4 ──
+   │
+ 1 │ ╭ for _, value in items do
+ 2 │ │ end
+   │ ╰────────────────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopOneLineWhile", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+while true do end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:1-18 ──
+   │
+ 1 │ while true do end
+   │ ^^^^^^^^^^^^^^^^^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopWithBody", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+while true do
+	print(1)
+end
+repeat
+	print(1)
+until true
+for i = 1, 10 do
+	print(i)
+end
+for _, value in items do
+	print(value)
+end
+for i = 1, 10 do
+	do
+	end
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("emptyLoopInsideFunctionDoAndIf", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function f()
+	while true do
+	end
+end
+do
+	for i = 1, 3 do
+	end
+end
+if true then
+	for _, value in items do
+	end
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 3 },
+				{
+					expectedOutput = [[
+violator.luau:2:2-3:5 ──
+   │
+ 2 │ ╭     while true do
+ 3 │ │     end
+   │ ╰─────────────────^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:6:2-7:5 ──
+   │
+ 6 │ ╭     for i = 1, 3 do
+ 7 │ │     end
+   │ ╰───────────────────^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:10:2-11:5 ──
+    │
+ 10 │ ╭     for _, value in items do
+ 11 │ │     end
+    │ ╰────────────────────────────^
+    │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopNestedOnlyInner", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+while true do
+	while false do
+	end
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:2:2-3:5 ──
+   │
+ 2 │ ╭     while false do
+ 3 │ │     end
+   │ ╰──────────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopCommentsCountFalse", function(assert)
+		lintTestHelper(assert, {
+			content = [=[
+while condition do
+	-- TODO
+end
+
+repeat
+	--[[ still a comment ]]
+until false
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 2 },
+				{
+					expectedOutput = [[
+violator.luau:1:1-3:4 ──
+   │
+ 1 │ ╭ while condition do
+ 2 │ │     -- TODO
+ 3 │ │ end
+   │ ╰──────────────────^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [=[
+violator.luau:5:1-7:12 ──
+   │
+ 5 │ ╭ repeat
+ 6 │ │     --[[ still a comment ]]
+ 7 │ │ until false
+   │ ╰───────────────────────────^
+   │
+]=],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopCommentsCountTrue", function(assert)
+		local configContents = [[
+return {
+	lute = { lint = { ruleconfigs = {
+		empty_loop = {
+			options = {
+				comments_count = true,
+			},
+		},
+	} } },
+}
+]]
+		lintTestHelper(assert, {
+			content = [=[
+while condition do
+	-- TODO
+end
+
+repeat
+	--[[ still a comment ]]
+until false
+
+for i = 1, 10 do
+end
+
+for _, value in items do
+	-- kept
+end
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			configContents = configContents,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:9:1-10:4 ──
+    │
+ 9  │ ╭ for i = 1, 10 do
+ 10 │ │ end
+    │ ╰────────────────^
+    │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopWaitOnCall", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local start = os.clock()
+while os.clock() - start < 0.2 do
+end
+while true do
+end
+repeat
+until os.clock() - start >= 0.2
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:4:1-5:4 ──
+   │
+ 4 │ ╭ while true do
+ 5 │ │ end
+   │ ╰─────────────^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("emptyLoopSeleneCases", function(assert)
+		lintTestHelper(assert, {
+			content = [=[
+for _ = 1, 10 do
+    return "Should not warn"
+end
+
+for _ = 1, 10 do
+    print("Should not warn")
+end
+
+for _ = 1, 10 do
+    -- Should warn
+end
+
+for _ = 1, 10 do
+    --[[
+    Should warn
+    ]]
+end
+
+for _ = 1, 10 do
+
+
+    
+end
+
+for _ in pairs({}) do
+    return "Should not warn"
+end
+
+for _ in pairs({}) do
+end
+
+for _ in ipairs({}) do
+    return "Should not warn"
+end
+
+for _ in ipairs({}) do
+end
+
+for _ in {} do
+    return "Should not warn"
+end
+
+for _ in {} do
+end
+
+for _ in a() do
+    return "Should not warn"
+end
+
+for _ in a() do
+end
+
+while true do
+    return "Should not warn"
+end
+
+while true do
+end
+
+repeat
+    return "Should not warn"
+until true
+
+repeat
+until true
+-- comment here shouldn't break anything
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 9 },
+				{ expectedOutput = "violator.luau:9:1-", count = 1 },
+				{ expectedOutput = "violator.luau:13:1-", count = 1 },
+				{ expectedOutput = "violator.luau:19:1-", count = 1 },
+				{ expectedOutput = "violator.luau:29:1-", count = 1 },
+				{ expectedOutput = "violator.luau:36:1-", count = 1 },
+				{ expectedOutput = "violator.luau:43:1-", count = 1 },
+				{ expectedOutput = "violator.luau:50:1-", count = 1 },
+				{ expectedOutput = "violator.luau:57:1-", count = 1 },
+				{ expectedOutput = "violator.luau:64:1-", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("emptyLoopSeleneCasesCommentsCount", function(assert)
+		local configContents = [[
+return {
+	lute = { lint = { ruleconfigs = {
+		empty_loop = {
+			options = {
+				comments_count = true,
+			},
+		},
+	} } },
+}
+]]
+		lintTestHelper(assert, {
+			content = [=[
+for _ = 1, 10 do
+    return "Should not warn"
+end
+
+for _ = 1, 10 do
+    print("Should not warn")
+end
+
+for _ = 1, 10 do
+    -- Should not warn
+end
+
+for _ = 1, 10 do
+    --[[
+    Should not warn
+    ]]
+end
+
+for _ = 1, 10 do
+
+
+
+end
+
+for _ in pairs({}) do
+    return "Should not warn"
+end
+
+for _ in pairs({}) do
+end
+
+for _ in ipairs({}) do
+    return "Should not warn"
+end
+
+for _ in ipairs({}) do
+end
+
+for _ in {} do
+    return "Should not warn"
+end
+
+for _ in {} do
+end
+
+for _ in a() do
+    return "Should not warn"
+end
+
+for _ in a() do
+end
+
+while true do
+    return "Should not warn"
+end
+
+while true do
+end
+
+repeat
+    return "Should not warn"
+until true
+
+repeat
+until true
+-- comment here shouldn't break anything
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.empty_loop,
+			disableDefaultLints = true,
+			configContents = configContents,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.empty_loop, count = 7 },
+				{ expectedOutput = "violator.luau:19:1-", count = 1 },
+				{ expectedOutput = "violator.luau:29:1-", count = 1 },
+				{ expectedOutput = "violator.luau:36:1-", count = 1 },
+				{ expectedOutput = "violator.luau:43:1-", count = 1 },
+				{ expectedOutput = "violator.luau:50:1-", count = 1 },
+				{ expectedOutput = "violator.luau:57:1-", count = 1 },
+				{ expectedOutput = "violator.luau:64:1-", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("suspiciousReverseLoop", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for i = #items, 1 do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:9-18 ──
+   │
+ 1 │ for i = #items, 1 do
+   │         ^^^^^^^^^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("suspiciousReverseLoopOneAndZero", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for _ = #x, 1 do
+end
+
+for _ = #x, 0 do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 2 },
+				{ expectedOutput = "violator.luau:1:9-14", count = 1 },
+				{ expectedOutput = "violator.luau:4:9-14", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("suspiciousReverseLoopIgnored", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for i = #x, 1, -1 do
+end
+for i = #x, 1, y do
+end
+for i = #x, 2 do
+end
+for i = n, 1 do
+end
+for i = #x - 1, 1 do
+end
+for i = #x, -1 do
+end
+for _, value in items do
+end
+local function f()
+	for i = #x, 1, -1 do
+	end
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("suspiciousReverseLoopParenthesesCastAndFraction", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for i = (#items), (1) do
+end
+for i = #items :: number, 1.0 do
+end
+local function f()
+	do
+		for i = #items, 0 do
+		end
+	end
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 3 },
+				{ expectedOutput = "violator.luau:1:9-22", count = 1 },
+				{ expectedOutput = "violator.luau:3:9-30", count = 1 },
+				{ expectedOutput = "violator.luau:7:11-20", count = 1 },
+			},
+		})
 	end)
 end)

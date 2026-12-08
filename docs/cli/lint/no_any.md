@@ -1,6 +1,3 @@
----
-title: no_any
----
 # no_any
 
 This lint rule checks for explicit uses of the `any` type annotation.
