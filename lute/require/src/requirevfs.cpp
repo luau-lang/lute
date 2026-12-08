@@ -122,25 +122,25 @@ NavigationStatus RequireVfs::toAliasFallback(lua_State* L, std::string_view alia
     return toBuiltin(result.builtin->alias, result.builtin->path);
 }
 
-NavigationStatus RequireVfs::toBuiltin(std::string_view alias, const std::string& path)
+NavigationStatus RequireVfs::toBuiltin(std::string_view alias, std::string_view path)
 {
     if (alias == "std")
     {
         vfsType = VFSType::Std;
-        return stdLibVfs.resetToPath(path);
+        return stdLibVfs.resetToPath(std::string(path));
     }
 
     if (alias == "lute")
     {
         vfsType = VFSType::Lute;
-        return luteVfs.resetToPath(path);
+        return luteVfs.resetToPath(std::string(path));
     }
 
     // @batteries is internal, so only CLI, std and batteries modules can use it.
     if (alias == "batteries" && (vfsType == VFSType::Cli || vfsType == VFSType::Std || vfsType == VFSType::Batteries))
     {
         vfsType = VFSType::Batteries;
-        return batteriesVfs.resetToPath(path);
+        return batteriesVfs.resetToPath(std::string(path));
     }
 
     return NavigationStatus::NotFound;

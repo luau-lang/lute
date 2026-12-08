@@ -48,6 +48,9 @@ public:
     };
 
 private:
+    // Enters the builtin library named by `alias`, or returns NotFound if the current requirer can't use it.
+    NavigationStatus toBuiltin(std::string_view alias, std::string_view path);
+
     enum class VFSType
     {
         Disk,
@@ -59,9 +62,6 @@ private:
     };
 
     VFSType vfsType = VFSType::Disk;
-
-    // Enters the builtin library named by `alias`, or returns NotFound if the current requirer can't use it.
-    NavigationStatus toBuiltin(std::string_view alias, const std::string& path);
 
     UserlandVfs userlandVfs;
     StdLibVfs stdLibVfs;

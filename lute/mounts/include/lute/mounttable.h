@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 
 static constexpr const char* kMountsFileName = ".mounts.json";
 
@@ -24,7 +25,7 @@ class MountTable
 {
 public:
     // Parses the file on first use. Later calls return the same entry, so its ID stays stable.
-    const LoadedMountsFile& load(const std::string& mountsFilePath);
+    const LoadedMountsFile& load(std::string_view mountsFilePath);
     const LoadedMountsFile* findById(size_t id) const;
 
     // Gives a child runtime the parent's entries, so chunknames passed from parent to child keep resolving.

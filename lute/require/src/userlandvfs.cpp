@@ -52,7 +52,7 @@ static std::optional<MountIdentifier> parseMountIdentifier(std::string_view iden
     return result;
 }
 
-static bool isStrictlyAbove(const std::string& directory, const std::string& descendant)
+static bool isStrictlyAbove(std::string_view directory, std::string_view descendant)
 {
     if (descendant.size() <= directory.size() || descendant.compare(0, directory.size(), directory) != 0)
         return false;
@@ -203,7 +203,7 @@ AliasFallbackResult UserlandVfs::toAliasFallback(std::string_view aliasUnprefixe
     return navigateToAliasValue(*entry, *scope, **value, 0);
 }
 
-AliasFallbackResult UserlandVfs::navigateToAliasValue(const LoadedMountsFile& entry, const MountsAliasMap& scope, const std::string& value, size_t depth)
+AliasFallbackResult UserlandVfs::navigateToAliasValue(const LoadedMountsFile& entry, const MountsAliasMap& scope, std::string_view value, size_t depth)
 {
     if (depth > scope.size())
         return {};
@@ -211,17 +211,17 @@ AliasFallbackResult UserlandVfs::navigateToAliasValue(const LoadedMountsFile& en
     if (value.empty() || value[0] != '@')
     {
         mount.reset();
-        bool isRooted = value[0] == '~' || isAbsolutePath(value);
-        return {fileVfs.resetToPath(isRooted ? value : joinPaths(entry.directory, value))};
+        bool isRooted = !value.empty() && (value[0] == '~' || isAbsolutePath(value));
+        return {fileVfs.resetToPath(isRooted ? std::string(value) : joinPaths(entry.directory, value))};
     }
 
-    std::string_view path = std::string_view(value).substr(1);
+    std::string_view path = value.substr(1);
     size_t slash = path.find('/');
     std::string alias = toLower(path.substr(0, slash));
     std::string_view rest = slash == std::string_view::npos ? std::string_view{} : path.substr(slash + 1);
 
     if (alias == "std" || alias == "lute")
-        return {NavigationStatus::Success, BuiltinTarget{alias, value}};
+        return {NavigationStatus::Success, BuiltinTarget{alias, std::string(value)}};
 
     if (alias == "mounts")
     {

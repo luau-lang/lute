@@ -12,12 +12,12 @@
 #include "lutefixture.h"
 #include "luteprojectroot.h"
 
-static std::string getMountsFixture(const std::string& path)
+static std::string getMountsFixture(std::string_view path)
 {
-    return joinPaths(getLuteProjectRootAbsolute(), "tests/src/mounts/" + path);
+    return joinPaths(joinPaths(getLuteProjectRootAbsolute(), "tests/src/mounts"), path);
 }
 
-static int runMountsFixture(LuteFixture& fixture, const std::string& path, std::vector<std::string> args = {})
+static int runMountsFixture(LuteFixture& fixture, std::string_view path, std::vector<std::string> args = {})
 {
     std::string executable = "lute";
     std::string script = getMountsFixture(path);

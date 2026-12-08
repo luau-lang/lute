@@ -11,7 +11,7 @@
 // is enough to stop one runtime from decoding another runtime's chunkname as the wrong file.
 static std::atomic<size_t> nextMountsFileId = 1;
 
-const LoadedMountsFile& MountTable::load(const std::string& mountsFilePath)
+const LoadedMountsFile& MountTable::load(std::string_view mountsFilePath)
 {
     std::string path = normalizePath(mountsFilePath);
 

@@ -65,6 +65,6 @@ private:
 
     NavigationStatus resetToMount(const LoadedMountsFile& entry, std::string_view key, std::optional<std::string_view> path);
     NavigationStatus resetToDisk(NavigationStatus status);
-    AliasFallbackResult navigateToAliasValue(const LoadedMountsFile& entry, const MountsAliasMap& scope, const std::string& value, size_t depth);
+    AliasFallbackResult navigateToAliasValue(const LoadedMountsFile& entry, const MountsAliasMap& scope, std::string_view value, size_t depth);
     NavigationStatus navigateThroughPath(std::string_view path);
 };
