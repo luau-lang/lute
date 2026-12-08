@@ -155,7 +155,7 @@ local function parseFiles(files: unknown): { string }?
 end
 
 -- Export paths aren't filesystem paths, must use forward slashes
-local function normalizeModulePath(value: unknown, field: string): string
+local function validateModulePath(value: unknown, field: string): string
 	assert(typeof(value) == "string" and #value > 0, `Expected '{field}' to be a non-empty string`)
 	assert(not string.find(value, "\\", 1, true), `'{field}' must use forward slashes`)
 	assert(not string.find(value, "@", 1, true), `'{field}' must not contain '@'`)
@@ -179,7 +179,7 @@ end
 
 export type Exports = { [string]: string }
 
-local function normalizeExports(exports: unknown, field: string): Exports
+local function parseExports(exports: unknown, field: string): Exports
 	if exports == nil then
 		local empty: Exports = {}
 		return table.freeze(empty)
@@ -188,9 +188,9 @@ local function normalizeExports(exports: unknown, field: string): Exports
 	assert(typeof(exports) == "table", `Expected '{field}' field in package manifest to be a map of strings`)
 	local result: { [string]: string } = {}
 	for publicName, target in exports do
-		local normalizedName = normalizeModulePath(publicName, `{field} key`)
-		local normalizedTarget = normalizeModulePath(target, `{field}[{normalizedName}]`)
-		result[normalizedName] = normalizedTarget
+		local validatedName = validateModulePath(publicName, `{field} key`)
+		local validatedTarget = validateModulePath(target, `{field}[{validatedName}]`)
+		result[validatedName] = validatedTarget
 	end
 	return table.freeze(result)
 end
@@ -322,7 +322,7 @@ local function parseManifest(t: unknown, manifestDirectory: string): ProjectMani
 	local contentRoot = parseContentRoot((pkg :: any).content_root)
 	local readme = parseReadme((pkg :: any).readme)
 	local files = parseFiles((pkg :: any).files)
-	local exports = normalizeExports((pkg :: any).exports, "exports")
+	local exports = parseExports((pkg :: any).exports, "exports")
 	if not hasName then
 		for _ in exports do
 			error("Virtual package manifests may not declare non-empty 'exports'")
@@ -379,7 +379,7 @@ end
 return {
 	isSourceKind = isSourceKind,
 	parseSourceKind = parseSourceKind,
-	normalizeExports = normalizeExports,
+	parseExports = parseExports,
 	exportsEqual = exportsEqual,
 	parseFile = parseFile,
 	parseString = parseString,
