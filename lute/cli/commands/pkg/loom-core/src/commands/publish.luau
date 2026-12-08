@@ -39,24 +39,21 @@ local function publish(...: string)
 	end
 	local project = manifest.parseFile(sourceManifestPath)
 	local package = project.package
+	local artifactOptions = {
+		contentRoot = package.contentRoot,
+		files = package.files,
+		readme = package.readme,
+	}
+	local publishableFiles = publishArtifact.collect(directory, sourceManifestPath, artifactOptions)
+	publishArtifact.validateCollectedExports(package.exports, publishableFiles)
 	if args:has("list") then
-		for _, name in
-			publishArtifact.list(directory, sourceManifestPath, {
-				contentRoot = package.contentRoot,
-				files = package.files,
-				readme = package.readme,
-			})
-		do
+		for _, name in publishArtifact.list(directory, publishableFiles, artifactOptions) do
 			print(name)
 		end
 		return
 	end
 	local generatedManifest = publishManifest.flattenPackage(package, project.registry)
-	local archive = publishArtifact.build(directory, sourceManifestPath, generatedManifest, {
-		contentRoot = package.contentRoot,
-		files = package.files,
-		readme = package.readme,
-	})
+	local archive = publishArtifact.build(directory, generatedManifest, publishableFiles, artifactOptions)
 	local identity = `{package.name :: string}@{package.version :: string}`
 	print(`Built {identity} ({buffer.len(archive)} bytes).`)
 
