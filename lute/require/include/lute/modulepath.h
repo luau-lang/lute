@@ -5,6 +5,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 
 enum class NavigationStatus
 {
@@ -20,6 +21,9 @@ enum class ConfigStatus
     PresentJson,
     PresentLuau
 };
+
+// Strips a trailing "/init.luau", "/init.lua", ".luau" or ".lua", so a module file path becomes the path that names the module.
+std::string_view removeModuleSuffix(std::string_view path);
 
 struct ResolvedRealPath
 {

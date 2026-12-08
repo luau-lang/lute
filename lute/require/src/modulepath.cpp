@@ -15,28 +15,27 @@ static bool hasSuffix(std::string_view str, std::string_view suffix)
     return str.size() >= suffix.size() && str.substr(str.size() - suffix.size()) == suffix;
 }
 
+std::string_view removeModuleSuffix(std::string_view path)
+{
+    for (std::string_view suffix : kInitSuffixes)
+    {
+        if (hasSuffix(path, suffix))
+            return path.substr(0, path.size() - suffix.size());
+    }
+    for (std::string_view suffix : kSuffixes)
+    {
+        if (hasSuffix(path, suffix))
+            return path.substr(0, path.size() - suffix.size());
+    }
+    return path;
+}
+
 static std::string_view removeExtension(std::string_view path)
 {
     if (path == "init.luau" || path == "init.lua")
         return {};
 
-    for (std::string_view suffix : kInitSuffixes)
-    {
-        if (hasSuffix(path, suffix))
-        {
-            path.remove_suffix(suffix.size());
-            return path;
-        }
-    }
-    for (std::string_view suffix : kSuffixes)
-    {
-        if (hasSuffix(path, suffix))
-        {
-            path.remove_suffix(suffix.size());
-            return path;
-        }
-    }
-    return path;
+    return removeModuleSuffix(path);
 }
 
 std::optional<ModulePath> ModulePath::create(
@@ -164,26 +163,7 @@ std::string ModulePath::getPotentialConfigPath(const std::string& name) const
     // No navigation has been performed; we should already be in a valid state.
     assert(result.status != NavigationStatus::NotFound);
 
-    std::string_view directory = result.realPath;
-
-    for (std::string_view suffix : kInitSuffixes)
-    {
-        if (hasSuffix(directory, suffix))
-        {
-            directory.remove_suffix(suffix.size());
-            return std::string(directory) + "/" + name;
-        }
-    }
-    for (std::string_view suffix : kSuffixes)
-    {
-        if (hasSuffix(directory, suffix))
-        {
-            directory.remove_suffix(suffix.size());
-            return std::string(directory) + "/" + name;
-        }
-    }
-
-    return std::string(directory) + "/" + name;
+    return std::string(removeModuleSuffix(result.realPath)) + "/" + name;
 }
 
 NavigationStatus ModulePath::toParent()

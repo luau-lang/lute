@@ -1,10 +1,10 @@
 #include "lute/mountsource.h"
 
 #include "lute/filevfs.h"
+#include "lute/modulepath.h"
 
 #include "Luau/FileUtils.h"
 
-#include <array>
 #include <string_view>
 
 std::optional<std::string> resolveMountSource(const LoadedMountsFile& entry, const Mount& mount)
@@ -22,18 +22,7 @@ std::optional<std::string> resolveMountSource(const LoadedMountsFile& entry, con
     return normalizePath(*source);
 }
 
-std::string getMountRoot(std::string source)
+std::string getMountRoot(std::string_view source)
 {
-    static constexpr std::array<std::string_view, 4> kSuffixes = {"/init.luau", "/init.lua", ".luau", ".lua"};
-
-    for (std::string_view suffix : kSuffixes)
-    {
-        if (source.size() > suffix.size() && source.compare(source.size() - suffix.size(), suffix.size(), suffix) == 0)
-        {
-            source.resize(source.size() - suffix.size());
-            break;
-        }
-    }
-
-    return source;
+    return std::string(removeModuleSuffix(source));
 }
