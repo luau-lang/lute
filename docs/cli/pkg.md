@@ -22,7 +22,7 @@ return {
 		exports = {
 			base64 = "base64",
 			difftext = "difftext",
-			Dequeue = "collections/deque",
+			Deque = "collections/deque",
 		},
 	},
 }
