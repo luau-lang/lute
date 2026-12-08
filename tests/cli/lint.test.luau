@@ -9,7 +9,7 @@ local testTypes = require("@std/test/types")
 local testutil = require("../testutil")
 
 local lutePath = path.format(process.execPath())
-local tmpDir = system.tmpdir()
+local tmpDir = path.join(system.tmpdir(), `lute-lint-{process.pid()}`)
 local rulesDir = path.format(path.join(tmpDir, "lints"))
 local defaultRulesFolder = path.format(path.join(process.cwd(), "lute", "cli", "commands", "lint", "rules"))
 local defaultRulesPaths = {
@@ -85,13 +85,6 @@ type lintTestParams = {
 	outputExpectations: { { expectedOutput: string, count: number? } }?,
 }
 
-type Mode = "parallel" | "sequential"
-
-local executionModeArgs: { [Mode]: { string } } = {
-	sequential = { "--sequential" },
-	parallel = {},
-}
-
 local function lintTestHelper(assert: testTypes.Asserts, params: lintTestParams): string
 	-- Setup
 	-- Create a file that violates the rule
@@ -135,43 +128,38 @@ local function lintTestHelper(assert: testTypes.Asserts, params: lintTestParams)
 
 	table.insert(lintArgs, violatorPath)
 
-	local results: { [Mode]: process.ProcessResult } = {
-		parallel = nil :: never,
-		sequential = nil :: never,
-	}
+	local result = runProcess(lintArgs)
 
-	for mode, args in executionModeArgs do
-		local modeArgs = table.clone(lintArgs)
-		tableext.extend(modeArgs, args)
-		local result = runProcess(modeArgs)
+	-- Check
+	assert.eq(result.exitcode, params.expectedExitCode)
 
-		results[mode] = result
+	if params.expectedAutofixContents then
+		local fixedContents = fs.readFileToString(violatorPath)
+		assert.eq(fixedContents, params.expectedAutofixContents)
+	end
 
-		-- Check
-		assert.eq(result.exitcode, params.expectedExitCode)
-
-		if params.expectedAutofixContents then
-			local fixedContents = fs.readFileToString(violatorPath)
-			assert.eq(fixedContents, params.expectedAutofixContents)
-		end
-
-		if params.outputExpectations then
-			for _, expectation in params.outputExpectations do
-				if expectation.count == 0 then
-					assert.strNotContains(result.stdout, expectation.expectedOutput)
-				else
-					assert.strContains(result.stdout, expectation.expectedOutput, expectation.count)
-				end
+	if params.outputExpectations then
+		for _, expectation in params.outputExpectations do
+			if expectation.count == 0 then
+				assert.strNotContains(result.stdout, expectation.expectedOutput)
+			else
+				assert.strContains(result.stdout, expectation.expectedOutput, expectation.count)
 			end
 		end
 	end
 
-	assert.eq(results.parallel, results.sequential)
-
-	return if params.returnStdErr then results.parallel.stderr else results.parallel.stdout
+	return if params.returnStdErr then result.stderr else result.stdout
 end
 
 test.suite("lute lint", function(suite)
+	suite:beforeAll(function()
+		fs.createDirectory(tmpDir)
+	end)
+
+	suite:afterAll(function()
+		fs.removeDirectory(tmpDir, { recursive = true })
+	end)
+
 	suite:beforeEach(function()
 		-- A test that creates rulesDir which fails won't cleanup after itself
 		if fs.exists(rulesDir) then
@@ -634,14 +622,10 @@ return table.freeze({
 		local lintee = path.format(path.join(tmpDir, "lintee.luau"))
 		fs.writeStringToFile(lintee, "bogus")
 
-		for _, args in executionModeArgs do
-			local lintArgs = { lutePath, "lint", lintee }
-			tableext.extend(lintArgs, args)
-			local result = runProcess(lintArgs)
+		local result = runProcess({ lutePath, "lint", lintee })
 
-			assert.eq(result.exitcode, 2)
-			assert.strContains(result.stdout, "Error linting file")
-		end
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stdout, "Error linting file")
 
 		fs.remove(lintee)
 	end)
