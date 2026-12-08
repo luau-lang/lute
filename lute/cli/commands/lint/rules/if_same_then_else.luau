@@ -10,7 +10,7 @@ const message =
 	"This branch has the same body as an earlier branch of the same `if`. Combine the conditions or change one of the bodies."
 const target = "https://lute.luau.org/cli/lint/if_same_then_else.html"
 
--- `if local` names a different value in each body, and `empty_if_block` already covers an empty one.
+-- `if local` can give different semantics to identical bodies, and `empty_if_block` already covers an empty one.
 const function addComparable(blocks: { syntax.CstStatBlock }, block: syntax.CstStatBlock, binding: syntax.CstLocal?)
 	if binding == nil and #block.statements > 0 then
 		table.insert(blocks, block)
@@ -31,7 +31,7 @@ const function comparableBlocks(ifStat: syntax.CstStatIf): { syntax.CstStatBlock
 	return blocks
 end
 
--- A block span runs from after `then` to the next keyword.
+-- A block's own location is the gap from after `then` to the next keyword, so it would underline whitespace.
 const function statementsSpan(block: syntax.CstStatBlock): syntax.Span
 	const first = block.statements[1].location
 	const last = block.statements[#block.statements].location

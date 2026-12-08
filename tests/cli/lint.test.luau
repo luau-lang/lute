@@ -5846,8 +5846,26 @@ end
 			disableDefaultLints = true,
 			outputExpectations = {
 				{ expectedOutput = LINT_RULE_MESSAGES.ifs_same_cond, count = 2 },
-				{ expectedOutput = "violator.luau:2:8-14", count = 1 },
-				{ expectedOutput = "violator.luau:7:8-14", count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:2:8-14 ──
+   │
+ 2 │ elseif x == 1 then
+   │        ^^^^^^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:7:8-14 ──
+   │
+ 7 │ elseif y == 1 then
+   │        ^^^^^^
+   │
+]],
+					count = 1,
+				},
 			},
 		})
 	end)
@@ -5883,11 +5901,56 @@ end
 			disableDefaultLints = true,
 			outputExpectations = {
 				{ expectedOutput = LINT_RULE_MESSAGES.ifs_same_cond, count = 5 },
-				{ expectedOutput = "violator.luau:2:8-16", count = 1 },
-				{ expectedOutput = "violator.luau:7:8-9", count = 1 },
-				{ expectedOutput = "violator.luau:8:8-9", count = 1 },
-				{ expectedOutput = "violator.luau:12:8-9", count = 1 },
-				{ expectedOutput = "violator.luau:19:10-11", count = 1 },
+				{
+					expectedOutput = [=[
+violator.luau:2:8-16 ──
+   │
+ 2 │ elseif x  ==  1 --[[c]] then
+   │        ^^^^^^^^
+   │
+]=],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:7:8-9 ──
+   │
+ 7 │ elseif a then
+   │        ^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:8:8-9 ──
+   │
+ 8 │ elseif b then
+   │        ^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:12:8-9 ──
+    │
+ 12 │ elseif b then
+    │        ^
+    │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:19:10-11 ──
+    │
+ 19 │         elseif q then
+    │                ^
+    │
+]],
+					count = 1,
+				},
 			},
 		})
 	end)
@@ -5954,9 +6017,36 @@ end
 			disableDefaultLints = true,
 			outputExpectations = {
 				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 3 },
-				{ expectedOutput = "violator.luau:4:5-13", count = 1 },
-				{ expectedOutput = "violator.luau:6:5-13", count = 1 },
-				{ expectedOutput = "violator.luau:14:5-13", count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:4:5-13 ──
+   │
+ 4 │     print(1)
+   │     ^^^^^^^^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:6:5-13 ──
+   │
+ 6 │     print(1)
+   │     ^^^^^^^^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:14:5-13 ──
+    │
+ 14 │     print(2)
+    │     ^^^^^^^^
+    │
+]],
+					count = 1,
+				},
 			},
 		})
 	end)
@@ -5989,7 +6079,16 @@ end
 			disableDefaultLints = true,
 			outputExpectations = {
 				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 1 },
-				{ expectedOutput = "violator.luau:18:2-14", count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:18:2-14 ──
+    │
+ 18 │     print(admin)
+    │     ^^^^^^^^^^^^
+    │
+]],
+					count = 1,
+				},
 			},
 		})
 	end)
@@ -6026,9 +6125,37 @@ end
 			disableDefaultLints = true,
 			outputExpectations = {
 				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 3 },
-				{ expectedOutput = "violator.luau:5:2-6:12", count = 1 },
-				{ expectedOutput = "violator.luau:14:2-10", count = 1 },
-				{ expectedOutput = "violator.luau:21:3-32", count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:5:2-6:12 ──
+   │
+ 5 │ ╭     local n   = 1 -- note
+ 6 │ │     print( n )
+   │ ╰─────────────────────────^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:14:2-10 ──
+    │
+ 14 │     return 1
+    │     ^^^^^^^^
+    │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:21:3-32 ──
+    │
+ 21 │         run(function(v) return v end)
+    │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    │
+]],
+					count = 1,
+				},
 			},
 		})
 	end)
@@ -6116,8 +6243,26 @@ return {
 ]],
 			outputExpectations = {
 				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 2 },
-				{ expectedOutput = "violator.luau:19:2-12", count = 1 },
-				{ expectedOutput = "violator.luau:25:2-10", count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:19:2-12 ──
+    │
+ 19 │     print( n )
+    │     ^^^^^^^^^^
+    │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:25:2-10 ──
+    │
+ 25 │     return 1 -- same
+    │     ^^^^^^^^
+    │
+]],
+					count = 1,
+				},
 			},
 		})
 	end)

@@ -1,3 +1,4 @@
+const printer = require("@std/syntax/printer")
 const query = require("@std/syntax/query")
 const syntax = require("@std/syntax")
 const utils = require("@std/syntax/utils")
@@ -14,74 +15,12 @@ const function unwrap(expr: syntax.CstExpr): syntax.CstExpr
 	return expr
 end
 
--- Every `location`, `argLocation` and `indexLocation` is a span, and spans only say where a node is.
-const SPAN_METATABLE = getmetatable(syntax.span.create({ beginLine = 1, beginColumn = 1, endLine = 1, endColumn = 1 }))
-
-type Tree = { [unknown]: unknown }
-
--- A token comparison stops at its text, so comments in its trivia are skipped unless asked for.
-const function sameComments(left: { syntax.Trivia }, right: { syntax.Trivia }): boolean
-	local rightIndex = 1
-	for _, triv in left do
-		if triv.tag == "whitespace" then
-			continue
-		end
-		while right[rightIndex] and right[rightIndex].tag == "whitespace" do
-			rightIndex += 1
-		end
-		const other = right[rightIndex]
-		if other == nil or other.tag ~= triv.tag or other.text ~= triv.text then
-			return false
-		end
-		rightIndex += 1
-	end
-	while right[rightIndex] and right[rightIndex].tag == "whitespace" do
-		rightIndex += 1
-	end
-	return right[rightIndex] == nil
-end
-
-const function sameSyntax(left: unknown, right: unknown, commentsCount: boolean): boolean
-	if left == right then
-		return true
-	end
-	if typeof(left) ~= "table" or typeof(right) ~= "table" then
-		return false
-	end
-
-	const leftTree = left :: Tree
-	const rightTree = right :: Tree
-	if leftTree.kind == "token" and rightTree.kind == "token" then
-		if leftTree.text ~= rightTree.text then
-			return false
-		end
-		if not commentsCount then
-			return true
-		end
-		const leftToken = left :: syntax.CstToken
-		const rightToken = right :: syntax.CstToken
-		return sameComments(leftToken.leadingTrivia, rightToken.leadingTrivia)
-			and sameComments(leftToken.trailingTrivia, rightToken.trailingTrivia)
-	end
-
-	-- `pairs`, because a punctuated list would otherwise iterate only its nodes and skip its separators.
-	for key, value in pairs(leftTree) do
-		if getmetatable(value :: any) ~= SPAN_METATABLE and not sameSyntax(value, rightTree[key], commentsCount) then
-			return false
-		end
-	end
-	for key, value in pairs(rightTree) do
-		if getmetatable(value :: any) ~= SPAN_METATABLE and leftTree[key] == nil then
-			return false
-		end
-	end
-	return true
-end
-
+-- True when `node` is written the same way as some node in `nodes`. Whitespace never counts. Comments count only when `commentsCount` is set.
 const function containsSyntax(nodes: { read syntax.CstNode }, node: syntax.CstNode, commentsCount: boolean?): boolean
-	const countComments = if commentsCount then commentsCount else false
+	const options = { ignoreWhitespace = true, ignoreComments = not commentsCount }
+	const printed = printer.printNode(node, nil, options)
 	for _, other in nodes do
-		if sameSyntax(other, node, countComments) then
+		if printer.printNode(other, nil, options) == printed then
 			return true
 		end
 	end

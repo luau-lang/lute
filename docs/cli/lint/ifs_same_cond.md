@@ -1,6 +1,6 @@
 # ifs_same_cond
 
-This lint rule checks for an `elseif` whose condition is the same as the condition of an earlier branch of the same `if`.
+This lint rule checks for an `elseif` whose condition is the same as the condition of an earlier branch of the same `if` statement. An `if` expression is not checked. `if local x = a` is included: the condition is `a`, so `elseif local x = a` is reported.
 
 It compares how the conditions are written, so differences in whitespace and comments do not matter. A condition that contains a function call is left alone, because the call can give a different result the second time.
 

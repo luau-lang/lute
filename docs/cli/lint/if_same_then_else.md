@@ -2,7 +2,9 @@
 
 This lint rule checks for a branch of an `if` that has the same body as an earlier branch of the same `if`. It is off by default, because repeated bodies are often deliberate. Separate branches can read better than one combined condition, even though they do the same thing.
 
-It compares how the bodies are written. Whitespace does not matter, and comments do not matter unless `comments_count` is set. The `else` branch counts as well. A branch that is empty, or that starts with `if local x = ...` or `elseif local x = ...`, is left alone. The name such a branch introduces means something different in each body.
+It compares how the bodies are written. Whitespace does not matter, and comments do not matter unless `comments_count` is set. The `else` branch counts as well. It checks `if` statements. An `if` expression is not checked.
+
+An empty branch is left alone, because `empty_if_block` already reports it. A branch introduced by `if local x = ...` or `elseif local x = ...` is left alone too. The name can refer to a different value in each body, so the same statements are not the same code. `ifs_same_cond` still checks those conditions, so `if local x = a then ... elseif local x = a then` is reported there.
 
 ## Options
 

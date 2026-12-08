@@ -172,6 +172,12 @@ export type Replacement = string | { content: string, preserveTrivia: boolean? }
 --- A mapping of CST nodes to their replacements, used with `@std/syntax/printer` and `lute transform` to specify how CSTs should be mutated.
 export type Replacements = { [CstNode]: Replacement }
 
+--- Options for `@std/syntax/printer`.
+--- `ignoreComments` leaves comments out of the output.
+--- `ignoreWhitespace` leaves the original whitespace out. Tokens are separated by one space and each single-line comment ends with a newline, so two nodes print the same only if they have the same tokens.
+--- The output is meant for comparing nodes, not as source to run.
+export type PrintOptions = { read ignoreWhitespace: boolean?, read ignoreComments: boolean? }
+
 export type Type = luau.Type
 
 export type TypePack = luau.TypePack
