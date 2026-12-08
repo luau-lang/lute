@@ -166,7 +166,7 @@ local function printReplacement(self: PrintVisitor, node: types.CstNode, replace
 end
 
 local function write(self: PrintVisitor, str: string, startsToken: boolean?)
-	-- Once the original whitespace is dropped, a new token needs one space before it or it runs into the previous one.
+	-- With source whitespace omitted, a token needs a space before it or it joins the previous token.
 	if startsToken and self.ignoreWhitespace and self.cursor > 0 and str ~= "" then
 		local previous = buffer.readu8(self.result, self.cursor - 1)
 		if previous ~= 32 and previous ~= 10 then
@@ -250,7 +250,6 @@ local function printVisitor(replacements: types.Replacements?, options: types.Pr
 end
 
 --- Returns `node` as source text, optionally applying `replacements` to substitute specific nodes with new text.
---- `options` can leave whitespace or comments out of the text, which makes it comparable between nodes written differently.
 function printerLib.printNode(
 	node: types.CstNode,
 	replacements: types.Replacements?,
