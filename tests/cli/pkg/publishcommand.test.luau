@@ -182,14 +182,15 @@ test.suite("LutePkgPublish", function(suite)
 		local configPath = path.join(workingDirectory, "pkg.luau")
 		local original = fs.readFileToString(configPath)
 		local project = manifest.parseFile(path.format(configPath))
+		local options: publishArtifact.BuildOptions = {
+			contentRoot = project.package.contentRoot,
+			files = project.package.files,
+		}
 		local archive = publishArtifact.build(
 			path.format(workingDirectory),
-			path.format(configPath),
 			publishManifest.flattenPackage(project.package, project.registry),
-			{
-				contentRoot = project.package.contentRoot,
-				files = project.package.files,
-			}
+			publishArtifact.collect(path.format(workingDirectory), path.format(configPath), options),
+			options
 		)
 
 		local result = run(workingDirectory, "--dry-run")

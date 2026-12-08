@@ -44,15 +44,16 @@ local function publish(...: string)
 		files = package.files,
 		readme = package.readme,
 	}
-	publishArtifact.validateExports(directory, sourceManifestPath, package.exports, artifactOptions)
+	local publishableFiles = publishArtifact.collect(directory, sourceManifestPath, artifactOptions)
+	publishArtifact.validateCollectedExports(package.exports, publishableFiles)
 	if args:has("list") then
-		for _, name in publishArtifact.list(directory, sourceManifestPath, artifactOptions) do
+		for _, name in publishArtifact.list(directory, publishableFiles, artifactOptions) do
 			print(name)
 		end
 		return
 	end
 	local generatedManifest = publishManifest.flattenPackage(package, project.registry)
-	local archive = publishArtifact.build(directory, sourceManifestPath, generatedManifest, artifactOptions)
+	local archive = publishArtifact.build(directory, generatedManifest, publishableFiles, artifactOptions)
 	local identity = `{package.name :: string}@{package.version :: string}`
 	print(`Built {identity} ({buffer.len(archive)} bytes).`)
 

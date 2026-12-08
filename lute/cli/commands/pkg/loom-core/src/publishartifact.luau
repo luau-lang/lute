@@ -178,8 +178,7 @@ local function collectReadme(packageDirectory: string, options: BuildOptions?): 
 	}
 end
 
--- Applies content_root, files, hidden-file rules, and manifest exclusion, then
--- checks that each export has exactly one matching file in the archive.
+-- Checks that each export has exactly one matching file among the collected files.
 local function validateCollectedExports(exports: { [string]: string }, files: { CollectedFile })
 	local names: { [string]: boolean } = {}
 	for _, file in files do
@@ -197,19 +196,10 @@ local function validateCollectedExports(exports: { [string]: string }, files: { 
 	end
 end
 
-local function validateExports(
-	packageDirectory: string,
-	sourceManifestPath: string,
-	exports: { [string]: string },
-	options: BuildOptions?
-)
-	validateCollectedExports(exports, collectPublishableFiles(packageDirectory, sourceManifestPath, options))
-end
-
 local function build(
 	packageDirectory: string,
-	sourceManifestPath: string,
 	generatedManifest: string,
+	publishableFiles: { CollectedFile },
 	options: BuildOptions?
 ): buffer
 	local entries: { PublishableFile } = {}
@@ -217,7 +207,7 @@ local function build(
 		contents = buffer.fromstring(generatedManifest),
 		name = PACKAGE_MANIFEST,
 	})
-	for _, file in collectPublishableFiles(packageDirectory, sourceManifestPath, options) do
+	for _, file in publishableFiles do
 		table.insert(entries, {
 			contents = buffer.fromstring(fs.readFileToString(file.path)),
 			name = file.name,
@@ -237,9 +227,9 @@ local function build(
 	return zipWriter.write(entries)
 end
 
-local function list(packageDirectory: string, sourceManifestPath: string, options: BuildOptions?): { string }
+local function list(packageDirectory: string, publishableFiles: { CollectedFile }, options: BuildOptions?): { string }
 	local names = { PACKAGE_MANIFEST }
-	for _, file in collectPublishableFiles(packageDirectory, sourceManifestPath, options) do
+	for _, file in publishableFiles do
 		table.insert(names, file.name)
 	end
 	if collectReadme(packageDirectory, options) ~= nil then
@@ -254,5 +244,4 @@ return table.freeze({
 	collect = collectPublishableFiles,
 	list = list,
 	validateCollectedExports = validateCollectedExports,
-	validateExports = validateExports,
 })
