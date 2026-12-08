@@ -68,7 +68,7 @@ local function validatePackageEntry(key: string, entry: any)
 		`Expected 'registry' field to be a string or nil for dependency '{key}'`
 	)
 	if entry.exports ~= nil then
-		local normalized = manifest.normalizeExports(entry.exports, `exports of '{key}'`)
+		local normalized = manifest.parseExports(entry.exports, `exports of '{key}'`)
 		assert(
 			manifest.exportsEqual(entry.exports, normalized),
 			`Expected 'exports' of '{key}' to use normalized public names and targets`

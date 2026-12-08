@@ -35,10 +35,10 @@ Consumers require the public name:
 ```luau
 local base64 = require("@batteries/base64")
 local difftext = require("@batteries/difftext")
-local dequeue = require("@batteries/Dequeue")
+local deque = require("@batteries/Deque")
 ```
 
-Consumers may require only an exact exported name. In the example above, consumers must import `@batteries/Dequeue`; they cannot import the module by its physical path, `@batteries/collections/deque`. Relative imports and `@self` imports within the package still use physical paths. An omitted `exports` field and `exports = {}` both expose no package subpaths. A root `init.luau` remains independently importable as `require("@batteries")`.
+Consumers may require only an exact exported name. In the example above, consumers must import `@batteries/Deque`; they cannot import the module by its physical path, `@batteries/collections/deque`. Relative imports and `@self` imports within the package still use physical paths. An omitted `exports` field and `exports = {}` both expose no package subpaths. A root `init.luau` remains independently importable as `require("@batteries")`.
 
 ## Vendoring
 
