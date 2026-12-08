@@ -158,6 +158,7 @@ end
 local function normalizeModulePath(value: unknown, field: string): string
 	assert(typeof(value) == "string" and #value > 0, `Expected '{field}' to be a non-empty string`)
 	assert(not string.find(value, "\\", 1, true), `'{field}' must use forward slashes`)
+	assert(not string.find(value, "@", 1, true), `'{field}' must not contain '@'`)
 	assert(not path.posix.isAbsolute(value), `'{field}' must be relative`)
 
 	local normalized = path.posix.normalize(value)

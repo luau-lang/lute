@@ -105,6 +105,9 @@ test.suite("PackageManifest", function(suite)
 				[[{ ["nested//name"] = "target" }]],
 				[[{ Public = "target.luau" }]],
 				[[{ Public = "folder/init" }]],
+				[[{ ["@alias"] = "target" }]],
+				[[{ Public = "@self/target" }]],
+				[[{ Public = "foo@bar" }]],
 				[[{ "not-a-map" }]],
 			}
 		do

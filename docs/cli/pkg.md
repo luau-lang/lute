@@ -28,7 +28,7 @@ return {
 }
 ```
 
-Targets are normalized, extensionless module paths relative to `content_root`. They cannot be absolute, escape the content root, or contain an `init` component. `pkg publish`, including `--dry-run` and `--list`, verifies that every export resolves to exactly one file included in the archive after `content_root` and `files` filtering.
+Targets are normalized, extensionless module paths relative to `content_root`. They cannot be absolute, escape the content root, contain an `init` component, or contain `@` (alias syntax). `pkg publish`, including `--dry-run` and `--list`, verifies that every export resolves to exactly one file included in the archive after `content_root` and `files` filtering.
 
 ## Vendoring
 
