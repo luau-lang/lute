@@ -23,6 +23,7 @@ local defaultRulesPaths = {
 	no_any = path.format(path.join(defaultRulesFolder, "no_any.luau")),
 	parenthesized_conditions = path.format(path.join(defaultRulesFolder, "parenthesized_conditions.luau")),
 	prefer_const = path.format(path.join(defaultRulesFolder, "prefer_const.luau")),
+	suspicious_reverse_loop = path.format(path.join(defaultRulesFolder, "suspicious_reverse_loop.luau")),
 	unused_variable = path.format(path.join(defaultRulesFolder, "unused_variable.luau")),
 	reassigned_parameter = path.format(path.join(defaultRulesFolder, "reassigned_parameter.luau")),
 }
@@ -38,6 +39,7 @@ local LINT_RULE_MESSAGES = {
 	no_any = "warning[no_any]: Consider using `unknown` instead of `any` as a type-safe alternative that requires narrowing before use.",
 	parenthesized_conditions = "info[parenthesized_conditions]: Luau doesn't require parentheses around conditions. You can remove them for readability.",
 	prefer_const = "info[prefer_const]: This binding is never reassigned. Declare it with `const` instead of `local`.",
+	suspicious_reverse_loop = "warning[suspicious_reverse_loop]: This loop runs at most once. Add a step of `-1` to iterate backwards.",
 	unused_variable = "warning[unused_variable]: This variable is unused. Prefix its name with '_' to indicate that it is intentionally unused.",
 	reassigned_parameter = "warning[reassigned_parameter]: Did you mean to reassign to a function parameter?",
 }
@@ -5777,6 +5779,27 @@ end
 				{ expectedOutput = "violator.luau:1:1-6", count = 1 },
 				{ expectedOutput = "violator.luau:3:2-7", count = 1 },
 				{ expectedOutput = "violator.luau:7:3-8", count = 1 },
+	suite:case("suspiciousReverseLoop", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for i = #items, 1 do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:1:9-18 ──
+   │
+ 1 │ for i = #items, 1 do
+   │         ^^^^^^^^^
+   │
+]],
+					count = 1,
+				},
 			},
 		})
 	end)
@@ -5820,6 +5843,22 @@ local value = if local found = items[1] then found else 0
 				{ expectedOutput = "violator.luau:3:8-13", count = 1 },
 				{ expectedOutput = "violator.luau:6:1-6", count = 1 },
 				{ expectedOutput = "violator.luau:6:18-23", count = 1 },
+	suite:case("suspiciousReverseLoopOneAndZero", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for _ = #x, 1 do
+end
+
+for _ = #x, 0 do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 2 },
+				{ expectedOutput = "violator.luau:1:9-14", count = 1 },
+				{ expectedOutput = "violator.luau:4:9-14", count = 1 },
 			},
 		})
 	end)
@@ -5880,6 +5919,33 @@ end
 				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 2 },
 				{ expectedOutput = "violator.luau:29:1-6", count = 1 },
 				{ expectedOutput = "violator.luau:40:1-6", count = 1 },
+	suite:case("suspiciousReverseLoopIgnored", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for i = #x, 1, -1 do
+end
+for i = #x, 1, y do
+end
+for i = #x, 2 do
+end
+for i = n, 1 do
+end
+for i = #x - 1, 1 do
+end
+for i = #x, -1 do
+end
+for _, value in items do
+end
+local function f()
+	for i = #x, 1, -1 do
+	end
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 0 },
 			},
 		})
 	end)
@@ -5923,6 +5989,29 @@ const n: number = 5
 const p, q = 1, 2
 const const = 42
 ]],
+	suite:case("suspiciousReverseLoopParenthesesCastAndFraction", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for i = (#items), (1) do
+end
+for i = #items :: number, 1.0 do
+end
+local function f()
+	do
+		for i = #items, 0 do
+		end
+	end
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 3 },
+				{ expectedOutput = "violator.luau:1:9-22", count = 1 },
+				{ expectedOutput = "violator.luau:3:9-30", count = 1 },
+				{ expectedOutput = "violator.luau:7:11-20", count = 1 },
+			},
 		})
 	end)
 end)

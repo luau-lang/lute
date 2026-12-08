@@ -1,6 +1,3 @@
----
-title: divide_by_zero
----
 # divide_by_zero
 
 This lint rule checks for instances of divison, floor division, or taking the remainder with respect to the literal value 0.

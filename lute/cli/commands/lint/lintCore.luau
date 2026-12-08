@@ -19,6 +19,7 @@ local DEFAULT_RULES = {
 	"empty_loop",
 	"global_function_in_scope",
 	"parenthesized_conditions",
+	"suspicious_reverse_loop",
 	"unused_variable",
 }
 
