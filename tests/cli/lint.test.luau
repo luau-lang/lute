@@ -5779,6 +5779,10 @@ end
 				{ expectedOutput = "violator.luau:1:1-6", count = 1 },
 				{ expectedOutput = "violator.luau:3:2-7", count = 1 },
 				{ expectedOutput = "violator.luau:7:3-8", count = 1 },
+			},
+		})
+	end)
+
 	suite:case("suspiciousReverseLoop", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -5843,6 +5847,10 @@ local value = if local found = items[1] then found else 0
 				{ expectedOutput = "violator.luau:3:8-13", count = 1 },
 				{ expectedOutput = "violator.luau:6:1-6", count = 1 },
 				{ expectedOutput = "violator.luau:6:18-23", count = 1 },
+			},
+		})
+	end)
+
 	suite:case("suspiciousReverseLoopOneAndZero", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -5919,6 +5927,10 @@ end
 				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 2 },
 				{ expectedOutput = "violator.luau:29:1-6", count = 1 },
 				{ expectedOutput = "violator.luau:40:1-6", count = 1 },
+			},
+		})
+	end)
+
 	suite:case("suspiciousReverseLoopIgnored", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -5989,6 +6001,10 @@ const n: number = 5
 const p, q = 1, 2
 const const = 42
 ]],
+			},
+		})
+	end)
+
 	suite:case("suspiciousReverseLoopParenthesesCastAndFraction", function(assert)
 		lintTestHelper(assert, {
 			content = [[
