@@ -48,6 +48,20 @@ export type ResolvedOverride = RuleConfigData & {
 
 export type LintConfig = LintConfigData & { overrides: LintConfigOverrides? }
 
+-- A config with everything it extends applied, so its list and table fields are always present
+export type ComposedConfig = {
+	ignores: { string },
+	globals: types.GlobalsConfig,
+	rulepaths: { path.Pathlike },
+	ruleconfigs: { [string]: RuleConfig? },
+	rules: { types.LintRule },
+	overrides: { ComposedOverride },
+	-- Each rule in `rules` by name, with where it was declared, for duplicate-name errors
+	ruleSources: { [string]: { rule: types.LintRule, source: string } },
+}
+
+export type ComposedOverride = ComposedConfig & { paths: { string } }
+
 export type RuleConfigurations = { [string]: RuleConfig }
 
 export type RuleIgnores = { [string]: parseIgnores.GitignoreData }

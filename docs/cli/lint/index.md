@@ -106,9 +106,11 @@ Lint configuration can live in the project's `.config.luau` or in a dedicated li
 | `require` | Not allowed | Allowed |
 | `extends` entries | Paths | Config tables, usually from `require`, or paths |
 
-Luau evaluates `.config.luau` itself to resolve aliases, without support for `require`, so a `.config.luau` that calls `require` breaks `@alias` requires across the project. Instead, it can list `extends` entries as paths, which lute lint resolves like `require` paths, aliases included. A dedicated file that returns a table with a `lute` key is read from `lute.lint`, like `.config.luau`.
+Lute uses `.config.luau` files to resolve aliases so a `.config.luau` file that calls `require` will break `@alias` requires across the project.
+Instead, lint configs in `.config.luau` files can list `extends` entries as paths, which lute lint resolves like `require` paths, including aliases.
+If a dedicated file (e.g. `lint.config.luau`) returns a table with a `lute` key, the lint config is read from `lute.lint`, just like `.config.luau`.
 
-The same configuration in each kind of file:
+Here's what the same configuration might look like in each kind of file:
 
 ```luau
 -- lint.config.luau, run with `lute lint --config lint.config.luau`
@@ -135,11 +137,12 @@ return {
 }
 ```
 
-The dedicated file still needs the project's `.config.luau` to define the `@teamlints` alias, since that's where Luau looks up aliases for `require`.
+The dedicated file example still needs the project to have a `.config.luau` file which defines the `@teamlints` alias.
 
 #### Composing Configs
 
-Use `extends` to build on shared configs, so a project only states what differs. Each entry is a config table or a path, depending on the kind of config file (see [Lint Config Files](#lint-config-files)):
+The `extends` config field can be used to build on shared configs, so that a project only needs to specify which options it wants to override.
+Each entry of `extends` is either a config table or a path, depending on the kind of config file being extended (see [Lint Config Files](#lint-config-files)):
 
 ```luau
 -- lint.config.luau
@@ -166,7 +169,7 @@ return {
 }
 ```
 
-Each `extends` entry is applied in order, depth first, followed by the config's own fields; later layers win:
+Each `extends` entry is applied in order, followed by the config's own fields, and later layers win. An entry's own `extends` are applied before the entry itself: if a config extends `presetA` and then `presetB`, and `presetA` extends `presetC`, they're applied in the order `presetC`, `presetA`, `presetB`, then the config itself.
 
 - `rules`, `ignores`, rule-specific `ignores`, `rulepaths` and `overrides` are appended. An override entry may itself use `extends`, and overrides from a preset it extends are scoped to it (see [Config Overrides](#config-overrides)).
 - `ruleconfigs` are merged per rule, so setting `severity` or `off` keeps earlier `options`. A later `options` table replaces the earlier one.
@@ -181,7 +184,7 @@ Use `overrides` to apply lint configuration to specific paths in a repo. Each ov
 
 Overrides are evaluated in order and are cumulative. If multiple overrides match a file, later overrides are merged on top of earlier ones.
 
-An override can contain its own `overrides`, written directly or brought in by a preset it extends. A nested override applies only to files that match its own `paths` and the `paths` of every override enclosing it, and is merged after the enclosing override.
+An override can contain its own `overrides`, either explicitly, or implicitly via a preset it extends. A nested override applies only to files that match its own `paths` and the `paths` of every override enclosing it, and is merged after the enclosing override.
 
 Prefer a flat list of overrides where you can. With nesting, working out which settings apply to a file means tracing through every enclosing level.
 
@@ -275,7 +278,7 @@ return {
 
 - `0`: No lint violations were found. With `--json`, linting completed, and any violations are in the JSON output.
 - `1`: A lint rule reported a violation. Not used with `--json`.
-- `2`: Linting did not complete: a lint rule errored, a file could not be linted (for example, it does not parse), or a lint rule could not be loaded. `lute lint` still lints everything else and reports all other violations. This code takes precedence over `1`.
+- `2`: Linting did not complete: a lint rule errored, a file could not be linted (for example, it does not parse), or a lint rule could not be loaded. `lute lint` still lints everything else and reports all other violations. This code takes precedence over `1`. It's also used when the lint config can't be loaded, in which case nothing is linted.
 
 ## Examples
 

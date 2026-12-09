@@ -1,4 +1,4 @@
-local compose = require("./compose")
+const compose = require("./compose")
 local configUtils = require("./configutils")
 local fs = require("@std/fs")
 local internalTypes = require("./internaltypes")
@@ -55,7 +55,7 @@ end
 
 local function registerRule(
 	rule: types.LintRule,
-	config: compose.ComposedConfig,
+	config: internalTypes.ComposedConfig,
 	rootLocation: string,
 	rules: { types.LintRule },
 	ruleConfigs: internalTypes.RuleConfigurations,
@@ -77,7 +77,7 @@ end
 
 local function loadLintRules(
 	path: string,
-	config: compose.ComposedConfig,
+	config: internalTypes.ComposedConfig,
 	rootLocation: string,
 	loadErrors: { string }
 ): ({ types.LintRule }, internalTypes.RuleConfigurations, internalTypes.RuleIgnores)
@@ -117,7 +117,7 @@ local function loadLintRules(
 end
 
 local function loadDefaultRules(
-	config: compose.ComposedConfig,
+	config: internalTypes.ComposedConfig,
 	rootLocation: string
 ): ({ types.LintRule }, internalTypes.RuleConfigurations, internalTypes.RuleIgnores)
 	local rules, ruleConfigs, ruleIgnores = {}, {}, {}
@@ -175,13 +175,13 @@ end
 local lintCore = {}
 
 -- Loads the config at `configPath` and flattens everything it extends
-function lintCore.loadConfig(configPath: pathLib.Pathlike, VERBOSE: boolean): compose.ComposedConfig
+function lintCore.loadConfig(configPath: pathLib.Pathlike, VERBOSE: boolean): internalTypes.ComposedConfig
 	if not fs.exists(configPath) then
 		return compose.compose({}, "config", nil)
 	end
 
-	local absolutePath = pathLib.format(pathLib.resolve(configPath))
-	local success, loadedConfig = pcall(luau.loadModule, absolutePath, nil)
+	const absolutePath = pathLib.format(pathLib.resolve(configPath))
+	const success, loadedConfig = pcall(luau.loadModule, absolutePath, nil)
 	if not success then
 		error(`Error loading lint config '{absolutePath}':\n{loadedConfig}`, 0)
 	end
@@ -189,7 +189,7 @@ function lintCore.loadConfig(configPath: pathLib.Pathlike, VERBOSE: boolean): co
 		print(`Loaded lint config '{absolutePath}'`)
 	end
 
-	local lintConfig = configUtils.extractConfig(loadedConfig, absolutePath)
+	const lintConfig = configUtils.extractConfig(loadedConfig, absolutePath)
 	return compose.compose(lintConfig, pathLib.basename(absolutePath) or "config", absolutePath)
 end
 
@@ -212,14 +212,14 @@ local function mergeIgnoreData(
 end
 
 type FlatOverride = {
-	override: compose.ComposedOverride,
+	override: internalTypes.ComposedOverride,
 	-- paths of every enclosing override; the file must match one glob from each
 	within: { { string } },
 }
 
 -- Lists each override followed by the overrides nested in it, so nested overrides merge after their parent
 local function flattenOverrides(
-	overrides: { compose.ComposedOverride },
+	overrides: { internalTypes.ComposedOverride },
 	within: { { string } },
 	flattened: { FlatOverride }
 )
@@ -453,7 +453,7 @@ function lintCore.initialize(
 		then pathLib.format(pathLib.resolve(pathLib.dirname(configPath)))
 		else pathLib.format(process.cwd())
 
-	local lintConfig = lintCore.loadConfig(configPath, VERBOSE)
+	const lintConfig = lintCore.loadConfig(configPath, VERBOSE)
 
 	local lintRules: { types.LintRule } = {}
 	local ruleConfigurations: internalTypes.RuleConfigurations = {}
@@ -553,14 +553,14 @@ function lintCore.initialize(
 	end
 
 	-- rules given as values by the config and the configs it extends
-	local loadedRuleNames: { [string]: boolean } = {}
+	const loadedRuleNames: { [string]: boolean } = {}
 	for _, rule in lintRules do
 		loadedRuleNames[rule.name] = true
 	end
 	for _, rule in lintConfig.rules or {} do
 		if loadedRuleNames[rule.name] then
 			error(
-				`rule '{rule.name}' is defined by both {lintConfig.ruleSources[rule]} and a default, --rules or rulepaths rule`,
+				`rule '{rule.name}' is defined by both {lintConfig.ruleSources[rule.name].source} and a default, --rules or rulepaths rule`,
 				0
 			)
 		end

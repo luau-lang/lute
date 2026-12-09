@@ -1,26 +1,14 @@
-local configUtils = require("./configutils")
-local internalTypes = require("./internaltypes")
-local luau = require("@std/luau")
-local pathLib = require("@std/path")
-local tableext = require("@std/tableext")
-local types = require("@lint")
+const configUtils = require("./configutils")
+const internalTypes = require("./internaltypes")
+const luau = require("@std/luau")
+const pathLib = require("@std/path")
+const tableext = require("@std/tableext")
+const types = require("@lint")
 
 type LintConfig = internalTypes.LintConfig
 type RuleConfig = internalTypes.RuleConfig
-
--- A config with everything it extends applied, so its list and table fields are always present
-export type ComposedConfig = {
-	ignores: { string },
-	globals: types.GlobalsConfig,
-	rulepaths: { pathLib.Pathlike },
-	ruleconfigs: { [string]: RuleConfig? },
-	rules: { types.LintRule },
-	overrides: { ComposedOverride },
-	-- Where each rule in `rules` was declared, for duplicate-name errors
-	ruleSources: { [types.LintRule]: string },
-}
-
-export type ComposedOverride = ComposedConfig & { paths: { string } }
+type ComposedConfig = internalTypes.ComposedConfig
+type ComposedOverride = internalTypes.ComposedOverride
 
 -- A validated config being composed: the root config, a config it extends, or an override
 type Layer = LintConfig & { paths: { string }? }
@@ -43,19 +31,21 @@ type ApplyLayer = (
 	isOverride: boolean
 ) -> ()
 
-local compose = {}
+type ComposeOverride = (override: unknown, trail: { string }, file: string?, state: State) -> ComposedOverride
 
-local function trailString(trail: { string }): string
+const compose = {}
+
+const function trailString(trail: { string }): string
 	return table.concat(trail, " > ")
 end
 
-local function fail(trail: { string }, message: string): never
+const function throwFail(trail: { string }, message: string): never
 	error(`{trailString(trail)}: {message}`, 0)
 end
 
-local function layerLabel(layer: unknown, fallback: string): string
+const function layerLabel(layer: unknown, fallback: string): string
 	if typeof(layer) == "table" then
-		local name = (layer :: { name: unknown }).name
+		const name = (layer :: { name: unknown }).name
 		if typeof(name) == "string" then
 			return name
 		end
@@ -65,11 +55,11 @@ end
 
 -- Merges one level per rule: a field the override sets replaces the base's, except `ignores`, which
 -- append. Cloning `base` shallowly is enough, since nested values are replaced rather than edited.
-local function mergeRuleConfig(base: RuleConfig?, override: RuleConfig): RuleConfig
-	local merged: { [string]: unknown } = table.clone((base or {}) :: { [string]: unknown })
+const function mergeRuleConfig(base: RuleConfig?, override: RuleConfig): RuleConfig
+	const merged: { [string]: unknown } = table.clone((base or {}) :: { [string]: unknown })
 	for key, value in override :: { [string]: unknown } do
 		if key == "ignores" and merged.ignores ~= nil then
-			local ignores = table.clone(merged.ignores :: { string })
+			const ignores = table.clone(merged.ignores :: { string })
 			tableext.extend(ignores, value :: { string })
 			merged.ignores = ignores
 		else
@@ -79,28 +69,28 @@ local function mergeRuleConfig(base: RuleConfig?, override: RuleConfig): RuleCon
 	return merged :: RuleConfig
 end
 
-local function loadExtendsPath(entry: string, fromFile: string, state: State, trail: { string }): (unknown, string)
-	local ok, resolved = pcall(luau.resolveModule, entry, fromFile)
+const function loadExtendsPath(entry: string, fromFile: string, state: State, trail: { string }): (unknown, string)
+	const ok, resolved = pcall(luau.resolveModule, entry, fromFile)
 	if not ok then
-		fail(trail, `could not resolve extends entry '{entry}': {resolved}`)
+		throwFail(trail, `could not resolve extends entry '{entry}': {resolved}`)
 	end
 	-- Normalized like the root config's path, so the same file always maps to the same key
-	local resolvedPath = pathLib.format(pathLib.resolve(resolved))
+	const resolvedPath = pathLib.format(pathLib.resolve(resolved))
 
-	local cached = state.loaded[resolvedPath]
+	const cached = state.loaded[resolvedPath]
 	if cached ~= nil then
 		return cached, resolvedPath
 	end
 
-	local loadedOk, loaded = pcall(luau.loadModule, resolvedPath, nil)
+	const loadedOk, loaded = pcall(luau.loadModule, resolvedPath, nil)
 	if not loadedOk then
-		fail(trail, `failed to load extends entry '{entry}': {loaded}`)
+		throwFail(trail, `failed to load extends entry '{entry}': {loaded}`)
 	end
 	state.loaded[resolvedPath] = loaded
 	return loaded, resolvedPath
 end
 
-local function newComposed(): ComposedConfig
+const function newComposed(): ComposedConfig
 	return {
 		ignores = {},
 		globals = {},
@@ -115,32 +105,29 @@ end
 -- Adds a rule unless the same rule object is already present. Different rules
 -- that share a name are an error, since rule names key ruleconfigs,
 -- suppression comments and reported violations.
-function compose.addRule(
-	rules: { types.LintRule },
-	ruleSources: { [types.LintRule]: string },
-	rule: types.LintRule,
-	source: string
-)
-	if ruleSources[rule] ~= nil then
+function compose.addRule(composed: ComposedConfig, rule: types.LintRule, source: string)
+	const declared = composed.ruleSources[rule.name]
+	if declared ~= nil then
+		if declared.rule ~= rule then
+			error(`rule '{rule.name}' is defined by both {declared.source} and {source}`, 0)
+		end
 		return
 	end
-	for _, existing in rules do
-		if existing.name == rule.name then
-			error(`rule '{rule.name}' is defined by both {ruleSources[existing]} and {source}`, 0)
-		end
-	end
-	table.insert(rules, rule)
-	ruleSources[rule] = source
+	table.insert(composed.rules, rule)
+	composed.ruleSources[rule.name] = { rule = rule, source = source }
 end
 
+-- Mutually recursive: a layer composes its overrides, and an override is composed by applying it as a layer
 local applyLayer: ApplyLayer
+-- lute-lint-ignore(unused_variable)
+local composeOverride: ComposeOverride
 
 -- The composed override keeps the overrides nested in it or in presets it extends, which apply only to
 -- files that also match its paths
-local function composeOverride(override: unknown, trail: { string }, file: string?, state: State): ComposedOverride
-	local composed = newComposed()
+function composeOverride(override: unknown, trail: { string }, file: string?, state: State): ComposedOverride
+	const composed = newComposed()
 	-- Overrides compose independently of the top-level layers
-	local overrideState: State = { applied = {}, visiting = {}, loaded = state.loaded }
+	const overrideState: State = { applied = {}, visiting = {}, loaded = state.loaded }
 	applyLayer(override, trail, file, composed, overrideState, true)
 	return {
 		-- validation requires paths in an override
@@ -167,23 +154,26 @@ function applyLayer(
 		return
 	end
 	if state.visiting[candidate] then
-		fail(trail, "config extends itself")
+		throwFail(trail, "config extends itself")
 	end
 	configUtils.assertValidConfig(candidate, trail, isOverride)
-	local layer = candidate :: Layer
+	const layer = candidate :: Layer
 	state.visiting[layer] = true
 
 	for index, entry in layer.extends or {} do
 		local child: unknown, childFile = entry, file
 		if typeof(entry) == "string" then
 			if file == nil then
-				fail(trail, `extends[{index}] is a path, but this config's location is unknown; use require instead`)
+				throwFail(
+					trail,
+					`extends[{index}] is a path, but this config's location is unknown; use require instead`
+				)
 			else
 				child, childFile = loadExtendsPath(entry, file, state, trail)
 			end
 		end
 
-		local childTrail = table.clone(trail)
+		const childTrail = table.clone(trail)
 		table.insert(childTrail, layerLabel(child, if typeof(entry) == "string" then entry else `extends[{index}]`))
 		-- A preset reached through extends is never itself an override
 		applyLayer(child, childTrail, childFile, composed, state, false)
@@ -193,7 +183,7 @@ function applyLayer(
 
 	-- rulepaths in configs loaded from a known file resolve against that file
 	for _, rulepath in layer.rulepaths or {} do
-		local resolved = if file ~= nil and not pathLib.isAbsolute(rulepath)
+		const resolved = if file ~= nil and not pathLib.isAbsolute(rulepath)
 			then pathLib.format(pathLib.resolve(pathLib.dirname(file), rulepath))
 			else rulepath
 		table.insert(composed.rulepaths, resolved)
@@ -209,13 +199,13 @@ function applyLayer(
 		end
 	end
 
-	local source = trailString(trail)
+	const source = trailString(trail)
 	for _, rule in layer.rules or {} do
-		compose.addRule(composed.rules, composed.ruleSources, rule, source)
+		compose.addRule(composed, rule, source)
 	end
 
 	for index, override in layer.overrides or {} do
-		local overrideTrail = table.clone(trail)
+		const overrideTrail = table.clone(trail)
 		table.insert(overrideTrail, layerLabel(override, `overrides[{index}]`))
 		table.insert(composed.overrides, composeOverride(override, overrideTrail, file, state))
 	end
@@ -226,9 +216,9 @@ end
 
 -- Flattens a lint config and everything it extends into a single config.
 -- `file` is the path the config was loaded from, used to resolve extends paths.
-function compose.compose(config: unknown, label: string, file: string?): ComposedConfig
-	local composed = newComposed()
-	local state: State = { applied = {}, visiting = {}, loaded = {} }
+function compose.compose(config: LintConfig, label: string, file: string?): ComposedConfig
+	const composed = newComposed()
+	const state: State = { applied = {}, visiting = {}, loaded = {} }
 	if file ~= nil then
 		state.loaded[file] = config
 	end

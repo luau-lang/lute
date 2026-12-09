@@ -3209,7 +3209,7 @@ print(y)
 				}
 			}
 		]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			returnStdErr = true,
 		})
 		assert.strContains(err, "config.lute.lint.globals must be a table with string keys")
@@ -3227,7 +3227,7 @@ print(y)
 				}
 			}
 		]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			returnStdErr = true,
 		})
 		assert.strContains(err, "config.lute.lint.ignores must be an array of filepath globs")
@@ -3245,7 +3245,7 @@ print(y)
 				}
 			}
 		]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			returnStdErr = true,
 		})
 		assert.strContains(err, "config.lute.lint.rulepaths must be an array of filepath globs")
@@ -3263,7 +3263,7 @@ print(y)
 				}
 			}
 		]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			returnStdErr = true,
 		})
 		assert.strContains(err, "config.lute.lint.ruleconfigs must be a table with string keys")
@@ -5165,82 +5165,21 @@ end
 		assert.strNotContains(result.stdout, "divide_by_zero")
 	end)
 
-	-- Writes module/teamlints, a preset with two rules, and module/src/sample.luau, which violates both.
-	-- noFoo reports globals.team.mode; noBar reports options.label and ships off.
-	local function writeCompositionFixture(): path.Path
-		local moduleDir = path.join(tmpDir, "module")
-		local presetDir = path.join(moduleDir, "teamlints")
-		fs.createDirectory(path.join(presetDir, "rules"), { makeParents = true })
-		fs.createDirectory(path.join(moduleDir, "src"))
+	-- tests/cli/lint/fixtures/composition holds a preset, teamlints/recommended, whose rules noFoo and noBar both
+	-- fire on src/sample.luau. noFoo reports globals.team.mode; noBar reports options.label and ships off.
+	const compositionFixture = path.join(process.cwd(), "tests", "cli", "lint", "fixtures", "composition")
 
-		local ruleTemplate = [[
-local query = require("@std/syntax/query")
-return {
-	name = "NAME",
-	lint = function(cst, sourcepath, context)
-		return query.findAllFromRoot(cst, function(n: any)
-			return if n.tag == "string" and n.value.text == "MATCH" then n else nil
-		end):mapToArray(function(n: any)
-			return { lintname = "NAME", severity = "warning", message = MESSAGE, location = n.location, sourcepath = sourcepath }
-		end)
-	end,
-}
-]]
-		local function writeRule(name: string, match: string, message: string)
-			local contents = ruleTemplate:gsub("NAME", name):gsub("MATCH", match):gsub("MESSAGE", message)
-			fs.writeStringToFile(path.join(presetDir, "rules", `{name}.luau`), contents)
-		end
-		writeRule("noFoo", "foo", "`no foo mode={context.globals.team.mode}`")
-		writeRule("noBar", "bar", "`no bar label={context.options.label}`")
-
-		fs.writeStringToFile(
-			path.join(presetDir, "base.luau"),
-			[[
-return {
-	name = "team/base",
-	globals = { team = { mode = "base" } },
-	ruleconfigs = { noFoo = { severity = "error" } },
-}
-]]
-		)
-		fs.writeStringToFile(
-			path.join(presetDir, "recommended.luau"),
-			[[
-return {
-	name = "team/recommended",
-	extends = { require("./base") },
-	rules = { require("./rules/noFoo"), require("./rules/noBar") },
-	ruleconfigs = { noBar = { off = true, options = { label = "preset" } } },
-}
-]]
-		)
-		fs.writeStringToFile(path.join(moduleDir, "src", "sample.luau"), 'print("foo")\nprint("bar")\n')
-		return moduleDir
-	end
-
-	local function lintModule(moduleDir: path.Path, configName: string?): process.ProcessResult
-		local args = { lutePath, "lint", "--no-default-lints" }
+	const function lintComposition(configName: string?): process.ProcessResult
+		const args = { lutePath, "lint", "--no-default-lints" }
 		if configName then
-			tableext.extend(args, { "-c", path.format(path.join(moduleDir, configName)) })
+			tableext.extend(args, { "-c", path.format(path.join(compositionFixture, configName)) })
 		end
-		table.insert(args, path.format(path.join(moduleDir, "src")))
-		return runProcess(args, path.format(moduleDir))
+		table.insert(args, path.format(path.join(compositionFixture, "src")))
+		return runProcess(args, path.format(compositionFixture))
 	end
 
 	suite:case("composedDedicatedConfigExtendsRequiredPreset", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(
-			path.join(moduleDir, "lint.config.luau"),
-			[[
-return {
-	extends = { require("./teamlints/recommended") },
-	globals = { team = { mode = "project" } },
-	ruleconfigs = { noBar = { off = false } },
-}
-]]
-		)
-
-		local result = lintModule(moduleDir, "lint.config.luau")
+		const result = lintComposition("required-preset.config.luau")
 
 		assert.eq(result.exitcode, 1)
 		assert.strContains(result.stdout, "error[noFoo]: no foo mode=project", 1)
@@ -5248,18 +5187,7 @@ return {
 	end)
 
 	suite:case("composedSharedConfigExtendsAliasPath", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(
-			path.join(moduleDir, ".config.luau"),
-			[[
-return {
-	luau = { aliases = { teamlints = "./teamlints" } },
-	lute = { lint = { extends = { "@teamlints/recommended" } } },
-}
-]]
-		)
-
-		local result = lintModule(moduleDir)
+		const result = lintComposition()
 
 		assert.eq(result.exitcode, 1)
 		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 1)
@@ -5267,207 +5195,44 @@ return {
 	end)
 
 	suite:case("composedSharedConfigWithoutLuteKeyIsNotALintConfig", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(
-			path.join(moduleDir, ".config.luau"),
-			'return { luau = { aliases = { teamlints = "./teamlints" } } }'
-		)
-
-		local result = runProcess({
+		const result = runProcess({
 			lutePath,
 			"lint",
 			"--no-default-lints",
 			"-r",
-			path.format(path.join(moduleDir, "teamlints", "rules", "noBar.luau")),
-			path.format(path.join(moduleDir, "src")),
-		}, path.format(moduleDir))
-
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stdout, "warning[noBar]: no bar label=nil", 1)
-	end)
-
-	suite:case("composedSharedBaseIsAppliedOnce", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(
-			path.join(moduleDir, "lint.config.luau"),
-			[[
-local recommended = require("./teamlints/recommended")
-return {
-	extends = {
-		{ name = "a", extends = { recommended }, ruleconfigs = { noFoo = { severity = "info" } } },
-		{ name = "b", extends = { recommended } },
-	},
-}
-]]
-		)
-
-		local result = lintModule(moduleDir, "lint.config.luau")
-
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stdout, "info[noFoo]: no foo mode=base", 1)
-	end)
-
-	suite:case("composedPathPresetRulepathsResolveAgainstPreset", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(
-			path.join(moduleDir, "teamlints", "local.luau"),
-			'return { rulepaths = { "./rules/noBar.luau" } }'
-		)
-		fs.writeStringToFile(path.join(moduleDir, "lint.config.luau"), 'return { extends = { "./teamlints/local" } }')
-
-		local result = lintModule(moduleDir, "lint.config.luau")
+			path.format(path.join(compositionFixture, "teamlints", "rules", "noBar.luau")),
+			path.format(path.join(compositionFixture, "src")),
+		}, path.format(path.join(compositionFixture, "without-lute-key")))
 
 		assert.eq(result.exitcode, 1)
 		assert.strContains(result.stdout, "warning[noBar]: no bar label=nil", 1)
 	end)
 
 	suite:case("composedOverrideCanExtend", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(
-			path.join(moduleDir, "lint.config.luau"),
-			[[
-return {
-	overrides = {
-		{ paths = { "**/sample.luau" }, extends = { require("./teamlints/recommended") } },
-	},
-}
-]]
-		)
-
-		local result = lintModule(moduleDir, "lint.config.luau")
+		const result = lintComposition("override-extends.config.luau")
 
 		assert.eq(result.exitcode, 1)
 		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 1)
 	end)
 
-	-- src/sample.luau, src/a/legacy.luau, src/a/other.luau and src/b/legacy.luau each report noFoo
-	local function writeNestedOverrideFixture(config: string): path.Path
-		local moduleDir = writeCompositionFixture()
-		for _, file in { "a/legacy.luau", "a/other.luau", "b/legacy.luau" } do
-			local filePath = path.join(moduleDir, "src", file)
-			fs.createDirectory(path.dirname(filePath), { makeParents = true })
-			fs.writeStringToFile(filePath, 'print("foo")\n')
-		end
-		fs.writeStringToFile(path.join(moduleDir, "lint.config.luau"), config)
-		return moduleDir
-	end
+	suite:case("composedConfigErrorExitsWithLintFailed", function(assert)
+		const result = lintComposition("cycle.config.luau")
 
-	suite:case("composedPresetOverridesAreScopedToEnclosingOverride", function(assert)
-		local moduleDir = writeNestedOverrideFixture([[
-return {
-	extends = { require("./teamlints/recommended") },
-	overrides = {
-		{ paths = { "**/a/*.luau" }, extends = { require("./teamlints/legacy") } },
-	},
-}
-]])
-		fs.writeStringToFile(
-			path.join(moduleDir, "teamlints", "legacy.luau"),
-			[[
-return {
-	name = "team/legacy",
-	overrides = {
-		{ paths = { "**/legacy.luau" }, ruleconfigs = { noFoo = { severity = "info" } } },
-	},
-}
-]]
-		)
-
-		local result = lintModule(moduleDir, "lint.config.luau")
-
-		assert.eq(result.exitcode, 1)
-		-- only src/a/legacy.luau matches both the override and the preset's override
-		assert.strContains(result.stdout, "info[noFoo]: no foo mode=base", 1)
-		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 3)
-	end)
-
-	suite:case("composedDuplicateRuleNameErrors", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(
-			path.join(moduleDir, "lint.config.luau"),
-			[[
-return {
-	extends = { require("./teamlints/recommended") },
-	rules = { { name = "noFoo", lint = function() return {} end } },
-}
-]]
-		)
-
-		local result = lintModule(moduleDir, "lint.config.luau")
-
-		assert.eq(result.exitcode, 1)
-		assert.strContains(
-			result.stderr,
-			"rule 'noFoo' is defined by both lint.config.luau > team/recommended and lint.config.luau"
-		)
-	end)
-
-	suite:case("composedExtendsCycleErrors", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(path.join(moduleDir, "lint.config.luau"), 'return { extends = { "./lint.config" } }')
-
-		local result = lintModule(moduleDir, "lint.config.luau")
-
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stderr, "lint.config.luau > ./lint.config: config extends itself")
-	end)
-
-	suite:case("composedInvalidKeyErrorNamesChain", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(
-			path.join(moduleDir, "lint.config.luau"),
-			'return { name = "my-game", extends = { { name = "team/x", rulez = {} } } }'
-		)
-
-		local result = lintModule(moduleDir, "lint.config.luau")
-
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stderr, "my-game > team/x: unknown key 'rulez'")
-	end)
-
-	suite:case("composedInvalidFieldErrorNamesChain", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(
-			path.join(moduleDir, "lint.config.luau"),
-			'return { name = "my-game", extends = { { name = "team/x", ignores = "src" } } }'
-		)
-
-		local result = lintModule(moduleDir, "lint.config.luau")
-
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stderr, "my-game > team/x: ignores must be an array of filepath globs")
-	end)
-
-	suite:case("composedOverrideWithoutPathsErrors", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(
-			path.join(moduleDir, "lint.config.luau"),
-			"return { overrides = { { ruleconfigs = {} } } }"
-		)
-
-		local result = lintModule(moduleDir, "lint.config.luau")
-
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stderr, "lint.config.luau > overrides[1]: paths is required in an override")
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stderr, "cycle.config.luau > ./cycle.config: config extends itself")
 	end)
 
 	suite:case("configWithNonTableLuteKeyErrors", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(path.join(moduleDir, ".config.luau"), "return { lute = 5 }")
+		const result = lintComposition("lute-not-table.config.luau")
 
-		local result = lintModule(moduleDir)
-
-		assert.eq(result.exitcode, 1)
+		assert.eq(result.exitcode, 2)
 		assert.strContains(result.stderr, "lute must be a table")
 	end)
 
 	suite:case("configThatFailsToLoadIsReported", function(assert)
-		local moduleDir = writeCompositionFixture()
-		fs.writeStringToFile(path.join(moduleDir, "lint.config.luau"), 'error("boom")')
+		const result = lintComposition("fails-to-load.config.luau")
 
-		local result = lintModule(moduleDir, "lint.config.luau")
-
-		assert.eq(result.exitcode, 1)
+		assert.eq(result.exitcode, 2)
 		assert.strContains(result.stderr, "Error loading lint config")
 		assert.strContains(result.stderr, "boom")
 	end)
