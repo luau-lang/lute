@@ -14,23 +14,20 @@ const CONFIG_KEYS: { [string]: boolean } = {
 	paths = true,
 }
 
-const function hasStringKeys(value: unknown): boolean
-	return typeof(value) == "table"
-		and tableext.all(tableext.keys(value :: { [unknown]: unknown }), function(key)
-			return typeof(key) == "string"
-		end)
+const function isTableOf(value: unknown, keytype: string, valuetype: string?): boolean
+	if typeof(value) ~= "table" then
+		return false
+	end
+	for k, v in value :: { [unknown]: unknown } do
+		if typeof(k) ~= keytype or (valuetype ~= nil and typeof(v) ~= valuetype) then
+			return false
+		end
+	end
+	return true
 end
 
--- An array whose values all have type `valuetype`, if given
 const function isArrayOf(value: unknown, valuetype: string?): boolean
-	return typeof(value) == "table"
-		and tableext.isArray(value :: { [unknown]: unknown })
-		and (
-			valuetype == nil
-			or tableext.all(value :: { unknown }, function(element)
-				return typeof(element) == valuetype
-			end)
-		)
+	return isTableOf(value, "number", valuetype) and tableext.isArray(value :: { [unknown]: unknown })
 end
 
 -- Checks the shape of a lint config: the root config, a config it extends, or an override.
@@ -63,13 +60,13 @@ const function assertValidConfig(candidate: unknown, trail: { string }, isOverri
 	if config.ignores ~= nil and not isArrayOf(config.ignores, "string") then
 		throwFieldFail("ignores", "must be an array of filepath globs")
 	end
-	if config.globals ~= nil and not hasStringKeys(config.globals) then
+	if config.globals ~= nil and not isTableOf(config.globals, "string") then
 		throwFieldFail("globals", "must be a table with string keys")
 	end
 	if config.rulepaths ~= nil and not isArrayOf(config.rulepaths, "string") then
 		throwFieldFail("rulepaths", "must be an array of filepath globs")
 	end
-	if config.ruleconfigs ~= nil and not hasStringKeys(config.ruleconfigs) then
+	if config.ruleconfigs ~= nil and not isTableOf(config.ruleconfigs, "string") then
 		throwFieldFail("ruleconfigs", "must be a table with string keys")
 	end
 	if config.rules ~= nil and not isArrayOf(config.rules) then
