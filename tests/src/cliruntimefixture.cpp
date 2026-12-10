@@ -16,7 +16,7 @@ static int report(lua_State* L)
 }
 
 CliRuntimeFixture::CliRuntimeFixture()
-    : runtime(std::make_unique<Runtime>(getReporter()))
+    : runtime(std::make_unique<Runtime>(getReporter(), MountTable{RuntimeSharedState::get()}))
 {
     L = setupRunState(
         *runtime,

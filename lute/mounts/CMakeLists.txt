@@ -10,5 +10,5 @@ target_sources(Lute.Mounts PRIVATE
 
 target_compile_features(Lute.Mounts PUBLIC cxx_std_17)
 target_include_directories(Lute.Mounts PUBLIC include)
-target_link_libraries(Lute.Mounts PUBLIC Luau.Common PRIVATE Lute.Common Luau.CLI.lib Luau.Config)
+target_link_libraries(Lute.Mounts PUBLIC Luau.Common Lute.Common PRIVATE Luau.CLI.lib Luau.Config)
 target_compile_options(Lute.Mounts PRIVATE ${LUTE_OPTIONS})

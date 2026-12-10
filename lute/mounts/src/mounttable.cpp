@@ -1,15 +1,19 @@
 #include "lute/mounttable.h"
 
+#include "lute/common.h"
+
 #include "Luau/FileUtils.h"
 
-#include <atomic>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
-// Shared by every runtime's table. Entries never move between tables except through inheritFrom, so a unique ID
-// is enough to stop one runtime from decoding another runtime's chunkname as the wrong file.
-static std::atomic<size_t> nextMountsFileId = 1;
+MountTable::MountTable(std::shared_ptr<RuntimeSharedState> sharedState)
+    : sharedState(std::move(sharedState))
+{
+    LUTE_ASSERT(this->sharedState);
+}
 
 const LoadedMountsFile& MountTable::load(std::string_view mountsFilePath)
 {
@@ -19,7 +23,7 @@ const LoadedMountsFile& MountTable::load(std::string_view mountsFilePath)
         return **existing;
 
     std::shared_ptr<LoadedMountsFile> entry = std::make_shared<LoadedMountsFile>();
-    entry->id = nextMountsFileId.fetch_add(1, std::memory_order_relaxed);
+    entry->id = sharedState->nextMountsFileId.fetch_add(1, std::memory_order_relaxed);
     entry->path = path;
     entry->directory = getParentPath(path).value_or("");
 
@@ -37,13 +41,4 @@ const LoadedMountsFile* MountTable::findById(size_t id) const
 {
     const std::shared_ptr<const LoadedMountsFile>* entry = filesById.find(id);
     return entry ? entry->get() : nullptr;
-}
-
-void MountTable::inheritFrom(const MountTable& parent)
-{
-    for (const auto& [path, entry] : parent.filesByPath)
-    {
-        filesByPath[path] = entry;
-        filesById[entry->id] = entry;
-    }
 }

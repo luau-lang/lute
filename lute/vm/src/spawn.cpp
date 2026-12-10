@@ -216,12 +216,10 @@ int VM::lua_spawn(lua_State* L)
 
     Runtime* parent = getRuntime(L);
 
-    auto child = std::make_shared<Runtime>(parent->reporter);
+    // The child resolves its first require against the caller's chunkname, which can name one of the parent's mounts.
+    auto child = std::make_shared<Runtime>(parent->reporter, parent->mounts);
     child->requireContextFactory = parent->requireContextFactory;
     LUTE_ASSERT(child->requireContextFactory);
-
-    // The child resolves its first require against the caller's chunkname, which can name one of the parent's mounts.
-    child->mounts.inheritFrom(parent->mounts);
 
     void* childCtx = nullptr;
     setupState(

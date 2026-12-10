@@ -84,7 +84,7 @@ TEST_CASE("mounts_reject_absolute_alias_paths_inside_mounts")
 {
     std::string sharedModule = getMountsFixture("project/shared/init.luau");
 
-    MountTable mounts;
+    MountTable mounts{RuntimeSharedState::get()};
     UserlandVfs disk{mounts};
     REQUIRE_EQ(disk.resetToPath(getMountsFixture("project/main.luau")), NavigationStatus::Success);
     CHECK_EQ(disk.jumpToAlias(sharedModule), NavigationStatus::Success);
@@ -118,12 +118,11 @@ TEST_CASE("mounts_resolve_sources_against_the_mounts_file")
 
 TEST_CASE("mounts_tables_share_inherited_entries_and_never_reuse_ids")
 {
-    MountTable parent;
+    MountTable parent{RuntimeSharedState::get()};
     const LoadedMountsFile& project = parent.load(getMountsFixture("project/.mounts.json"));
     CHECK_EQ(&parent.load(getMountsFixture("project/.mounts.json")), &project);
 
-    MountTable child;
-    child.inheritFrom(parent);
+    MountTable child = parent;
     CHECK_EQ(child.findById(project.id), &project);
     CHECK_EQ(&child.load(getMountsFixture("project/.mounts.json")), &project);
 
