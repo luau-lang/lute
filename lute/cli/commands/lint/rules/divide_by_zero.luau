@@ -6,9 +6,9 @@ local utils = require("@std/syntax/utils")
 
 local name = "divide_by_zero"
 local messages: { [string]: string } = {
-	["math.nan"] = "Dividing by zero will always result in NaN, consider using `math.nan` instead.",
-	["math.huge"] = "Dividing by zero will always result in inf, consider using `math.huge` instead.",
-	["-math.huge"] = "Dividing by zero will always result in -inf, consider using `-math.huge` instead.",
+	["math.nan"] = "Dividing by zero will always result in NaN, inf, or -inf, consider using `math.nan` here instead.",
+	["math.huge"] = "Dividing by zero will always result in NaN, inf, or -inf, consider using `math.huge` here instead.",
+	["-math.huge"] = "Dividing by zero will always result in NaN, inf, or -inf, consider using `-math.huge` here instead.",
 }
 local target = "https://lute.luau.org/cli/lint/divide_by_zero.html"
 
