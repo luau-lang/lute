@@ -147,3 +147,43 @@ TEST_CASE("mounts_alias_paths_walk_within_the_mount_root")
     REQUIRE_EQ(above.resetToPath(getMountsFixture("project/main.luau")), NavigationStatus::Success);
     CHECK_EQ(above.toAliasFallback("AboveRoot").status, NavigationStatus::NotFound);
 }
+
+TEST_CASE("mounts_parse_identifier_with_a_path")
+{
+    std::optional<MountIdentifier> identifier = parseMountIdentifier("(12) MySQL/src/init");
+    REQUIRE(identifier);
+    CHECK_EQ(identifier->id, 12);
+    CHECK_EQ(identifier->key, "MySQL");
+    CHECK_EQ(identifier->path, "src/init");
+}
+
+TEST_CASE("mounts_parse_identifier_without_a_path")
+{
+    std::optional<MountIdentifier> identifier = parseMountIdentifier("(3) Json");
+    REQUIRE(identifier);
+    CHECK_EQ(identifier->id, 3);
+    CHECK_EQ(identifier->key, "Json");
+    CHECK_FALSE(identifier->path);
+}
+
+TEST_CASE("mounts_parse_identifier_keeps_an_empty_path_after_a_slash")
+{
+    std::optional<MountIdentifier> identifier = parseMountIdentifier("(3) Root/");
+    REQUIRE(identifier);
+    CHECK_EQ(identifier->key, "Root");
+    CHECK_EQ(identifier->path, "");
+}
+
+TEST_CASE("mounts_parse_identifier_rejects_malformed_identifiers")
+{
+    CHECK_FALSE(parseMountIdentifier(""));
+    CHECK_FALSE(parseMountIdentifier("/projects/app/main"));
+    CHECK_FALSE(parseMountIdentifier("1) MySQL/src"));
+    CHECK_FALSE(parseMountIdentifier("() MySQL/src"));
+    CHECK_FALSE(parseMountIdentifier("(1a) MySQL/src"));
+    CHECK_FALSE(parseMountIdentifier("(-1) MySQL/src"));
+    CHECK_FALSE(parseMountIdentifier("(1)MySQL/src"));
+    CHECK_FALSE(parseMountIdentifier("(1 MySQL/src"));
+    CHECK_FALSE(parseMountIdentifier("(1) "));
+    CHECK_FALSE(parseMountIdentifier("(1) /src"));
+}
