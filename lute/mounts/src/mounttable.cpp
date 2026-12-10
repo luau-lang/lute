@@ -30,7 +30,9 @@ const LoadedMountsFile& MountTable::load(std::string_view mountsFilePath)
     if (std::optional<std::string> contents = readFile(path))
         entry->file = parseMountsFile(*contents);
     else
-        entry->file.errors.emplace_back(1, 1, "could not read file");
+        // With C++20 this would be emplace_back(1, 1, ...), but C++17 can't construct an aggregate from parentheses,
+        // so the temporary is made explicit.
+        entry->file.errors.emplace_back(MountsFileError{1, 1, "could not read file"});
 
     filesByPath[path] = entry;
     filesById[entry->id] = entry;
