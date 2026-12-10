@@ -16,10 +16,13 @@ local defaultRulesPaths = {
 	almost_swapped = path.format(path.join(defaultRulesFolder, "almost_swapped.luau")),
 	constant_table_comparison = path.format(path.join(defaultRulesFolder, "constant_table_comparison.luau")),
 	divide_by_zero = path.format(path.join(defaultRulesFolder, "divide_by_zero.luau")),
+	duplicate_code = path.format(path.join(defaultRulesFolder, "duplicate_code.luau")),
 	duplicate_keys = path.format(path.join(defaultRulesFolder, "duplicate_keys.luau")),
 	empty_if_block = path.format(path.join(defaultRulesFolder, "empty_if_block.luau")),
 	empty_loop = path.format(path.join(defaultRulesFolder, "empty_loop.luau")),
 	global_function_in_scope = path.format(path.join(defaultRulesFolder, "global_function_in_scope.luau")),
+	if_same_then_else = path.format(path.join(defaultRulesFolder, "if_same_then_else.luau")),
+	ifs_same_cond = path.format(path.join(defaultRulesFolder, "ifs_same_cond.luau")),
 	no_any = path.format(path.join(defaultRulesFolder, "no_any.luau")),
 	parenthesized_conditions = path.format(path.join(defaultRulesFolder, "parenthesized_conditions.luau")),
 	suspicious_reverse_loop = path.format(path.join(defaultRulesFolder, "suspicious_reverse_loop.luau")),
@@ -31,10 +34,13 @@ local LINT_RULE_MESSAGES = {
 	almost_swapped = "warning[almost_swapped]: This looks like a failed attempt to swap.",
 	constant_table_comparison = "warning[constant_table_comparison]: Comparing a table reference to a table literal will always evaluate to `false`.",
 	divide_by_zero = "warning[divide_by_zero]: Dividing by zero will always result in NaN, consider using `math.nan` instead.",
+	duplicate_code = "info[duplicate_code]: This code repeats the code starting on line",
 	duplicate_keys = "warning[duplicate_keys]: Duplicate keys in table literals will result in only the last one being included.",
 	empty_if_block = "warning[empty_if_block]: This `if` block is empty. Consider removing it or adding to it.",
 	empty_loop = "warning[empty_loop]: This loop block is empty. Consider removing it or adding to it.",
 	global_function_in_scope = "warning[global_function_in_scope]: Non-local function declaration found inside a nested scope. Use 'local function' instead, or move this to the top level.",
+	if_same_then_else = "warning[if_same_then_else]: This branch has the same body as an earlier branch of the same `if`. Combine the conditions or change one of the bodies.",
+	ifs_same_cond = "warning[ifs_same_cond]: This `elseif` has the same condition as an earlier branch, so it never runs. Remove it or change the condition.",
 	no_any = "warning[no_any]: Consider using `unknown` instead of `any` as a type-safe alternative that requires narrowing before use.",
 	parenthesized_conditions = "info[parenthesized_conditions]: Luau doesn't require parentheses around conditions. You can remove them for readability.",
 	suspicious_reverse_loop = "warning[suspicious_reverse_loop]: This loop runs at most once. Add a step of `-1` to iterate backwards.",
@@ -5817,6 +5823,401 @@ end
 				{ expectedOutput = "violator.luau:1:9-22", count = 1 },
 				{ expectedOutput = "violator.luau:3:9-30", count = 1 },
 				{ expectedOutput = "violator.luau:7:11-20", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("ifsSameCondRepeatedElseIf", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if x == 1 then
+elseif x == 1 then
+end
+
+if x == 1 then
+elseif y == 1 then
+elseif y == 1 then
+end
+
+if foo() then
+elseif foo() then
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.ifs_same_cond,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.ifs_same_cond, count = 2 },
+				{ expectedOutput = "violator.luau:2:8-14", count = 1 },
+				{ expectedOutput = "violator.luau:7:8-14", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("ifsSameCondFormattingBindingAndNesting", function(assert)
+		lintTestHelper(assert, {
+			content = [=[
+if x==1 then
+elseif x  ==  1 --[[c]] then
+end
+
+if a then
+elseif b then
+elseif a then
+elseif b then
+end
+
+if local v = b then
+elseif b then
+end
+
+local function nested()
+	if p then
+	else
+		if q then
+		elseif q then
+		end
+	end
+end
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.ifs_same_cond,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.ifs_same_cond, count = 5 },
+				{ expectedOutput = "violator.luau:2:8-16", count = 1 },
+				{ expectedOutput = "violator.luau:7:8-9", count = 1 },
+				{ expectedOutput = "violator.luau:8:8-9", count = 1 },
+				{ expectedOutput = "violator.luau:12:8-9", count = 1 },
+				{ expectedOutput = "violator.luau:19:10-11", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("ifsSameCondIgnored", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if x == 1 then
+elseif x == 2 then
+elseif y == 1 then
+elseif not x then
+elseif x.a then
+elseif x.b then
+elseif x[1] then
+elseif x[2] then
+end
+
+if f(x) then
+elseif f(x) then
+elseif t[g()] then
+elseif t[g()] then
+elseif { g() } then
+elseif { g() } then
+elseif function() return g() end then
+elseif function() return g() end then
+end
+
+if s == 'a' then
+elseif s == "a" then
+elseif n == 1 then
+elseif n == 1.0 then
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.ifs_same_cond,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.ifs_same_cond, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("ifSameThenElseRepeatedBody", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if 1 then
+    print(1)
+elseif 2 then
+    print(1)
+else
+    print(1)
+end
+
+if 1 then
+    print(1)
+elseif 2 then
+    print(2)
+elseif 3 then
+    print(2)
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.if_same_then_else,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 3 },
+				{ expectedOutput = "violator.luau:4:5-13", count = 1 },
+				{ expectedOutput = "violator.luau:6:5-13", count = 1 },
+				{ expectedOutput = "violator.luau:14:5-13", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("ifSameThenElseIfLocal", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if local admin = getAdmin() then
+	print(admin)
+elseif local admin = getModerator() then
+	print(admin)
+end
+
+if local admin = getAdmin() then
+	print(admin)
+elseif foo then
+	print(admin)
+end
+
+if foo then
+	print(admin)
+elseif local admin = getAdmin() then
+	print(admin)
+elseif bar then
+	print(admin)
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.if_same_then_else,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 1 },
+				{ expectedOutput = "violator.luau:18:2-14", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("ifSameThenElseFormattingElseAndNesting", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if a then
+	local n = 1
+	print(n)
+elseif b then
+	local n   = 1 -- note
+	print( n )
+else
+	return
+end
+
+if a then
+	return 1
+else
+	return 1
+end
+
+local function f()
+	if a then
+		run(function(v) return v end)
+	elseif b then
+		run(function(v) return v end)
+	end
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.if_same_then_else,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 3 },
+				{ expectedOutput = "violator.luau:5:2-6:12", count = 1 },
+				{ expectedOutput = "violator.luau:14:2-10", count = 1 },
+				{ expectedOutput = "violator.luau:21:3-32", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("ifSameThenElseIgnored", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if a then
+	print(1)
+elseif b then
+	print(2)
+elseif c then
+	print(1, 2)
+else
+	return
+end
+
+if a then
+elseif b then
+else
+end
+
+if a then
+	print("a")
+elseif b then
+	print('a')
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.if_same_then_else,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 0 },
+			},
+		})
+	end)
+
+	const DUPLICATE_CODE_FUNCTIONS = [[
+local function first(items)
+	local total = 0
+	for _, item in items do
+		if item.enabled then
+			total += item.price * 2
+		end
+	end
+	print("first", total)
+	return total
+end
+
+local function second(things)
+	local sum = 0
+	for _, thing in things do
+		if thing.enabled then
+			sum += thing.price * 3
+		end
+	end
+	print("second", sum)
+	return sum
+end
+
+local function third(things)
+	local sum = 0
+	for _, thing in things do
+		if thing.visible then
+			sum += thing.price * 3
+		end
+	end
+	warn("second", sum)
+	return sum
+end
+]]
+
+	const function duplicateCodeConfig(minTokens: number): string
+		return `return \{ lute = \{ lint = \{ ruleconfigs = \{ duplicate_code = \{ options = \{ min_tokens = {minTokens} } } } } } }`
+	end
+
+	suite:case("duplicateCodeRenamedCopy", function(assert)
+		lintTestHelper(assert, {
+			content = DUPLICATE_CODE_FUNCTIONS,
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.duplicate_code,
+			disableDefaultLints = true,
+			configContents = duplicateCodeConfig(20),
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.duplicate_code, count = 1 },
+				{ expectedOutput = "starting on line 1, apart from", count = 1 },
+				{ expectedOutput = "violator.luau:12:1-21:4", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("duplicateCodeMergesOverlappingCopies", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local a, b = {}, {}
+a.x = b.y + 1
+a.z = b.w + 2
+a.q = b.r + 3
+print(a, b)
+a.x = b.y + 4
+a.z = b.w + 5
+a.q = b.r + 6
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.duplicate_code,
+			disableDefaultLints = true,
+			configContents = duplicateCodeConfig(10),
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.duplicate_code, count = 1 },
+				{ expectedOutput = "starting on line 2, apart from", count = 1 },
+				{ expectedOutput = "violator.luau:6:1-8:14", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("duplicateCodeReportsLaterCopy", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function setup(a, b)
+	a.x = b.y + 1
+	a.z = b.w + 2
+end
+local c, d = {}, {}
+c.x = d.y + 1
+c.z = d.w + 2
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.duplicate_code,
+			disableDefaultLints = true,
+			configContents = duplicateCodeConfig(10),
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.duplicate_code, count = 1 },
+				{ expectedOutput = "starting on line 2, apart from", count = 1 },
+				{ expectedOutput = "violator.luau:6:1-7:14", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("duplicateCodeIgnored", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local a, b = {}, {}
+a.x = b.y + 1
+a.z = b.w + 1
+print(a, b)
+a.x = b.y + 1
+a.z = b.w + 2
+print(a, a)
+a.x = a.y + 1
+a.z = b.w + 1
+do
+	a.x = b.y + 1
+	a.x = b.y + 1
+	a.x = b.y + 1
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.duplicate_code,
+			disableDefaultLints = true,
+			configContents = duplicateCodeConfig(10),
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.duplicate_code, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("duplicateCodeDefaultMinTokens", function(assert)
+		lintTestHelper(assert, {
+			content = DUPLICATE_CODE_FUNCTIONS,
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.duplicate_code,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.duplicate_code, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("duplicateCodeRejectsBadMinTokens", function(assert)
+		lintTestHelper(assert, {
+			content = DUPLICATE_CODE_FUNCTIONS,
+			expectedExitCode = 2,
+			rulePath = defaultRulesPaths.duplicate_code,
+			disableDefaultLints = true,
+			configContents = duplicateCodeConfig(0),
+			outputExpectations = {
+				{ expectedOutput = "Expected the min_tokens option to be a positive integer", count = 1 },
 			},
 		})
 	end)
