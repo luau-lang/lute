@@ -1,7 +1,8 @@
 #include "lute/system_ca.h"
 
+#include "lute/uvutils.h"
+
 #include "curl/curl.h"
-#include "uv.h"
 
 #include <string>
 #include <utility>
@@ -18,33 +19,17 @@ namespace net
 namespace
 {
 
-std::string getEnv(const char* name)
-{
-    std::string value(256, '\0');
-    size_t size = value.size();
-    int err = uv_os_getenv(name, value.data(), &size);
-    if (err == UV_ENOBUFS)
-    {
-        value.resize(size);
-        err = uv_os_getenv(name, value.data(), &size);
-    }
-    if (err != 0)
-        return {};
-    value.resize(size);
-    return value;
-}
-
 // libcurl does not read these environment variables itself; the curl CLI does,
 // in this order: CURL_CA_BUNDLE replaces the CA file and skips the other two;
 // otherwise SSL_CERT_FILE is the CA file and SSL_CERT_DIR is the CA directory.
 // Match that so enterprise and custom bundles replace the platform defaults.
 std::pair<std::string, std::string> caFromEnv()
 {
-    std::string bundle = getEnv("CURL_CA_BUNDLE");
+    std::string bundle = uvutils::getEnvVar("CURL_CA_BUNDLE").value_or("");
     if (!bundle.empty())
         return {std::move(bundle), {}};
 
-    return {getEnv("SSL_CERT_FILE"), getEnv("SSL_CERT_DIR")};
+    return {uvutils::getEnvVar("SSL_CERT_FILE").value_or(""), uvutils::getEnvVar("SSL_CERT_DIR").value_or("")};
 }
 
 #if defined(__linux__)

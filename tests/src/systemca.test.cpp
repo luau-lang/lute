@@ -1,4 +1,5 @@
 #include "lute/system_ca.h"
+#include "lute/uvutils.h"
 
 #include "uv.h"
 
@@ -17,20 +18,8 @@ struct ScopedEnvVar
 
     explicit ScopedEnvVar(const char* varName)
         : name(varName)
+        , previous(uvutils::getEnvVar(varName))
     {
-        std::string buf(256, '\0');
-        size_t size = buf.size();
-        int err = uv_os_getenv(varName, buf.data(), &size);
-        if (err == UV_ENOBUFS)
-        {
-            buf.resize(size);
-            err = uv_os_getenv(varName, buf.data(), &size);
-        }
-        if (err == 0)
-        {
-            buf.resize(size);
-            previous = std::move(buf);
-        }
     }
 
     ~ScopedEnvVar()
