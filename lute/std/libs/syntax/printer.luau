@@ -12,7 +12,8 @@ type PrintVisitor = visitor.Visitor & {
 	result: buffer,
 	cursor: number,
 	replacements: types.Replacements,
-	write: (self: PrintVisitor, str: string, startsToken: boolean?) -> (),
+	write: (self: PrintVisitor, str: string) -> (),
+	maybeSeparate: (self: PrintVisitor) -> (),
 	printTrivia: (self: PrintVisitor, trivia: types.Trivia) -> (),
 	printTriviaList: (self: PrintVisitor, trivia: { types.Trivia }) -> (),
 	printToken: (self: PrintVisitor, token: types.CstToken) -> (),
@@ -37,8 +38,9 @@ local function printTrivia(self: PrintVisitor, trivia: types.Trivia)
 			return
 		end
 		if self.ignoreWhitespace then
+			self:maybeSeparate()
 			-- A single-line comment would swallow the next token without a newline after it.
-			self:write(if trivia.tag == "comment" then trivia.text .. "\n" else trivia.text, true)
+			self:write(if trivia.tag == "comment" then trivia.text .. "\n" else trivia.text)
 		else
 			self:write(trivia.text)
 		end
@@ -60,7 +62,10 @@ local function printToken(self: PrintVisitor, token: types.CstToken)
 	end
 
 	self:printTriviaList(token.leadingTrivia)
-	self:write(token.text, true)
+	if token.text ~= "" then
+		self:maybeSeparate()
+	end
+	self:write(token.text)
 	self:printTriviaList(token.trailingTrivia)
 end
 
@@ -71,16 +76,17 @@ local function printString(self: PrintVisitor, expr: types.CstExprConstantString
 	end
 
 	self:printTriviaList(expr.value.leadingTrivia)
+	self:maybeSeparate()
 
 	if expr.quoteStyle == "single" then
-		self:write(`'{expr.value.text}'`, true)
+		self:write(`'{expr.value.text}'`)
 	elseif expr.quoteStyle == "double" then
-		self:write(`"{expr.value.text}"`, true)
+		self:write(`"{expr.value.text}"`)
 	elseif expr.quoteStyle == "block" then
 		local equals = string.rep("=", expr.blockDepth)
-		self:write(`[{equals}[{expr.value.text}]{equals}]`, true)
+		self:write(`[{equals}[{expr.value.text}]{equals}]`)
 	elseif expr.quoteStyle == "interp" then
-		self:write("`" .. expr.value.text .. "`", true)
+		self:write("`" .. expr.value.text .. "`")
 	else
 		exhaustiveMatch(expr.quoteStyle)
 	end
@@ -98,7 +104,8 @@ local function printInterpolatedString(self: PrintVisitor, expr: types.CstExprIn
 		self:printTriviaList(expr.strings[i].leadingTrivia)
 		local opening = if i == 1 then "`" else "}"
 		local closing = if i == #expr.strings then "`" else "{"
-		self:write(opening .. expr.strings[i].text .. closing, true)
+		self:maybeSeparate()
+		self:write(opening .. expr.strings[i].text .. closing)
 		self:printTriviaList(expr.strings[i].trailingTrivia)
 
 		if i < #expr.strings then
@@ -122,7 +129,8 @@ local function printTableTypeItem(self: PrintVisitor, node: types.CstTableTypeIt
 
 		if node.quoteStyle then
 			local quote = if node.quoteStyle == "single" then "'" else '"'
-			self:write(quote, true)
+			self:maybeSeparate()
+			self:write(quote)
 			self:printTriviaList(node.key.leadingTrivia)
 			self:write(node.key.text)
 			self:printTriviaList(node.key.trailingTrivia)
@@ -165,15 +173,17 @@ local function printReplacement(self: PrintVisitor, node: types.CstNode, replace
 	end
 end
 
-local function write(self: PrintVisitor, str: string, startsToken: boolean?)
+local function maybeSeparate(self: PrintVisitor)
 	-- With source whitespace omitted, a token needs a space before it or it joins the previous token.
-	if startsToken and self.ignoreWhitespace and self.cursor > 0 and str ~= "" then
+	if self.ignoreWhitespace and self.cursor > 0 then
 		local previous = buffer.readu8(self.result, self.cursor - 1)
 		if previous ~= 32 and previous ~= 10 then
 			self:write(" ")
 		end
 	end
+end
 
+local function write(self: PrintVisitor, str: string)
 	local totalSize = self.cursor + #str
 	local bufferSize = buffer.len(self.result)
 
@@ -216,6 +226,7 @@ local function printVisitor(replacements: types.Replacements?, options: types.Pr
 	printer.cursor = cursor
 	printer.replacements = if replacements ~= nil then replacements else {} :: types.Replacements
 	printer.write = write
+	printer.maybeSeparate = maybeSeparate
 	printer.printTrivia = printTrivia
 	printer.printTriviaList = printTriviaList
 	printer.printToken = printToken

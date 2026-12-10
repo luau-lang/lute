@@ -891,38 +891,38 @@ function foo() return end
 		end, assert)
 	end)
 
-	local function printBlock(source: string, options: syntaxTypes.PrintOptions?): string
+	const function printBlock(source: string, options: syntaxTypes.PrintOptions?): string
 		return printer.printNode(syntax.parseBlock(source), nil, options)
 	end
 
 	suite:case("printOptionsDefaultKeepsSource", function(assert)
-		local source = "local x   = 1 -- note\nprint( x )\n"
+		const source = "local x   = 1 -- note\nprint( x )\n"
 		assert.eq(printBlock(source, {}), source)
 		assert.eq(printBlock(source), source)
 	end)
 
 	suite:case("printOptionsIgnoreWhitespace", function(assert)
-		local options: syntaxTypes.PrintOptions = { ignoreWhitespace = true }
+		const options: syntaxTypes.PrintOptions = { ignoreWhitespace = true }
 		assert.eq(printBlock("local x   =  1\nprint( x )", options), "local x = 1 print ( x )")
 		assert.eq(printBlock("local x = 1\nprint(x)", options), printBlock("local x   =  1 print( x )", options))
 		assert.eq(printBlock("print(`a {x}`)", options), "print ( `a { x }` )")
 	end)
 
 	suite:case("printOptionsIgnoreWhitespaceKeepsComments", function(assert)
-		local options: syntaxTypes.PrintOptions = { ignoreWhitespace = true }
+		const options: syntaxTypes.PrintOptions = { ignoreWhitespace = true }
 		assert.eq(printBlock("local x = 1 -- note\nprint(x)", options), "local x = 1 -- note\nprint ( x )")
 		assert.eq(printBlock("f() --[[c]] g()", options), "f ( ) --[[c]] g ( )")
 		assert.eq(printBlock("f() -- c\ng()", options), printBlock("f()\n-- c\ng()", options))
 	end)
 
 	suite:case("printOptionsIgnoreComments", function(assert)
-		local source = "local x = 1 -- note\n--[[ block ]] print(x)\n"
+		const source = "local x = 1 -- note\n--[[ block ]] print(x)\n"
 		assert.eq(printBlock(source, { ignoreComments = true }), "local x = 1 \n print(x)\n")
 		assert.eq(printBlock(source, { ignoreComments = true, ignoreWhitespace = true }), "local x = 1 print ( x )")
 	end)
 
 	suite:case("printOptionsKeepTokenBoundaries", function(assert)
-		local options: syntaxTypes.PrintOptions = { ignoreWhitespace = true, ignoreComments = true }
+		const options: syntaxTypes.PrintOptions = { ignoreWhitespace = true, ignoreComments = true }
 		assert.neq(printBlock("x = ab c = 1", options), printBlock("x = a bc = 1", options))
 		assert.neq(printBlock("print('a')", options), printBlock('print("a")', options))
 		assert.neq(printBlock('print("a b")', options), printBlock('print("a  b")', options))
@@ -930,7 +930,7 @@ function foo() return end
 	end)
 
 	suite:case("printOptionsPrintFile", function(assert)
-		local result = syntax.parse("local x   = 1 -- note\n")
+		const result = syntax.parse("local x   = 1 -- note\n")
 		assert.eq(printer.printFile(result, nil, { ignoreWhitespace = true, ignoreComments = true }), "local x = 1")
 	end)
 end)

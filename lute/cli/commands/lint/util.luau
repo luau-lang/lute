@@ -15,7 +15,7 @@ const function unwrap(expr: syntax.CstExpr): syntax.CstExpr
 	return expr
 end
 
--- Whitespace never counts, and comments count only when `commentsCount` is set.
+-- Checks whether `nodes` contains a node equivalent to `node`. Whitespace never counts, and comments count only when `commentsCount` is set.
 const function containsSyntax(nodes: { read syntax.CstNode }, node: syntax.CstNode, commentsCount: boolean?): boolean
 	const options = { ignoreWhitespace = true, ignoreComments = not commentsCount }
 	const printed = printer.printNode(node, nil, options)
