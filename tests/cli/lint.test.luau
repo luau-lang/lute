@@ -5955,6 +5955,65 @@ violator.luau:19:10-11 ──
 		})
 	end)
 
+	suite:case("ifsSameCondIfExpressions", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local a = if x == 1 then "a" elseif x == 1 then "b" else "c"
+
+local b = if p then 1
+	elseif q then 2
+	elseif p then 3
+	else 4
+
+local function f()
+	return if next() then 1 elseif next() then 2 else 3
+end
+
+local c = if x then if y then 1 elseif y then 2 else 3 else 4
+
+local d = if local v = x then v elseif local w = x then w else 0
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.ifs_same_cond,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.ifs_same_cond, count = 4 },
+				{
+					expectedOutput = [[
+ 1 │ local a = if x == 1 then "a" elseif x == 1 then "b" else "c"
+   │                                     ^^^^^^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+ 5 │     elseif p then 3
+   │            ^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+ 12 │ local c = if x then if y then 1 elseif y then 2 else 3 else 4
+    │                                        ^
+    │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+ 14 │ local d = if local v = x then v elseif local w = x then w else 0
+    │                                                  ^
+    │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
 	suite:case("ifsSameCondIgnored", function(assert)
 		lintTestHelper(assert, {
 			content = [[
