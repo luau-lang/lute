@@ -13,6 +13,18 @@
 
 #include <string>
 
+NavigationStatus navigateModulePath(ModulePath& modulePath, std::string_view path)
+{
+    ModulePathNavigationContext context{modulePath};
+    Luau::Require::ErrorHandler errorHandler;
+    Luau::Require::Navigator navigator{context, errorHandler};
+    if (navigator.navigate("@self/" + std::string(path)) == Luau::Require::Navigator::Status::ErrorReported)
+        return NavigationStatus::NotFound;
+
+    modulePath = context.getCurrentModulePath();
+    return NavigationStatus::Success;
+}
+
 std::optional<std::string> expandHomeDirectory(const std::string& path)
 {
     if (path.empty() || path[0] != '~')
@@ -98,16 +110,7 @@ NavigationStatus FileVfs::jumpToAlias(const std::string& path)
         path,
         [this](const std::string& normalizedPath)
         {
-            ModulePathNavigationContext nc = ModulePathNavigationContext(*modulePath);
-            Luau::Require::ErrorHandler er;
-            Luau::Require::Navigator navigator(nc, er);
-            Luau::Require::Navigator::Status status = navigator.navigate("@self/" + normalizedPath);
-
-            if (status == Luau::Require::Navigator::Status::ErrorReported)
-                return false;
-
-            modulePath = nc.getCurrentModulePath();
-            return true;
+            return navigateModulePath(*modulePath, normalizedPath) == NavigationStatus::Success;
         }
     );
 }
@@ -122,6 +125,12 @@ NavigationStatus FileVfs::toChild(const std::string& name)
 {
     LUTE_ASSERT(modulePath);
     return modulePath->toChild(name);
+}
+
+NavigationStatus FileVfs::navigateThroughPath(std::string_view path)
+{
+    LUTE_ASSERT(modulePath);
+    return navigateModulePath(*modulePath, path);
 }
 
 bool FileVfs::isModulePresent() const

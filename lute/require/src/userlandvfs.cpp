@@ -10,7 +10,6 @@
 
 #include "Luau/Config.h"
 #include "Luau/FileUtils.h"
-#include "Luau/RequireNavigator.h"
 
 #include <optional>
 #include <string>
@@ -171,14 +170,7 @@ NavigationStatus UserlandVfs::jumpToAlias(const std::string& path)
     if (!mount->modulePath || path.empty() || path[0] == '~' || isAbsolutePath(path))
         return NavigationStatus::NotFound;
 
-    ModulePathNavigationContext context{*mount->modulePath};
-    Luau::Require::ErrorHandler errorHandler;
-    Luau::Require::Navigator navigator{context, errorHandler};
-    if (navigator.navigate("@self/" + normalizePath(path)) == Luau::Require::Navigator::Status::ErrorReported)
-        return NavigationStatus::NotFound;
-
-    mount->modulePath = context.getCurrentModulePath();
-    return NavigationStatus::Success;
+    return navigateModulePath(*mount->modulePath, normalizePath(path));
 }
 
 AliasFallbackResult UserlandVfs::toAliasFallback(std::string_view aliasUnprefixed)
@@ -253,21 +245,16 @@ AliasFallbackResult UserlandVfs::navigateToAliasValue(const LoadedMountsFile& en
 
 NavigationStatus UserlandVfs::navigateThroughPath(std::string_view path)
 {
-    while (!path.empty())
-    {
-        size_t slash = path.find('/');
-        std::string_view component = path.substr(0, slash);
-        path = slash == std::string_view::npos ? std::string_view{} : path.substr(slash + 1);
+    if (path.empty())
+        return NavigationStatus::Success;
 
-        if (component.empty() || component == ".")
-            continue;
+    if (!mount)
+        return fileVfs.navigateThroughPath(path);
 
-        NavigationStatus status = component == ".." ? toParent() : toChild(std::string(component));
-        if (status != NavigationStatus::Success)
-            return status;
-    }
+    if (!mount->modulePath)
+        return NavigationStatus::NotFound;
 
-    return NavigationStatus::Success;
+    return navigateModulePath(*mount->modulePath, path);
 }
 
 NavigationStatus UserlandVfs::toParent()

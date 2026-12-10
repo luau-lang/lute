@@ -28,6 +28,8 @@
         "Json": "@mounts/Json",
         "JsonWithoutExtension": "@mounts/JsonWithoutExtension",
         "Missing": "@mounts/Missing",
-        "Root": "@mounts/Root"
+        "Root": "@mounts/Root",
+        "MySQLRoot": "@mounts/MySQL-1/src/..",
+        "AboveRoot": "@mounts/Root/.."
     }
 }

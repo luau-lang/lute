@@ -132,3 +132,18 @@ TEST_CASE("mounts_tables_share_inherited_entries_and_never_reuse_ids")
     CHECK_FALSE(parent.findById(loadedByChild.id));
     CHECK_FALSE(child.findById(loadedByParent.id));
 }
+
+TEST_CASE("mounts_alias_paths_walk_within_the_mount_root")
+{
+    MountTable mounts{RuntimeSharedState::get()};
+
+    UserlandVfs inside{mounts};
+    REQUIRE_EQ(inside.resetToPath(getMountsFixture("project/main.luau")), NavigationStatus::Success);
+    REQUIRE_EQ(inside.toAliasFallback("MySQLRoot").status, NavigationStatus::Success);
+    CHECK(inside.isMounted());
+    CHECK_EQ(inside.toChild("src"), NavigationStatus::Success);
+
+    UserlandVfs above{mounts};
+    REQUIRE_EQ(above.resetToPath(getMountsFixture("project/main.luau")), NavigationStatus::Success);
+    CHECK_EQ(above.toAliasFallback("AboveRoot").status, NavigationStatus::NotFound);
+}
