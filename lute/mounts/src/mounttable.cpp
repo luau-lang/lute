@@ -30,7 +30,7 @@ const LoadedMountsFile& MountTable::load(std::string_view mountsFilePath)
     if (std::optional<std::string> contents = readFile(path))
         entry->file = parseMountsFile(*contents);
     else
-        entry->file.errors.push_back({1, 1, "could not read file"});
+        entry->file.errors.emplace_back(1, 1, "could not read file");
 
     filesByPath[path] = entry;
     filesById[entry->id] = entry;
