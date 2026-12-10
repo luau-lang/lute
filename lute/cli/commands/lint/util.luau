@@ -1,6 +1,7 @@
 const printer = require("@std/syntax/printer")
 const query = require("@std/syntax/query")
 const syntax = require("@std/syntax")
+const tableext = require("@std/tableext")
 const utils = require("@std/syntax/utils")
 
 -- Peel parentheses and type assertions so a rule matches the expression inside them.
@@ -19,12 +20,9 @@ end
 const function containsSyntax(nodes: { read syntax.CstNode }, node: syntax.CstNode, commentsCount: boolean?): boolean
 	const options = { ignoreWhitespace = true, ignoreComments = not commentsCount }
 	const printed = printer.printNode(node, nil, options)
-	for _, other in nodes do
-		if printer.printNode(other, nil, options) == printed then
-			return true
-		end
-	end
-	return false
+	return tableext.any(nodes, function(other)
+		return printer.printNode(other, nil, options) == printed
+	end)
 end
 
 -- A call can return something different each time it runs.

@@ -155,6 +155,17 @@ test.suite("TableExt", function(suite)
 		assert.eq(anyInEmpty, false)
 	end)
 
+	suite:case("anyReadOnlyArray", function(assert)
+		const function hasEven(values: { read number }): boolean
+			return tableext.any(values, function(v: number)
+				return v % 2 == 0
+			end)
+		end
+
+		assert.that(hasEven({ 1, 2, 3 }))
+		assert.eq(hasEven({ 1, 3 }), false)
+	end)
+
 	suite:case("all", function(assert)
 		local a = { 2, 4, 6, 8 }
 		local allEven = tableext.all(a, function(v: number)

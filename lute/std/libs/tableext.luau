@@ -155,7 +155,7 @@ function tableext.reverse<T>(tbl: { T }, inplace: boolean?): { T }
 end
 
 --- Returns `true` if `predicate` returns `true` for at least one element of `arr`.
-function tableext.any<T>(arr: { T }, predicate: (T) -> boolean): boolean
+function tableext.any<T>(arr: { read T }, predicate: (T) -> boolean): boolean
 	for _, v in arr do
 		if predicate(v) then
 			return true
