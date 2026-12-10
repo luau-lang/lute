@@ -176,11 +176,11 @@ Each `extends` entry is applied in order, followed by the config's own fields, a
 - `globals` are deep-merged; arrays replace.
 - `rulepaths` in a config loaded from a path resolve against that config's directory. Otherwise they resolve against the directory of the config passed to lute lint.
 
-A config reached more than once, through `require` or the same resolved path, is applied once. A rule object listed by several configs is registered once, but two different rules with the same name are an error, since rule names key `ruleconfigs`, suppression comments and reported violations. Configs that fail to load, extend themselves, or contain unknown keys or invalid values are errors that name the chain of configs they came from.
+A config reached more than once, through `require` or the same resolved path, is applied once. A rule object listed by several configs is registered once, but two different rules with the same name are an error, since rule names key `ruleconfigs`, suppression comments and reported violations. If a config fails to load, extends itself, or contains unknown keys or invalid values, it will produce an error with the chain of configs it was produced from.
 
 #### Config Overrides
 
-Use `overrides` to apply lint configuration to specific paths in a repo. Each override has a required `paths` array containing `.gitignore`-style globs. When a file matches any glob in an override's `paths`, that override is applied for that file.
+Use `overrides` to apply lint configuration to specific paths in a repo. Each override has a required, non-empty `paths` array containing `.gitignore`-style globs. When a file matches any glob in an override's `paths`, that override is applied for that file.
 
 Overrides are evaluated in order and are cumulative. If multiple overrides match a file, later overrides are merged on top of earlier ones.
 
@@ -278,7 +278,7 @@ return {
 
 - `0`: No lint violations were found. With `--json`, linting completed, and any violations are in the JSON output.
 - `1`: A lint rule reported a violation. Not used with `--json`.
-- `2`: Linting did not complete: a lint rule errored, a file could not be linted (for example, it does not parse), or a lint rule could not be loaded. `lute lint` still lints everything else and reports all other violations. This code takes precedence over `1`. It's also used when the lint config can't be loaded, in which case nothing is linted.
+- `2`: Linting did not complete: a lint rule errored, a file could not be linted (for example, it does not parse), a lint rule could not be loaded, or the lint configuration could not be resolved. If the lint configuration couldn't be loaded, then nothing is linted. Otherwise, `lute lint` still tries to lint and reports violations for files where linting didn't error. This code takes precedence over `1`.
 
 ## Examples
 

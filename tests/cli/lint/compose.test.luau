@@ -8,7 +8,9 @@ type LintConfig = internalTypes.LintConfig
 
 const fixture = path.join(process.cwd(), "tests", "cli", "lint", "fixtures", "composition")
 
--- Fixture presets infer severities as strings, and validation tests need configs that don't match LintConfig
+-- Casts a value to LintConfig, for two kinds of value that don't type-check as one:
+-- - the fixture presets, since the checker infers `severity = "error"` in them as `string`, not `"error"`
+-- - configs the validation tests make invalid on purpose
 const function asConfig(value: unknown): LintConfig
 	return value :: LintConfig
 end
@@ -54,6 +56,16 @@ test.suite("LintCompose", function(suite)
 		}, "config", nil)
 
 		assert.eq(composed.ruleconfigs.noBar, { off = false, options = { label = "preset" }, ignores = { "a", "b" } })
+	end)
+
+	suite:case("mergingRuleConfigsLeavesLayersUnchanged", function(assert)
+		const first: LintConfig = { ruleconfigs = { noBar = { ignores = { "a" } } } }
+		const second: LintConfig = { ruleconfigs = { noBar = { ignores = { "b" } } } }
+
+		compose.compose({ extends = { first, second } }, "config", nil)
+
+		assert.eq(first, { ruleconfigs = { noBar = { ignores = { "a" } } } })
+		assert.eq(second, { ruleconfigs = { noBar = { ignores = { "b" } } } })
 	end)
 
 	suite:case("deepMergesGlobals", function(assert)
@@ -127,6 +139,9 @@ test.suite("LintCompose", function(suite)
 		end)
 		assert.throwsWith("config > overrides[1]: paths is required in an override", function()
 			compose.compose(asConfig({ overrides = { { ruleconfigs = {} } } }), "config", nil)
+		end)
+		assert.throwsWith("config > overrides[1]: paths must contain at least one glob", function()
+			compose.compose({ overrides = { { paths = {} } } }, "config", nil)
 		end)
 	end)
 

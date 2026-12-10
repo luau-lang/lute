@@ -53,20 +53,16 @@ const function layerLabel(layer: unknown, fallback: string): string
 	return fallback
 end
 
--- Merges one level per rule: a field the override sets replaces the base's, except `ignores`, which
--- append. Cloning `base` shallowly is enough, since nested values are replaced rather than edited.
-const function mergeRuleConfig(base: RuleConfig?, override: RuleConfig): RuleConfig
-	const merged: { [string]: unknown } = table.clone((base or {}) :: { [string]: unknown })
-	for key, value in override :: { [string]: unknown } do
-		if key == "ignores" and merged.ignores ~= nil then
-			const ignores = table.clone(merged.ignores :: { string })
-			tableext.extend(ignores, value :: { string })
-			merged.ignores = ignores
-		else
-			merged[key] = value
-		end
+-- Merges one level per rule into `target`: a field `source` sets replaces target's, except `ignores`,
+-- which append. `target.ignores` may be a layer's own array, so it's copied before appending.
+const function mergeRuleConfig(target: RuleConfig, source: RuleConfig)
+	const ignores = target.ignores
+	tableext.combine(target :: { [string]: unknown }, source :: { [string]: unknown })
+	if ignores ~= nil and source.ignores ~= nil then
+		const appended = table.clone(ignores)
+		tableext.extend(appended, source.ignores)
+		target.ignores = appended
 	end
-	return merged :: RuleConfig
 end
 
 const function loadExtendsPath(entry: string, fromFile: string, state: State, trail: { string }): (unknown, string)
@@ -77,8 +73,7 @@ const function loadExtendsPath(entry: string, fromFile: string, state: State, tr
 	-- Normalized like the root config's path, so the same file always maps to the same key
 	const resolvedPath = pathLib.format(pathLib.resolve(resolved))
 
-	const cached = state.loaded[resolvedPath]
-	if cached ~= nil then
+	if const cached = state.loaded[resolvedPath] then
 		return cached, resolvedPath
 	end
 
@@ -106,8 +101,7 @@ end
 -- that share a name are an error, since rule names key ruleconfigs,
 -- suppression comments and reported violations.
 function compose.addRule(composed: ComposedConfig, rule: types.LintRule, source: string)
-	const declared = composed.ruleSources[rule.name]
-	if declared ~= nil then
+	if const declared = composed.ruleSources[rule.name] then
 		if declared.rule ~= rule then
 			error(`rule '{rule.name}' is defined by both {declared.source} and {source}`, 0)
 		end
@@ -179,12 +173,15 @@ function applyLayer(
 		applyLayer(child, childTrail, childFile, composed, state, false)
 	end
 
-	tableext.extend(composed.ignores, layer.ignores or {})
+	if layer.ignores ~= nil then
+		tableext.extend(composed.ignores, layer.ignores)
+	end
 
 	-- rulepaths in configs loaded from a known file resolve against that file
+	const fileDir = if file ~= nil then pathLib.dirname(file) else nil
 	for _, rulepath in layer.rulepaths or {} do
-		const resolved = if file ~= nil and not pathLib.isAbsolute(rulepath)
-			then pathLib.format(pathLib.resolve(pathLib.dirname(file), rulepath))
+		const resolved = if fileDir ~= nil and not pathLib.isAbsolute(rulepath)
+			then pathLib.format(pathLib.resolve(fileDir, rulepath))
 			else rulepath
 		table.insert(composed.rulepaths, resolved)
 	end
@@ -195,7 +192,9 @@ function applyLayer(
 
 	for ruleName, ruleConfig in layer.ruleconfigs or {} do
 		if ruleConfig ~= nil then
-			composed.ruleconfigs[ruleName] = mergeRuleConfig(composed.ruleconfigs[ruleName], ruleConfig)
+			const merged: RuleConfig = composed.ruleconfigs[ruleName] or {}
+			mergeRuleConfig(merged, ruleConfig)
+			composed.ruleconfigs[ruleName] = merged
 		end
 	end
 

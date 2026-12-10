@@ -27,7 +27,10 @@ const function isTableOf(value: unknown, keytype: string, valuetype: string?): b
 end
 
 const function isArrayOf(value: unknown, valuetype: string?): boolean
-	return isTableOf(value, "number", valuetype) and tableext.isArray(value :: { [unknown]: unknown })
+	if valuetype ~= nil then
+		return isTableOf(value, "number", valuetype) and tableext.isArray(value :: { [unknown]: unknown })
+	end
+	return typeof(value) == "table" and tableext.isArray(value :: { [unknown]: unknown })
 end
 
 -- Checks the shape of a lint config: the root config, a config it extends, or an override.
@@ -95,6 +98,9 @@ const function assertValidConfig(candidate: unknown, trail: { string }, isOverri
 		end
 		if not isArrayOf(config.paths, "string") then
 			throwFieldFail("paths", "must be an array of filepath globs")
+		end
+		if #(config.paths :: { string }) == 0 then
+			throwFieldFail("paths", "must contain at least one glob")
 		end
 	end
 end
