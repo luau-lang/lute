@@ -191,11 +191,9 @@ function applyLayer(
 	end
 
 	for ruleName, ruleConfig in layer.ruleconfigs or {} do
-		if ruleConfig ~= nil then
-			const merged: RuleConfig = composed.ruleconfigs[ruleName] or {}
-			mergeRuleConfig(merged, ruleConfig)
-			composed.ruleconfigs[ruleName] = merged
-		end
+		const merged: RuleConfig = composed.ruleconfigs[ruleName] or {}
+		mergeRuleConfig(merged, ruleConfig)
+		composed.ruleconfigs[ruleName] = merged
 	end
 
 	const source = trailString(trail)
