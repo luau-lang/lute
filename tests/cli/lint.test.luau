@@ -9,7 +9,7 @@ local testTypes = require("@std/test/types")
 local testutil = require("../testutil")
 
 local lutePath = path.format(process.execPath())
-local tmpDir = path.join(system.tmpdir(), `lute-lint-{process.pid()}`)
+local tmpDir = system.tmpdir()
 local rulesDir = path.format(path.join(tmpDir, "lints"))
 local defaultRulesFolder = path.format(path.join(process.cwd(), "lute", "cli", "commands", "lint", "rules"))
 local defaultRulesPaths = {
