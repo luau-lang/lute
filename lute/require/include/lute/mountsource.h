@@ -6,4 +6,4 @@
 #include <string>
 
 std::optional<std::string> resolveMountSource(const LoadedMountsFile& entry, const Mount& mount);
-std::string getMountRoot(std::string_view source);
+std::string getMountRoot(std::string source);
