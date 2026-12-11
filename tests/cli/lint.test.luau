@@ -6061,7 +6061,6 @@ const n: number = 5
 const p, q = 1, 2
 const const = 42
 ]],
-			},
 		})
 	end)
 

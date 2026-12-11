@@ -1,6 +1,3 @@
----
-title: prefer_const
----
 # prefer_const
 
 This lint rule recommends `const` for `local` bindings that are never reassigned. It is off by default, because `local` is valid Luau.
