@@ -31,6 +31,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -104,9 +105,10 @@ General Options:
 
 static const char* VERSION_STRING = LUTE_VERSION_FULL;
 
-static const char* RUN_HELP_STRING = R"(Usage: lute run <script.luau> [args...]
+static const char* RUN_HELP_STRING = R"(Usage: lute run [options] <script.luau> [args...]
 
 Run Options:
+	--fflags=<flags>        Override Luau flags as a comma-separated list of Name=true|false|<integer>.
 	--list                  List all available scripts in the nearest .lute folder.
 	--profile               Enable profiling for the script.
 	--profile-output <path> Output file for the profile (default: <datetime>_<filename>.json).
@@ -114,17 +116,19 @@ Run Options:
 	-h, --help              Display this usage message.
 )";
 
-static const char* PKGRUN_HELP_STRING = R"(Usage: lute pkg run <script.luau> [args...]
+static const char* PKGRUN_HELP_STRING = R"(Usage: lute pkg run [options] <script.luau> [args...]
 
 Run Options:
-	--list        List all available scripts in the nearest .lute folder.
-	-h, --help    Display this usage message.
+	--fflags=<flags>        Override Luau flags as a comma-separated list of Name=true|false|<integer>.
+	--list                  List all available scripts in the nearest .lute folder.
+	-h, --help              Display this usage message.
 )";
 
-static const char* CHECK_HELP_STRING = R"(Usage: lute check <file1.luau> [file2.luau...]
+static const char* CHECK_HELP_STRING = R"(Usage: lute check [options] <file1.luau> [file2.luau...]
 
 Check Options:
-	-h, --help    Display this usage message.
+	--fflags=<flags>        Override Luau flags as a comma-separated list of Name=true|false|<integer>.
+	-h, --help              Display this usage message.
 )";
 
 static const char* COMPILE_HELP_STRING = R"(Usage: lute compile <entry.luau> [options]
@@ -134,6 +138,7 @@ Compile Options:
 		Defaults to entry file's base name (with .exe on Windows).
 	--bundle-stats          Display bundle size and compression statistics.
 	--show-require-graph    Print the require dependency graph.
+	--fflags=<flags>        Override Luau flags as a comma-separated list of Name=true|false|<integer>.
 	-h, --help              Display this usage message.
 )";
 
@@ -323,6 +328,15 @@ static std::vector<std::string> getLuteScripts(const std::string& luteFolderPath
     return {names.begin(), names.end()};
 }
 
+static std::optional<std::string_view> getFflagsOptionValue(std::string_view arg)
+{
+    constexpr std::string_view option = "--fflags=";
+    if (arg.substr(0, option.size()) != option)
+        return std::nullopt;
+
+    return arg.substr(option.size());
+}
+
 int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness, LuteReporter& reporter)
 {
     std::string command = packageAwareness ? "pkg run" : "run";
@@ -380,6 +394,10 @@ int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness
             }
             profileOpts.frequency = std::stoi(argv[++i]);
             hasProfileFreqArg = true;
+        }
+        else if (std::optional<std::string_view> fflags = getFflagsOptionValue(currentArg))
+        {
+            applyLuauFlagOverrides(*fflags, reporter);
         }
         else if (currentArg[0] == '-')
         {
@@ -488,6 +506,10 @@ int handleCheckCommand(int argc, char** argv, int argOffset, LuteReporter& repor
             reporter.reportOutput(CHECK_HELP_STRING);
             return 0;
         }
+        else if (std::optional<std::string_view> fflags = getFflagsOptionValue(currentArg))
+        {
+            applyLuauFlagOverrides(*fflags, reporter);
+        }
         else if (currentArg[0] == '-')
         {
             reporter.formatError("Error: Unrecognized option '%s' for 'check' command.", currentArg);
@@ -541,6 +563,8 @@ int handleCompileCommand(int argc, char** argv, int argOffset, LuteReporter& rep
             bundleStats = true;
         else if (strcmp(currentArg, "--show-require-graph") == 0)
             showRequireGraph = true;
+        else if (std::optional<std::string_view> fflags = getFflagsOptionValue(currentArg))
+            applyLuauFlagOverrides(*fflags, reporter);
         else if (currentArg[0] == '-')
         {
             reporter.formatError("Error: Unrecognized option '%s' for 'compile' command.", currentArg);

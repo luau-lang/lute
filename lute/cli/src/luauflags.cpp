@@ -1,115 +1,131 @@
 #include "lute/luauflags.h"
 
+#include "lute/reporter.h"
+
 #include "Luau/Common.h"
 #include "Luau/ExperimentalFlags.h"
 
 #include <charconv>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 
-static void enableAllLuauFlags()
+namespace
 {
-    for (Luau::FValue<bool>* flag = Luau::FValue<bool>::list; flag; flag = flag->next)
-    {
-        if (strncmp(flag->name, "Luau", 4) == 0 && !Luau::isAnalysisFlagExperimental(flag->name))
-            flag->value = true;
-    }
-}
 
-static void setAllLuauFlags(bool state)
+constexpr std::string_view luauFlagPrefix = "Luau";
+
+bool isLuauFlag(std::string_view name)
 {
-    for (Luau::FValue<bool>* flag = Luau::FValue<bool>::list; flag; flag = flag->next)
-    {
-        if (strncmp(flag->name, "Luau", 4) == 0)
-            flag->value = state;
-    }
+    return name.substr(0, luauFlagPrefix.size()) == luauFlagPrefix;
 }
 
 template<typename T>
-static Luau::FValue<T>* findLuauFlag(std::string_view name)
+bool matchesFlagName(const Luau::FValue<T>& flag, std::string_view name)
+{
+    const std::string_view flagName = flag.name;
+    if (name == flagName)
+        return true;
+
+    return flag.version != 0 && name.substr(0, flagName.size()) == flagName && name.substr(flagName.size()) == std::to_string(flag.version);
+}
+
+template<typename T>
+Luau::FValue<T>* findFlag(std::string_view name)
 {
     for (Luau::FValue<T>* flag = Luau::FValue<T>::list; flag; flag = flag->next)
     {
-        if (name == flag->name)
-            return flag;
-
-        if (flag->version != 0 && name == std::string(flag->name) + std::to_string(flag->version))
+        if (matchesFlagName(*flag, name))
             return flag;
     }
 
     return nullptr;
 }
 
-static void setLuauFlag(std::string_view name, bool state)
+std::optional<bool> parseBool(std::string_view text)
 {
-    if (Luau::FValue<bool>* flag = findLuauFlag<bool>(name))
-        flag->value = state;
-    else if (findLuauFlag<int>(name))
-        fprintf(stderr, "Warning: flag '%.*s' expects an integer value.\n", int(name.length()), name.data());
-    else
-        fprintf(stderr, "Warning: unrecognized flag '%.*s'.\n", int(name.length()), name.data());
+    if (text == "true" || text == "True")
+        return true;
+    if (text == "false" || text == "False")
+        return false;
+    return std::nullopt;
 }
 
-static void setLuauIntFlag(std::string_view name, int value)
+std::optional<int> parseInt(std::string_view text)
 {
-    if (Luau::FValue<int>* flag = findLuauFlag<int>(name))
-        flag->value = value;
-    else if (findLuauFlag<bool>(name))
-        fprintf(stderr, "Warning: flag '%.*s' expects a boolean value.\n", int(name.length()), name.data());
-    else
-        fprintf(stderr, "Warning: unrecognized flag '%.*s'.\n", int(name.length()), name.data());
+    const char* const first = text.data();
+    const char* const last = first + text.size();
+
+    int value = 0;
+    const auto [end, error] = std::from_chars(first, last, value);
+    if (error != std::errc{} || end != last)
+        return std::nullopt;
+
+    return value;
 }
 
-static bool parseInt(std::string_view text, int& result)
+void enableAllLuauFlags()
 {
-    auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), result);
-    return error == std::errc() && end == text.data() + text.size();
-}
-
-static void setLuauFlagsFromList(const char* list)
-{
-    std::string_view rest = list;
-
-    while (!rest.empty())
+    for (Luau::FValue<bool>* flag = Luau::FValue<bool>::list; flag; flag = flag->next)
     {
-        size_t ending = rest.find(',');
-        std::string_view element = rest.substr(0, ending);
-
-        if (size_t separator = element.find('='); separator != std::string_view::npos)
-        {
-            std::string_view key = element.substr(0, separator);
-            std::string_view value = element.substr(separator + 1);
-
-            if (value == "true" || value == "True")
-                setLuauFlag(key, true);
-            else if (value == "false" || value == "False")
-                setLuauFlag(key, false);
-            else if (int number = 0; parseInt(value, number))
-                setLuauIntFlag(key, number);
-            else
-                fprintf(
-                    stderr, "Warning: unrecognized value '%.*s' for flag '%.*s'.\n", int(value.length()), value.data(), int(key.length()), key.data()
-                );
-        }
-        else
-        {
-            if (element == "true" || element == "True")
-                setAllLuauFlags(true);
-            else if (element == "false" || element == "False")
-                setAllLuauFlags(false);
-            else if (!element.empty())
-                setLuauFlag(element, true);
-        }
-
-        if (ending != std::string_view::npos)
-            rest.remove_prefix(ending + 1);
-        else
-            break;
+        if (isLuauFlag(flag->name) && !Luau::isAnalysisFlagExperimental(flag->name))
+            flag->value = true;
     }
 }
+
+void setAllLuauFlags(bool state)
+{
+    for (Luau::FValue<bool>* flag = Luau::FValue<bool>::list; flag; flag = flag->next)
+    {
+        if (isLuauFlag(flag->name))
+            flag->value = state;
+    }
+}
+
+[[maybe_unused]] void setLuauFlag(std::string_view name, bool state)
+{
+    Luau::FValue<bool>* flag = findFlag<bool>(name);
+    if (!flag)
+        throw std::runtime_error("Unrecognized Luau flag");
+
+    flag->value = state;
+}
+
+void applyOverride(std::string_view name, std::string_view value, LuteReporter& reporter)
+{
+    if (Luau::FValue<bool>* flag = findFlag<bool>(name))
+    {
+        if (const std::optional<bool> state = parseBool(value))
+            flag->value = *state;
+        else
+            reporter.reportError("Warning: flag '" + std::string(name) + "' expects true or false, got '" + std::string(value) + "'.");
+    }
+    else if (Luau::FValue<int>* flag = findFlag<int>(name))
+    {
+        if (const std::optional<int> number = parseInt(value))
+            flag->value = *number;
+        else
+            reporter.reportError("Warning: flag '" + std::string(name) + "' expects an integer, got '" + std::string(value) + "'.");
+    }
+    else
+    {
+        reporter.reportError("Warning: unrecognized flag '" + std::string(name) + "'.");
+    }
+}
+
+void applyOverrideElement(std::string_view element, LuteReporter& reporter)
+{
+    if (const size_t separator = element.find('='); separator != std::string_view::npos)
+        applyOverride(element.substr(0, separator), element.substr(separator + 1), reporter);
+    else if (const std::optional<bool> state = parseBool(element))
+        setAllLuauFlags(*state);
+    else if (!element.empty())
+        applyOverride(element, "true", reporter);
+}
+
+} // namespace
 
 void setLuauFlags()
 {
@@ -117,7 +133,14 @@ void setLuauFlags()
 
     // Individual flags can be overridden here as needed, e.g.:
     // setLuauFlag("LuauSomeFlagThatCausedARegression", false);
+}
 
-    if (const char* list = std::getenv("LUTE_FFLAGS"))
-        setLuauFlagsFromList(list);
+void applyLuauFlagOverrides(std::string_view list, LuteReporter& reporter)
+{
+    while (!list.empty())
+    {
+        const size_t comma = list.find(',');
+        applyOverrideElement(list.substr(0, comma), reporter);
+        list = comma == std::string_view::npos ? std::string_view{} : list.substr(comma + 1);
+    }
 }
