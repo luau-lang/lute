@@ -1059,7 +1059,7 @@ function ZipReader.extractDirectory(
 	self: ZipReader,
 	path: string,
 	options: ExtractionOptions?
-): { [string]: buffer | string } 
+): { [string]: buffer | string }
 	local files: { [string]: buffer | string } = {}
 	-- Normalize path by removing leading slash for consistent prefix matching
 	path = string.gsub(path, "^/", "")
