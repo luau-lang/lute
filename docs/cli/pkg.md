@@ -30,6 +30,16 @@ return {
 
 Targets are normalized, extensionless module paths relative to `content_root`. They cannot be absolute, escape the content root, contain an `init` component, or contain `@` (alias syntax). `pkg publish`, including `--dry-run` and `--list`, verifies that every export resolves to exactly one file included in the archive after `content_root` and `files` filtering.
 
+Consumers require the public name:
+
+```luau
+local base64 = require("@batteries/base64")
+local difftext = require("@batteries/difftext")
+local deque = require("@batteries/Deque")
+```
+
+Consumers may require only an exact exported name. In the example above, consumers must import `@batteries/Deque`; they cannot import the module by its physical path, `@batteries/collections/deque`. Relative imports and `@self` imports within the package still use physical paths. An omitted `exports` field and `exports = {}` both expose no package subpaths. A root `init.luau` remains independently importable as `require("@batteries")`.
+
 ## Vendoring
 
 Run `lute pkg install --vendor` to copy resolved registry and GitHub packages
