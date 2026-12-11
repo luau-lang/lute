@@ -26,7 +26,7 @@ for i = #items, 1, -1 do
 end
 ```
 
-If the loop really should run only when the table is non-empty, write that directly:
+If the loop really should run only when the table is non-empty, write that instead:
 
 ```luau
 if #items > 0 then
