@@ -29,28 +29,11 @@ test.suite("LuteTypeCheck", function(suite)
 		end
 	end)
 
-	suite:case("appliesFflagsOption", function(assert)
-		local testFilePath = path.format(path.join("tests", "src", "staticrequires", "fflags.luau"))
+	suite:case("fflags", function(assert)
+		local testFilePath = path.format(path.join("tests", "src", "staticrequires", "newsolver.luau"))
 
-		local result = process.run({ lutePath, "check", testFilePath })
+		local result = process.run({ lutePath, "check", "--fflags=NotARealFlag", testFilePath })
 		assert.eq(result.exitcode, 0)
-
-		result = process.run({ lutePath, "check", "--fflags=LuauSolverConstraintLimit=1", testFilePath })
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stdout, "Code is too complex to typecheck")
-	end)
-
-	suite:case("warnsOnInvalidFflags", function(assert)
-		local testFilePath = path.format(path.join("tests", "src", "staticrequires", "fflags.luau"))
-
-		local result = process.run({
-			lutePath,
-			"check",
-			"--fflags=LuteNotARealFlag,LuauSolverConstraintLimit=many",
-			testFilePath,
-		})
-		assert.eq(result.exitcode, 0)
-		assert.strContains(result.stderr, "unrecognized flag 'LuteNotARealFlag'")
-		assert.strContains(result.stderr, "flag 'LuauSolverConstraintLimit' expects an integer, got 'many'")
+		assert.strContains(result.stderr, "unrecognized flag 'NotARealFlag'")
 	end)
 end)

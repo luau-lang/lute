@@ -25,16 +25,6 @@ somefile.
 
 ## Options
 
-### `--fflags=<flags>`
-
-Override Luau flags with a comma-separated list. `Name` or `Name=true` enables a flag, `Name=false` disables it,
-`Name=<integer>` sets an integer flag, and a bare `true` or `false` sets every `Luau` flag. Lute prints a warning
-for each unrecognized flag or value.
-
-```bash
-lute run --fflags=LuauSomeFlag=false script.luau
-```
-
 ### `-h, --help`
 
 Display this usage message.
@@ -52,4 +42,6 @@ Sets the desired filename for the profile trace dump;
 
 Sets the frequency at which the profiler will sample the callstack.
 
+### `--fflags=<flags>`
 
+Comma-separated list of Luau flags to enable or disable, such as `--fflags=LuauFlag1=true,LuauFlag2=false`.

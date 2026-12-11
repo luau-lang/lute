@@ -24,13 +24,7 @@ Print the dependency graph of files that have been included in the bundle.
 
 ### `--fflags=<flags>`
 
-Override Luau flags with a comma-separated list. `Name` or `Name=true` enables a flag, `Name=false` disables it,
-`Name=<integer>` sets an integer flag, and a bare `true` or `false` sets every `Luau` flag. Lute prints a warning
-for each unrecognized flag or value.
-
-```bash
-lute compile --fflags=LuauSomeFlag=false foo.luau
-```
+Comma-separated list of Luau flags to enable or disable, such as `--fflags=LuauFlag1=true,LuauFlag2=false`.
 
 ### `-h, --help`
 
