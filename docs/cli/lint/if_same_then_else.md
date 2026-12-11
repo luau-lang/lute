@@ -32,6 +32,24 @@ return {
 
 Two branches with the same body are usually a copy and paste mistake, where one of the bodies was meant to change. When the repetition is intended, combining the conditions with `or` states it once.
 
+## Severity
+
+When it's on, `if_same_then_else` reports at `warning` severity. To change the severity, set `severity` in its `ruleconfigs` entry:
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				if_same_then_else = { severity = "info" },
+			},
+		},
+	},
+}
+```
+
+To leave one statement alone, put `-- lute-lint-ignore(if_same_then_else)` on the line before it. [Suppression comments](./index.md#suppression-comments) has the other comments.
+
 ## Example violations
 
 `if_same_then_else` will warn on the following:

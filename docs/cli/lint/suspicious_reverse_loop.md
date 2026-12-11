@@ -8,6 +8,24 @@ Parentheses and type assertions around either expression are ignored. A start su
 
 The step defaults to `1`, so the loop counts up. When the start is a length and the end is `1` or less, the body runs at most once instead of walking the table backwards.
 
+## Turning it off
+
+`suspicious_reverse_loop` reports at `warning` severity. To change the severity, set `severity` in its `ruleconfigs` entry. To turn the rule off, set `off = true`:
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				suspicious_reverse_loop = { off = true },
+			},
+		},
+	},
+}
+```
+
+To leave one statement alone, put `-- lute-lint-ignore(suspicious_reverse_loop)` on the line before it. [Suppression comments](./index.md#suppression-comments) has the other comments.
+
 ## Example violations
 
 `suspicious_reverse_loop` will warn on the following:

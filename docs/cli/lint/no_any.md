@@ -9,6 +9,24 @@ This defeats the purpose of Luau's type system and can mask bugs that would othe
 Use `unknown` instead, which is type-safe: it requires you to narrow the type (e.g. via `typeof` checks) before performing operations on the value.
 As an escape hatch, you may perform an unsound cast (`value :: T`), which both narrows the type and explicitly annotates the assumed runtime type contract.
 
+## Severity
+
+When it's on, `no_any` reports at `warning` severity. To change the severity, set `severity` in its `ruleconfigs` entry:
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				no_any = { severity = "info" },
+			},
+		},
+	},
+}
+```
+
+To leave one statement alone, put `-- lute-lint-ignore(no_any)` on the line before it. [Suppression comments](./index.md#suppression-comments) has the other comments.
+
 ## Example violations
 
 `no_any` will warn on the following:

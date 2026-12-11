@@ -12,6 +12,24 @@ A `function foo() end` declaration without the `local` keyword inside a nested s
 
 If the function is only needed locally, use `local function` instead. If it genuinely needs to be a top-level declaration, move it out of the nested scope.
 
+## Turning it off
+
+`global_function_in_scope` reports at `warning` severity. To change the severity, set `severity` in its `ruleconfigs` entry. To turn the rule off, set `off = true`:
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				global_function_in_scope = { off = true },
+			},
+		},
+	},
+}
+```
+
+To leave one statement alone, put `-- lute-lint-ignore(global_function_in_scope)` on the line before it. [Suppression comments](./index.md#suppression-comments) has the other comments.
+
 ## Example violations
 
 `global_function_in_scope` will warn on the following:

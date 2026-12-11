@@ -8,6 +8,24 @@ To silence instances of deliberately unused variables, lint warnings can be sile
 
 Unused variables can result in less readable code in the best case, and worse performance in the worst case.
 
+## Turning it off
+
+`unused_variable` reports at `warning` severity. To change the severity, set `severity` in its `ruleconfigs` entry. To turn the rule off, set `off = true`:
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				unused_variable = { off = true },
+			},
+		},
+	},
+}
+```
+
+To leave one statement alone, put `-- lute-lint-ignore(unused_variable)` on the line before it. [Suppression comments](./index.md#suppression-comments) has the other comments.
+
 ## Example violations
 
 `unused_variable` will warn on the following:
