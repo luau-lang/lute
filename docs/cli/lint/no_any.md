@@ -1,6 +1,26 @@
 # no_any
 
 This lint rule checks for explicit uses of the `any` type annotation.
+It is off by default, because code that isn't fully typed yet often uses `any` on purpose.
+
+## Enabling the rule
+
+Copy [`no_any.luau`](https://github.com/luau-lang/lute/blob/primary/lute/cli/commands/lint/rules/no_any.luau) into your project, then pass it with `-r` or add its path to `rulepaths`. The rule loads its types through the `@lint` alias, so your `.config.luau` also defines that alias:
+
+```luau
+return {
+	luau = {
+		aliases = {
+			lint = "@std/commands/lint/types",
+		},
+	},
+	lute = {
+		lint = {
+			rulepaths = { "lints/no_any.luau" },
+		},
+	},
+}
+```
 
 ## Why this is discouraged
 
