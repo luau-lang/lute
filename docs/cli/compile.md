@@ -22,6 +22,16 @@ Display compiled bytecode bundle size and compression statistics.
 
 Print the dependency graph of files that have been included in the bundle.
 
+### `--fflags=<flags>`
+
+Override Luau flags with a comma-separated list. `Name` or `Name=true` enables a flag, `Name=false` disables it,
+`Name=<integer>` sets an integer flag, and a bare `true` or `false` sets every `Luau` flag. Lute prints a warning
+for each unrecognized flag or value.
+
+```bash
+lute compile --fflags=LuauSomeFlag=false foo.luau
+```
+
 ### `-h, --help`
 
 Display this usage message.
