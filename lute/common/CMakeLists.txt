@@ -6,9 +6,11 @@ target_sources(Lute.Common PRIVATE
     include/lute/json.h
     include/lute/reporter.h
     include/lute/result.h
+    include/lute/runtimesharedstate.h
 
     src/fileutils.cpp
     src/json.cpp
+    src/runtimesharedstate.cpp
 )
 
 target_compile_features(Lute.Common PUBLIC cxx_std_17)

@@ -8,6 +8,7 @@
 #include "lute/modulepath.h"
 #include "lute/require.h"
 #include "lute/stdlibvfs.h"
+#include "lute/userlandvfs.h"
 
 #include "lua.h"
 
@@ -17,9 +18,9 @@
 class RequireVfs : public IRequireVfs
 {
 public:
-    RequireVfs() = default;
-    RequireVfs(CliVfs cliVfs);
-    RequireVfs(BundleVfs bundleVfs);
+    explicit RequireVfs(MountTable& mountTable);
+    RequireVfs(MountTable& mountTable, CliVfs cliVfs);
+    RequireVfs(MountTable& mountTable, BundleVfs bundleVfs);
 
     bool isRequireAllowed(lua_State* L, std::string_view requirerChunkname) const override;
 
@@ -47,6 +48,9 @@ public:
     };
 
 private:
+    // Enters the builtin library named by `alias`, or returns NotFound if the current requirer can't use it.
+    NavigationStatus toBuiltin(std::string_view alias, std::string_view path);
+
     enum class VFSType
     {
         Disk,
@@ -59,7 +63,7 @@ private:
 
     VFSType vfsType = VFSType::Disk;
 
-    FileVfs fileVfs;
+    UserlandVfs userlandVfs;
     StdLibVfs stdLibVfs;
     LuteVfs luteVfs;
     BatteriesVfs batteriesVfs;
