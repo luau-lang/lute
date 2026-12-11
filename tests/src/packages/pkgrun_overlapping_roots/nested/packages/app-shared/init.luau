@@ -1,1 +1,0 @@
-return "app-shared"
