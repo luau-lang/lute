@@ -1,8 +1,36 @@
 # unused_variable
 
-This lint rule checks for instances of unused locals.
-Unlike Luau's built-in linter, this also flags instances of unused function parameters and loop variables.
-To silence instances of deliberately unused variables, lint warnings can be silenced by prefixing the variable name with `_`.
+This lint rule checks for unused locals.
+Unlike Luau's built-in linter, this also flags unused function parameters and loop variables.
+A local counts as used when its value is read. Assigning to it doesn't count, including `x += 1`, and neither does a local function that only calls itself.
+To mark a variable as deliberately unused, start its name with `_`.
+
+## Options
+
+Each option names a function that only writes to some of its arguments, and lists those argument positions. A local that is only passed in those positions is still reported as unused. `table.insert`'s first argument is included by default. A name can have at most two parts, such as `queue.push`.
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				unused_variable = {
+					options = {
+						["queue.push"] = { 1 },
+					},
+				},
+			},
+		},
+	},
+}
+```
+
+With this config, `t` is reported:
+
+```luau
+local t = {}
+queue.push(t, 1)
+```
 
 ## Why this is discouraged
 

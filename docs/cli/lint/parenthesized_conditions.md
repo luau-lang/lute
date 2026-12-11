@@ -1,6 +1,6 @@
 # parenthesized_conditions
 
-This lint rule checks for instances where the conditions of syntactic structures like if statements, while loops, and repeat loops have parenthesized conditions.
+This lint rule checks for conditions wrapped in parentheses in `if`, `elseif`, `while` and `repeat ... until` statements, and in `if` expressions. Only a condition that is one parenthesized group is reported, so `if (a) and b then` is not.
 
 ## Why this is discouraged
 

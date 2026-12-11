@@ -1,8 +1,8 @@
 # suspicious_reverse_loop
 
-This lint rule checks for numeric `for` loops that start at a length (`#x`) and end at a number less than or equal to `1`, with no step.
+This lint rule checks for numeric `for` loops that start at a length (`#x`) and end at a number literal of `1` or less, such as `1`, `0` or `0.5`, with no step.
 
-Parentheses and type assertions around either expression are ignored. A start such as `#x - 1` is a subtraction, so it is not reported. A loop that already has a step is not reported.
+Parentheses and type assertions around either expression are ignored. A start such as `#x - 1` is a subtraction, so it is not reported. A loop that already has a step is not reported. An end written as a name, an expression or a negative number, such as `n`, `n - 1` or `-1`, is not reported either.
 
 ## Why this is discouraged
 
