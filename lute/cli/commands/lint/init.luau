@@ -2,6 +2,7 @@ local cli = require("@batteries/cli")
 local files = require("./lib/files")
 local fs = require("@std/fs")
 local internalTypes = require("@self/internaltypes")
+const io = require("@std/io")
 local json = require("@std/json")
 local lint = require("@self/lint")
 local lintCore = require("@self/lintCore")
@@ -31,7 +32,7 @@ PATHS:
 EXIT CODES:
   0  No lint violations were found. With --json, linting completed.
   1  A lint rule reported a violation. Not used with --json.
-  2  Linting did not complete: a lint rule errored, a file could not be linted, or a lint rule could not be loaded.
+  2  Linting did not complete: the lint config could not be loaded, a lint rule errored, a file could not be linted, or a lint rule could not be loaded.
 
 EXAMPLES:
   lute lint -r examples/lints/almost_swapped.luau bad_swap.luau
@@ -136,8 +137,12 @@ local function main(...: string)
 		end
 	end
 
-	local lintRules, configContextData, ignoreData, loadErrors =
-		lintCore.initialize(passedConfigVal, noDefaultLints, rulesPath, VERBOSE)
+	const initialized, lintRules, configContextData, ignoreData, loadErrors =
+		pcall(lintCore.initialize, passedConfigVal, noDefaultLints, rulesPath, VERBOSE)
+	if not initialized then
+		io.ewrite(`{lintRules}\n`)
+		process.exit(EXIT_LINT_FAILED)
+	end
 
 	for _, loadError in loadErrors do
 		print(loadError)

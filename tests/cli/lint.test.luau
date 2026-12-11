@@ -3197,7 +3197,7 @@ print(y)
 				}
 			}
 		]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			returnStdErr = true,
 		})
 		assert.strContains(err, "config.lute.lint.globals must be a table with string keys")
@@ -3215,7 +3215,7 @@ print(y)
 				}
 			}
 		]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			returnStdErr = true,
 		})
 		assert.strContains(err, "config.lute.lint.ignores must be an array of filepath globs")
@@ -3233,7 +3233,7 @@ print(y)
 				}
 			}
 		]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			returnStdErr = true,
 		})
 		assert.strContains(err, "config.lute.lint.rulepaths must be an array of filepath globs")
@@ -3251,7 +3251,7 @@ print(y)
 				}
 			}
 		]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			returnStdErr = true,
 		})
 		assert.strContains(err, "config.lute.lint.ruleconfigs must be a table with string keys")
@@ -5151,6 +5151,78 @@ end
 		end)
 		assert.strContains(outputContent, "divide_by_zero")
 		assert.strNotContains(result.stdout, "divide_by_zero")
+	end)
+
+	-- tests/cli/lint/fixtures/composition holds a preset, teamlints/recommended, whose rules noFoo and noBar both
+	-- fire on src/sample.luau. noFoo reports globals.team.mode; noBar reports options.label and ships off.
+	const compositionFixture = path.join(process.cwd(), "tests", "cli", "lint", "fixtures", "composition")
+
+	const function lintComposition(configName: string?): process.ProcessResult
+		const args = { lutePath, "lint", "--no-default-lints" }
+		if configName then
+			tableext.extend(args, { "-c", path.format(path.join(compositionFixture, configName)) })
+		end
+		table.insert(args, path.format(path.join(compositionFixture, "src")))
+		return runProcess(args, path.format(compositionFixture))
+	end
+
+	suite:case("composedDedicatedConfigExtendsRequiredPreset", function(assert)
+		const result = lintComposition("required-preset.config.luau")
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "error[noFoo]: no foo mode=project", 1)
+		assert.strContains(result.stdout, "warning[noBar]: no bar label=preset", 1)
+	end)
+
+	suite:case("composedSharedConfigExtendsAliasPath", function(assert)
+		const result = lintComposition()
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 1)
+		assert.strNotContains(result.stdout, "noBar")
+	end)
+
+	suite:case("composedSharedConfigWithoutLuteKeyIsNotALintConfig", function(assert)
+		const result = runProcess({
+			lutePath,
+			"lint",
+			"--no-default-lints",
+			"-r",
+			path.format(path.join(compositionFixture, "teamlints", "rules", "noBar.luau")),
+			path.format(path.join(compositionFixture, "src")),
+		}, path.format(path.join(compositionFixture, "without-lute-key")))
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "warning[noBar]: no bar label=nil", 1)
+	end)
+
+	suite:case("composedOverrideCanExtend", function(assert)
+		const result = lintComposition("override-extends.config.luau")
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 1)
+	end)
+
+	suite:case("composedConfigErrorExitsWithLintFailed", function(assert)
+		const result = lintComposition("cycle.config.luau")
+
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stderr, "cycle.config.luau > ./cycle.config: config extends itself")
+	end)
+
+	suite:case("configWithNonTableLuteKeyErrors", function(assert)
+		const result = lintComposition("lute-not-table.config.luau")
+
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stderr, "lute must be a table")
+	end)
+
+	suite:case("configThatFailsToLoadIsReported", function(assert)
+		const result = lintComposition("fails-to-load.config.luau")
+
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stderr, "Error loading lint config")
+		assert.strContains(result.stderr, "boom")
 	end)
 
 	suite:case("emptyLoopWhile", function(assert)
