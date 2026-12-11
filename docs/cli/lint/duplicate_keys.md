@@ -20,3 +20,15 @@ local t = {
     [2] = "map-like-value"
 }
 ```
+
+You should instead give each entry its own key:
+
+```luau
+local t = {
+    key = 1,
+    otherKey = 2,
+    "array-like-value1",
+    "array-like-value2",
+    [3] = "map-like-value"
+}
+```
