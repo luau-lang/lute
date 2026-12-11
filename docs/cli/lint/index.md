@@ -5,7 +5,7 @@ As a linter, it works to statically analyze the user's code to warn them about c
 It is _programmable_ meaning that you can write a new lint rule for your Luau code _in Luau_.
 It's also built on top of the official Luau language stack, allowing it to leverage the same parser used by Luau and Roblox, unlike third-party linters that rely on separate, custom parser implementations.
 The examples folder contains two instances of sample lint rules.
-You can find the full suite of `lute lint`'s default rules documented as sub-pages of this page and their source code [here](https://github.com/luau-lang/lute/tree/primary/lute/cli/commands/lint/rules).
+You can find `lute lint`'s bundled rules documented as sub-pages of this page and their source code [here](https://github.com/luau-lang/lute/tree/primary/lute/cli/commands/lint/rules). Most run by default. The pages for `no_any`, `reassigned_parameter` and `if_same_then_else` say how to turn them on.
 
 ## Usage
 
