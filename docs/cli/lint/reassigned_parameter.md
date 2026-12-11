@@ -16,3 +16,13 @@ local function _(x)
 	x += 3
 end
 ```
+
+You should instead store the new value in a local of its own:
+
+```luau
+local function _(x)
+	local y = 2
+	y += 3
+	return x + y
+end
+```
