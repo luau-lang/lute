@@ -2,6 +2,7 @@ local fs = require("@std/fs")
 local luau = require("@std/luau")
 local manifest = require("./manifest")
 local path = require("@std/path")
+local pp = require("@batteries/pp")
 local registryUrlUtil = require("./registryurl")
 local semver = require("./semver")
 local store = require("./store")
@@ -75,6 +76,41 @@ local function validatePackageEntry(key: string, entry: any)
 		)
 		table.freeze(entry.exports)
 	end
+end
+
+export type ExportsUpdate = {
+	read exports: manifest.Exports?,
+}
+
+local function withExports(lock: Lockfile, updates: { [string]: ExportsUpdate }): Lockfile
+	local packages: { [string]: LockfileDependency } = {}
+	for key, pkg in lock.packages do
+		local update = updates[key]
+		if update == nil then
+			packages[key] = pkg
+		else
+			local copy: any = table.clone(pkg)
+			copy.exports = update.exports
+			packages[key] = table.freeze(copy)
+		end
+	end
+	return table.freeze({
+		version = lock.version,
+		packages = table.freeze(packages),
+		dependencies = lock.dependencies,
+		devDependencies = lock.devDependencies,
+		overrides = lock.overrides,
+		registry = lock.registry,
+	})
+end
+
+local function writeFile(lockfilePath: string, lock: Lockfile)
+	-- Keep the last known-good lockfile in place until the complete replacement
+	-- has been written. The temporary file shares the lockfile's directory, so
+	-- fs.move is a same-filesystem rename.
+	local temporaryPath = `{lockfilePath}.tmp`
+	fs.writeStringToFile(temporaryPath, `return {pp(lock)}\n`)
+	fs.move(temporaryPath, lockfilePath)
 end
 
 local function parseLockfile(t: any): Lockfile
@@ -257,7 +293,9 @@ local function expectedSourceInstallPath(
 			return nil, `github revision missing: {key}`, nil
 		end
 		checkoutDirectory = store.getPackagePath(store.getGitHubCheckoutKey(pkg.source, pkg.rev))
-		-- verify checkout directory actually exists
+		-- If the local GitHub cache is missing, retain the locked map until install
+		-- materializes it. The subsequent manifest comparison checks that the
+		-- declared exports have not changed.
 		if not fs.exists(checkoutDirectory) then
 			local checkoutPath = store.toStorePath(store.getGitHubCheckoutKey(pkg.source, pkg.rev))
 			if
@@ -304,7 +342,6 @@ local function expectedSourceInstallPath(
 	if not fs.exists(importRoot) or fs.type(importRoot) ~= "dir" then
 		return nil, `package '{pkg.name}' content root is not a directory: {importRoot}`, nil
 	end
-
 	-- for path, return import root relative to the project "../pathpkg/src"
 	if pkg.sourceKind == "path" then
 		return path.posix.format({
@@ -329,11 +366,33 @@ local function expectedSourceInstallPath(
 		packageManifest.package.exports
 end
 
+-- Export changes refresh lockfile metadata without re-resolving dependencies.
+local function getSourceExportsUpdates(lock: Lockfile, rootDirectory: string): ({ [string]: ExportsUpdate }?, string?)
+	local updates: { [string]: ExportsUpdate } = {}
+	for key, pkg in lock.packages do
+		if pkg.sourceKind == "path" or pkg.sourceKind == "github" then
+			local expectedInstallPath, sourceReason, expectedExports =
+				expectedSourceInstallPath(key, pkg, rootDirectory)
+			if expectedInstallPath == nil then
+				return nil, sourceReason
+			end
+			if pkg.installPath ~= expectedInstallPath then
+				return nil, `package import root changed: {key}`
+			end
+			if not manifest.exportsEqual(pkg.exports, expectedExports) then
+				updates[key] = { exports = expectedExports }
+			end
+		end
+	end
+	return updates, nil
+end
+
 local function satisfiesManifest(
 	lock: Lockfile,
 	rootManifest: manifest.ProjectManifest,
 	rootDirectory: string,
-	excludeDev: boolean
+	excludeDev: boolean,
+	ignoreSourceExports: boolean?
 ): (boolean, string?)
 	if lock.version ~= 5 then
 		return false, "lockfile version changed"
@@ -388,7 +447,7 @@ local function satisfiesManifest(
 			if pkg.installPath ~= expectedInstallPath then
 				return false, `package import root changed: {key}`
 			end
-			if not manifest.exportsEqual(pkg.exports, expectedExports) then
+			if not ignoreSourceExports and not manifest.exportsEqual(pkg.exports, expectedExports) then
 				return false, `package exports changed: {key}`
 			end
 		end
@@ -438,4 +497,7 @@ return {
 	isSameSource = isSameSource,
 	getReachablePackageKeys = getReachablePackageKeys,
 	serializeOverrides = serializeOverrides,
+	withExports = withExports,
+	getSourceExportsUpdates = getSourceExportsUpdates,
+	writeFile = writeFile,
 }
