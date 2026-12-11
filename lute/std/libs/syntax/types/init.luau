@@ -172,6 +172,10 @@ export type Replacement = string | { content: string, preserveTrivia: boolean? }
 --- A mapping of CST nodes to their replacements, used with `@std/syntax/printer` and `lute transform` to specify how CSTs should be mutated.
 export type Replacements = { [CstNode]: Replacement }
 
+--- `ignoreComments` drops the comment text and leaves the whitespace around it.
+--- `ignoreWhitespace` drops that whitespace. One space is then written between tokens, and a single-line comment that is kept ends with a newline so it does not swallow the next token.
+export type PrintOptions = { read ignoreWhitespace: boolean?, read ignoreComments: boolean? }
+
 export type Type = luau.Type
 
 export type TypePack = luau.TypePack

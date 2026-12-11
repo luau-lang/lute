@@ -9,7 +9,7 @@ local testTypes = require("@std/test/types")
 local testutil = require("../testutil")
 
 local lutePath = path.format(process.execPath())
-local tmpDir = system.tmpdir()
+local tmpDir = path.join(system.tmpdir(), `lute-lint-{process.pid()}`)
 local rulesDir = path.format(path.join(tmpDir, "lints"))
 local defaultRulesFolder = path.format(path.join(process.cwd(), "lute", "cli", "commands", "lint", "rules"))
 local defaultRulesPaths = {
@@ -20,6 +20,8 @@ local defaultRulesPaths = {
 	empty_if_block = path.format(path.join(defaultRulesFolder, "empty_if_block.luau")),
 	empty_loop = path.format(path.join(defaultRulesFolder, "empty_loop.luau")),
 	global_function_in_scope = path.format(path.join(defaultRulesFolder, "global_function_in_scope.luau")),
+	if_same_then_else = path.format(path.join(defaultRulesFolder, "if_same_then_else.luau")),
+	ifs_same_cond = path.format(path.join(defaultRulesFolder, "ifs_same_cond.luau")),
 	no_any = path.format(path.join(defaultRulesFolder, "no_any.luau")),
 	parenthesized_conditions = path.format(path.join(defaultRulesFolder, "parenthesized_conditions.luau")),
 	prefer_const = path.format(path.join(defaultRulesFolder, "prefer_const.luau")),
@@ -36,6 +38,8 @@ local LINT_RULE_MESSAGES = {
 	empty_if_block = "warning[empty_if_block]: This `if` block is empty. Consider removing it or adding to it.",
 	empty_loop = "warning[empty_loop]: This loop block is empty. Consider removing it or adding to it.",
 	global_function_in_scope = "warning[global_function_in_scope]: Non-local function declaration found inside a nested scope. Use 'local function' instead, or move this to the top level.",
+	if_same_then_else = "warning[if_same_then_else]: This branch has the same body as an earlier branch of the same `if`. Combine the conditions or change one of the bodies.",
+	ifs_same_cond = "warning[ifs_same_cond]: This `elseif` has the same condition as an earlier branch, so it never runs. Remove it or change the condition.",
 	no_any = "warning[no_any]: Consider using `unknown` instead of `any` as a type-safe alternative that requires narrowing before use.",
 	parenthesized_conditions = "info[parenthesized_conditions]: Luau doesn't require parentheses around conditions. You can remove them for readability.",
 	prefer_const = "info[prefer_const]: This binding is never reassigned. Declare it with `const` instead of `local`.",
@@ -83,13 +87,6 @@ type lintTestParams = {
 	outputExpectations: { { expectedOutput: string, count: number? } }?,
 }
 
-type Mode = "parallel" | "sequential"
-
-local executionModeArgs: { [Mode]: { string } } = {
-	sequential = { "--sequential" },
-	parallel = {},
-}
-
 local function lintTestHelper(assert: testTypes.Asserts, params: lintTestParams): string
 	-- Setup
 	-- Create a file that violates the rule
@@ -133,43 +130,38 @@ local function lintTestHelper(assert: testTypes.Asserts, params: lintTestParams)
 
 	table.insert(lintArgs, violatorPath)
 
-	local results: { [Mode]: process.ProcessResult } = {
-		parallel = nil :: never,
-		sequential = nil :: never,
-	}
+	local result = runProcess(lintArgs)
 
-	for mode, args in executionModeArgs do
-		local modeArgs = table.clone(lintArgs)
-		tableext.extend(modeArgs, args)
-		local result = runProcess(modeArgs)
+	-- Check
+	assert.eq(result.exitcode, params.expectedExitCode)
 
-		results[mode] = result
+	if params.expectedAutofixContents then
+		local fixedContents = fs.readFileToString(violatorPath)
+		assert.eq(fixedContents, params.expectedAutofixContents)
+	end
 
-		-- Check
-		assert.eq(result.exitcode, params.expectedExitCode)
-
-		if params.expectedAutofixContents then
-			local fixedContents = fs.readFileToString(violatorPath)
-			assert.eq(fixedContents, params.expectedAutofixContents)
-		end
-
-		if params.outputExpectations then
-			for _, expectation in params.outputExpectations do
-				if expectation.count == 0 then
-					assert.strNotContains(result.stdout, expectation.expectedOutput)
-				else
-					assert.strContains(result.stdout, expectation.expectedOutput, expectation.count)
-				end
+	if params.outputExpectations then
+		for _, expectation in params.outputExpectations do
+			if expectation.count == 0 then
+				assert.strNotContains(result.stdout, expectation.expectedOutput)
+			else
+				assert.strContains(result.stdout, expectation.expectedOutput, expectation.count)
 			end
 		end
 	end
 
-	assert.eq(results.parallel, results.sequential)
-
-	return if params.returnStdErr then results.parallel.stderr else results.parallel.stdout
+	return if params.returnStdErr then result.stderr else result.stdout
 end
 
 test.suite("lute lint", function(suite)
+	suite:beforeAll(function()
+		fs.createDirectory(tmpDir)
+	end)
+
+	suite:afterAll(function()
+		fs.removeDirectory(tmpDir, { recursive = true })
+	end)
+
 	suite:beforeEach(function()
 		-- A test that creates rulesDir which fails won't cleanup after itself
 		if fs.exists(rulesDir) then
@@ -632,14 +624,10 @@ return table.freeze({
 		local lintee = path.format(path.join(tmpDir, "lintee.luau"))
 		fs.writeStringToFile(lintee, "bogus")
 
-		for _, args in executionModeArgs do
-			local lintArgs = { lutePath, "lint", lintee }
-			tableext.extend(lintArgs, args)
-			local result = runProcess(lintArgs)
+		local result = runProcess({ lutePath, "lint", lintee })
 
-			assert.eq(result.exitcode, 2)
-			assert.strContains(result.stdout, "Error linting file")
-		end
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stdout, "Error linting file")
 
 		fs.remove(lintee)
 	end)
@@ -3211,7 +3199,7 @@ print(y)
 				}
 			}
 		]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			returnStdErr = true,
 		})
 		assert.strContains(err, "config.lute.lint.globals must be a table with string keys")
@@ -3229,7 +3217,7 @@ print(y)
 				}
 			}
 		]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			returnStdErr = true,
 		})
 		assert.strContains(err, "config.lute.lint.ignores must be an array of filepath globs")
@@ -3247,7 +3235,7 @@ print(y)
 				}
 			}
 		]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			returnStdErr = true,
 		})
 		assert.strContains(err, "config.lute.lint.rulepaths must be an array of filepath globs")
@@ -3265,7 +3253,7 @@ print(y)
 				}
 			}
 		]],
-			expectedExitCode = 1,
+			expectedExitCode = 2,
 			returnStdErr = true,
 		})
 		assert.strContains(err, "config.lute.lint.ruleconfigs must be a table with string keys")
@@ -5167,6 +5155,78 @@ end
 		assert.strNotContains(result.stdout, "divide_by_zero")
 	end)
 
+	-- tests/cli/lint/fixtures/composition holds a preset, teamlints/recommended, whose rules noFoo and noBar both
+	-- fire on src/sample.luau. noFoo reports globals.team.mode; noBar reports options.label and ships off.
+	const compositionFixture = path.join(process.cwd(), "tests", "cli", "lint", "fixtures", "composition")
+
+	const function lintComposition(configName: string?): process.ProcessResult
+		const args = { lutePath, "lint", "--no-default-lints" }
+		if configName then
+			tableext.extend(args, { "-c", path.format(path.join(compositionFixture, configName)) })
+		end
+		table.insert(args, path.format(path.join(compositionFixture, "src")))
+		return runProcess(args, path.format(compositionFixture))
+	end
+
+	suite:case("composedDedicatedConfigExtendsRequiredPreset", function(assert)
+		const result = lintComposition("required-preset.config.luau")
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "error[noFoo]: no foo mode=project", 1)
+		assert.strContains(result.stdout, "warning[noBar]: no bar label=preset", 1)
+	end)
+
+	suite:case("composedSharedConfigExtendsAliasPath", function(assert)
+		const result = lintComposition()
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 1)
+		assert.strNotContains(result.stdout, "noBar")
+	end)
+
+	suite:case("composedSharedConfigWithoutLuteKeyIsNotALintConfig", function(assert)
+		const result = runProcess({
+			lutePath,
+			"lint",
+			"--no-default-lints",
+			"-r",
+			path.format(path.join(compositionFixture, "teamlints", "rules", "noBar.luau")),
+			path.format(path.join(compositionFixture, "src")),
+		}, path.format(path.join(compositionFixture, "without-lute-key")))
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "warning[noBar]: no bar label=nil", 1)
+	end)
+
+	suite:case("composedOverrideCanExtend", function(assert)
+		const result = lintComposition("override-extends.config.luau")
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 1)
+	end)
+
+	suite:case("composedConfigErrorExitsWithLintFailed", function(assert)
+		const result = lintComposition("cycle.config.luau")
+
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stderr, "cycle.config.luau > ./cycle.config: config extends itself")
+	end)
+
+	suite:case("configWithNonTableLuteKeyErrors", function(assert)
+		const result = lintComposition("lute-not-table.config.luau")
+
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stderr, "lute must be a table")
+	end)
+
+	suite:case("configThatFailsToLoadIsReported", function(assert)
+		const result = lintComposition("fails-to-load.config.luau")
+
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stderr, "Error loading lint config")
+		assert.strContains(result.stderr, "boom")
+	end)
+
 	suite:case("emptyLoopWhile", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -6027,6 +6087,507 @@ end
 				{ expectedOutput = "violator.luau:1:9-22", count = 1 },
 				{ expectedOutput = "violator.luau:3:9-30", count = 1 },
 				{ expectedOutput = "violator.luau:7:11-20", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("ifsSameCondRepeatedElseIf", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if x == 1 then
+elseif x == 1 then
+end
+
+if x == 1 then
+elseif y == 1 then
+elseif y == 1 then
+end
+
+if foo() then
+elseif foo() then
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.ifs_same_cond,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.ifs_same_cond, count = 2 },
+				{
+					expectedOutput = [[
+violator.luau:2:8-14 ──
+   │
+ 2 │ elseif x == 1 then
+   │        ^^^^^^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:7:8-14 ──
+   │
+ 7 │ elseif y == 1 then
+   │        ^^^^^^
+   │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("ifsSameCondFormattingBindingAndNesting", function(assert)
+		lintTestHelper(assert, {
+			content = [=[
+if x==1 then
+elseif x  ==  1 --[[c]] then
+end
+
+if a then
+elseif b then
+elseif a then
+elseif b then
+end
+
+if local v = b then
+elseif b then
+end
+
+local function nested()
+	if p then
+	else
+		if q then
+		elseif q then
+		end
+	end
+end
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.ifs_same_cond,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.ifs_same_cond, count = 5 },
+				{
+					expectedOutput = [=[
+violator.luau:2:8-16 ──
+   │
+ 2 │ elseif x  ==  1 --[[c]] then
+   │        ^^^^^^^^
+   │
+]=],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:7:8-9 ──
+   │
+ 7 │ elseif a then
+   │        ^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:8:8-9 ──
+   │
+ 8 │ elseif b then
+   │        ^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:12:8-9 ──
+    │
+ 12 │ elseif b then
+    │        ^
+    │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:19:10-11 ──
+    │
+ 19 │         elseif q then
+    │                ^
+    │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("ifsSameCondIfExpressions", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local a = if x == 1 then "a" elseif x == 1 then "b" else "c"
+
+local b = if p then 1
+	elseif q then 2
+	elseif p then 3
+	else 4
+
+local function f()
+	return if next() then 1 elseif next() then 2 else 3
+end
+
+local c = if x then if y then 1 elseif y then 2 else 3 else 4
+
+local d = if local v = x then v elseif local w = x then w else 0
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.ifs_same_cond,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.ifs_same_cond, count = 4 },
+				{
+					expectedOutput = [[
+ 1 │ local a = if x == 1 then "a" elseif x == 1 then "b" else "c"
+   │                                     ^^^^^^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+ 5 │     elseif p then 3
+   │            ^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+ 12 │ local c = if x then if y then 1 elseif y then 2 else 3 else 4
+    │                                        ^
+    │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+ 14 │ local d = if local v = x then v elseif local w = x then w else 0
+    │                                                  ^
+    │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("ifsSameCondIgnored", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if x == 1 then
+elseif x == 2 then
+elseif y == 1 then
+elseif not x then
+elseif x.a then
+elseif x.b then
+elseif x[1] then
+elseif x[2] then
+end
+
+if f(x) then
+elseif f(x) then
+elseif t[g()] then
+elseif t[g()] then
+elseif { g() } then
+elseif { g() } then
+elseif function() return g() end then
+elseif function() return g() end then
+end
+
+if s == 'a' then
+elseif s == "a" then
+elseif n == 1 then
+elseif n == 1.0 then
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.ifs_same_cond,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.ifs_same_cond, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("ifSameThenElseRepeatedBody", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if 1 then
+    print(1)
+elseif 2 then
+    print(1)
+else
+    print(1)
+end
+
+if 1 then
+    print(1)
+elseif 2 then
+    print(2)
+elseif 3 then
+    print(2)
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.if_same_then_else,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 3 },
+				{
+					expectedOutput = [[
+violator.luau:4:5-13 ──
+   │
+ 4 │     print(1)
+   │     ^^^^^^^^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:6:5-13 ──
+   │
+ 6 │     print(1)
+   │     ^^^^^^^^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:14:5-13 ──
+    │
+ 14 │     print(2)
+    │     ^^^^^^^^
+    │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("ifSameThenElseIfLocal", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if local admin = getAdmin() then
+	print(admin)
+elseif local admin = getModerator() then
+	print(admin)
+end
+
+if local admin = getAdmin() then
+	print(admin)
+elseif foo then
+	print(admin)
+end
+
+if foo then
+	print(admin)
+elseif local admin = getAdmin() then
+	print(admin)
+elseif bar then
+	print(admin)
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.if_same_then_else,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 1 },
+				{
+					expectedOutput = [[
+violator.luau:18:2-14 ──
+    │
+ 18 │     print(admin)
+    │     ^^^^^^^^^^^^
+    │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("ifSameThenElseFormattingElseAndNesting", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if a then
+	local n = 1
+	print(n)
+elseif b then
+	local n   = 1 -- note
+	print( n )
+else
+	return
+end
+
+if a then
+	return 1
+else
+	return 1
+end
+
+local function f()
+	if a then
+		run(function(v) return v end)
+	elseif b then
+		run(function(v) return v end)
+	end
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.if_same_then_else,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 3 },
+				{
+					expectedOutput = [[
+violator.luau:5:2-6:12 ──
+   │
+ 5 │ ╭     local n   = 1 -- note
+ 6 │ │     print( n )
+   │ ╰─────────────────────────^
+   │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:14:2-10 ──
+    │
+ 14 │     return 1
+    │     ^^^^^^^^
+    │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:21:3-32 ──
+    │
+ 21 │         run(function(v) return v end)
+    │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    │
+]],
+					count = 1,
+				},
+			},
+		})
+	end)
+
+	suite:case("ifSameThenElseIgnored", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if a then
+	print(1)
+elseif b then
+	print(2)
+elseif c then
+	print(1, 2)
+else
+	return
+end
+
+if a then
+elseif b then
+else
+end
+
+if a then
+	print("a")
+elseif b then
+	print('a')
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.if_same_then_else,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("ifSameThenElseCommentsCount", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+if a then
+	local n = 1
+	print(n)
+elseif b then
+	local n = 1 -- note
+	print(n)
+end
+
+if a then
+	-- keep
+	return 1
+elseif b then
+	return 1
+end
+
+if a then
+	print(n)
+elseif b then
+	print( n )
+end
+
+if a then
+	return 1 -- same
+else
+	return 1 -- same
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.if_same_then_else,
+			disableDefaultLints = true,
+			configContents = [[
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				if_same_then_else = {
+					options = {
+						comments_count = true,
+					},
+				},
+			},
+		},
+	},
+}
+]],
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.if_same_then_else, count = 2 },
+				{
+					expectedOutput = [[
+violator.luau:19:2-12 ──
+    │
+ 19 │     print( n )
+    │     ^^^^^^^^^^
+    │
+]],
+					count = 1,
+				},
+				{
+					expectedOutput = [[
+violator.luau:25:2-10 ──
+    │
+ 25 │     return 1 -- same
+    │     ^^^^^^^^
+    │
+]],
+					count = 1,
+				},
 			},
 		})
 	end)

@@ -1,17 +1,38 @@
-#include "system_ca.h"
+#include "lute/system_ca.h"
+
+#include "lute/uvutils.h"
 
 #include "curl/curl.h"
 
+#include <string>
+#include <utility>
+
 #if defined(__linux__)
+#include <iterator>
+
 #include <sys/stat.h>
 #endif
 
 namespace net
 {
 
-#if defined(__linux__)
 namespace
 {
+
+// libcurl does not read these environment variables itself; the curl CLI does,
+// in this order: CURL_CA_BUNDLE replaces the CA file and skips the other two;
+// otherwise SSL_CERT_FILE is the CA file and SSL_CERT_DIR is the CA directory.
+// Match that so enterprise and custom bundles replace the platform defaults.
+std::pair<std::string, std::string> caFromEnv()
+{
+    std::string bundle = uvutils::getEnvVar("CURL_CA_BUNDLE").value_or("");
+    if (!bundle.empty())
+        return {std::move(bundle), {}};
+
+    return {uvutils::getEnvVar("SSL_CERT_FILE").value_or(""), uvutils::getEnvVar("SSL_CERT_DIR").value_or("")};
+}
+
+#if defined(__linux__)
 
 // Mirrors the lists in Go's crypto/x509/root_linux.go.
 constexpr const char* kCAFiles[] = {
@@ -41,24 +62,43 @@ const char* findPath(const char* const* paths, size_t count, bool wantDir)
     return nullptr;
 }
 
-} // namespace
 #endif
+
+} // namespace
+
+SystemCA resolveSystemCA()
+{
+    auto [caFile, caPath] = caFromEnv();
+    if (!caFile.empty() || !caPath.empty())
+        return {std::move(caFile), std::move(caPath), false};
+
+#if defined(_WIN32)
+    return {{}, {}, true};
+#elif defined(__APPLE__)
+    // macOS 12+ always ships /etc/ssl/cert.pem.
+    return {"/etc/ssl/cert.pem", {}, false};
+#elif defined(__linux__)
+    static const char* defaultCaFile = findPath(kCAFiles, std::size(kCAFiles), false);
+    static const char* defaultCaPath = findPath(kCADirs, std::size(kCADirs), true);
+    return {defaultCaFile ? defaultCaFile : "", defaultCaPath ? defaultCaPath : "", false};
+#else
+    return {};
+#endif
+}
 
 void applySystemCA(CURL* curl)
 {
-#if defined(_WIN32)
-    curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
-#elif defined(__APPLE__)
-    // macOS 12+ always ships /etc/ssl/cert.pem
-    curl_easy_setopt(curl, CURLOPT_CAINFO, "/etc/ssl/cert.pem");
-#elif defined(__linux__)
-    static const char* cafile = findPath(kCAFiles, sizeof(kCAFiles) / sizeof(kCAFiles[0]), false);
-    static const char* capath = findPath(kCADirs, sizeof(kCADirs) / sizeof(kCADirs[0]), true);
-    if (cafile)
-        curl_easy_setopt(curl, CURLOPT_CAINFO, cafile);
-    if (capath)
-        curl_easy_setopt(curl, CURLOPT_CAPATH, capath);
-#endif
+    const SystemCA ca = resolveSystemCA();
+    if (ca.useNativeCA)
+    {
+        curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+        return;
+    }
+
+    if (!ca.caFile.empty())
+        curl_easy_setopt(curl, CURLOPT_CAINFO, ca.caFile.c_str());
+    if (!ca.caPath.empty())
+        curl_easy_setopt(curl, CURLOPT_CAPATH, ca.caPath.c_str());
 }
 
 } // namespace net

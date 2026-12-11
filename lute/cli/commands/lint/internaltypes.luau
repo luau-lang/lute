@@ -6,12 +6,16 @@ local syntax = require("@std/syntax")
 export type RuleConfig = {
 	ignores: { string }?,
 	severity: types.severity?,
-	off: true?,
+	off: boolean?, -- false re-enables a rule an earlier config turned off
 	options: types.RuleOptions?,
 	suppressible: boolean?, -- false makes suppression comments not apply to the rule
 }
 
 export type LintConfigData = {
+	name: string?, -- identifies this config in errors
+	-- configs applied before this one, in order: a config table (usually from require) or a require-style path
+	extends: { string | LintConfigData }?,
+	rules: { types.LintRule }?, -- rule implementations, e.g. require("./rules/noFoo")
 	ignores: { string }?, -- globs/paths to ignore as we walk lintee files
 	globals: types.GlobalsConfig?, -- globals to pass down to all rules via context
 	rulepaths: { path.Pathlike }?, -- paths to local rules to use
@@ -43,6 +47,20 @@ export type ResolvedOverride = RuleConfigData & {
 }
 
 export type LintConfig = LintConfigData & { overrides: LintConfigOverrides? }
+
+-- A config with everything it extends applied, so its list and table fields are always present
+export type ComposedConfig = {
+	ignores: { string },
+	globals: types.GlobalsConfig,
+	rulepaths: { path.Pathlike },
+	ruleconfigs: { [string]: RuleConfig? },
+	rules: { types.LintRule },
+	overrides: { ComposedOverride },
+	-- Each rule in `rules` by name, with where it was declared, for duplicate-name errors
+	ruleSources: { [string]: { rule: types.LintRule, source: string } },
+}
+
+export type ComposedOverride = ComposedConfig & { paths: { string } }
 
 export type RuleConfigurations = { [string]: RuleConfig }
 
