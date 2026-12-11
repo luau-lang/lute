@@ -31,3 +31,7 @@ elseif next(x) ~= nil then
     ...
 end
 ```
+
+## Autofix
+
+When one side is an empty table literal, `--auto-fix` replaces the comparison with an emptiness check: `x == {}` becomes `next(x) == nil`, and `x ~= {}` becomes `next(x) ~= nil`. This only works if `x` is always a table, because `next` errors on anything else. A comparison with a non-empty literal, such as `x == { 1 }`, has no fix.
