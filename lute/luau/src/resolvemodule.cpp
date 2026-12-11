@@ -363,7 +363,13 @@ void ErrorCapturer::reportError(std::string message)
 }
 
 // Public API
-std::optional<std::string> resolveModule(MountTable& mountTable, std::string requirePath, std::string requirerChunkname, std::string* error, bool* isMounted)
+std::optional<std::string> resolveModule(
+    MountTable& mountTable,
+    std::string requirePath,
+    std::string requirerChunkname,
+    std::string* error,
+    bool* isMounted
+)
 {
     if (requirerChunkname.empty() || requirerChunkname[0] != '@')
     {
