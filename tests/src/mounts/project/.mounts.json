@@ -1,0 +1,35 @@
+{
+    "mounts": {
+        "ServiceA": { "source": "./store/ServiceA-1.0.0", "aliases": { "MySQL": "@mounts/MySQL-1/src" } },
+        "ServiceB": { "source": "./store/ServiceB-2.0.0", "aliases": { "SQL": "@mounts/MySQL-2/src" } },
+        "MySQL-1": {
+            "source": "./store/MySQL-8.0.0",
+            "aliases": {
+                "OpenSSL": "@mounts/OpenSSL-3/lib",
+                "Crypto": "@OpenSSL",
+                "Override": "@mounts/OpenSSL-3/lib",
+                "Shared": "./shared",
+                "Fs": "@std/fs"
+            }
+        },
+        "MySQL-2": { "source": "./store/MySQL-8.0.0", "aliases": { "OpenSSL": "@mounts/OpenSSL-1/lib" } },
+        "OpenSSL-3": { "source": "./store/OpenSSL-3.1.0" },
+        "OpenSSL-1": { "source": "./store/OpenSSL-1.1.1" },
+        "Json": { "source": "./store/json.luau" },
+        "JsonWithoutExtension": { "source": "./store/json" },
+        "Missing": { "source": "./store/missing" },
+        "Root": { "source": "./store/root" }
+    },
+    "aliases": {
+        "ServiceA": "@mounts/ServiceA/src",
+        "ServiceB": "@mounts/ServiceB/src",
+        "Database": "@mounts/MySQL-1/src",
+        "Db": "@Database",
+        "Json": "@mounts/Json",
+        "JsonWithoutExtension": "@mounts/JsonWithoutExtension",
+        "Missing": "@mounts/Missing",
+        "Root": "@mounts/Root",
+        "MySQLRoot": "@mounts/MySQL-1/src/..",
+        "AboveRoot": "@mounts/Root/.."
+    }
+}

@@ -9,14 +9,21 @@
 
 #include "lualib.h"
 
-RequireVfs::RequireVfs(CliVfs cliVfs)
+RequireVfs::RequireVfs(MountTable& mountTable)
+    : userlandVfs(mountTable)
+{
+}
+
+RequireVfs::RequireVfs(MountTable& mountTable, CliVfs cliVfs)
     : vfsType(VFSType::Cli)
+    , userlandVfs(mountTable)
     , cliVfs(std::move(cliVfs))
 {
 }
 
-RequireVfs::RequireVfs(BundleVfs bundleVfs)
+RequireVfs::RequireVfs(MountTable& mountTable, BundleVfs bundleVfs)
     : vfsType(VFSType::Bundle)
+    , userlandVfs(mountTable)
     , bundleVfs(std::move(bundleVfs))
 {
 }
@@ -61,10 +68,10 @@ NavigationStatus RequireVfs::reset(lua_State* L, std::string_view requirerChunkn
 
     vfsType = VFSType::Disk;
     if (requirerChunkname == "=stdin")
-        return fileVfs.resetToStdIn();
+        return userlandVfs.resetToStdIn();
 
     if (!requirerChunkname.empty() && requirerChunkname[0] == '@')
-        return fileVfs.resetToPath(std::string(requirerChunkname.substr(1)));
+        return userlandVfs.resetToPath(std::string(requirerChunkname.substr(1)));
 
     return NavigationStatus::NotFound;
 }
@@ -75,7 +82,7 @@ NavigationStatus RequireVfs::jumpToAlias(lua_State* L, std::string_view path)
     switch (vfsType)
     {
     case VFSType::Disk:
-        status = fileVfs.jumpToAlias(std::string(path));
+        status = userlandVfs.jumpToAlias(std::string(path));
         break;
     case VFSType::Std:
         status = stdLibVfs.resetToPath(std::string(path));
@@ -100,27 +107,42 @@ NavigationStatus RequireVfs::jumpToAlias(lua_State* L, std::string_view path)
 
 NavigationStatus RequireVfs::toAliasOverride(lua_State* L, std::string_view aliasUnprefixed)
 {
-    if (aliasUnprefixed == "std")
-    {
-        vfsType = VFSType::Std;
-        return stdLibVfs.resetToPath("@std");
-    }
-    else if (aliasUnprefixed == "lute")
-    {
-        vfsType = VFSType::Lute;
-        return luteVfs.resetToPath("@lute");
-    }
-    else if (aliasUnprefixed == "batteries" && (vfsType == VFSType::Cli || vfsType == VFSType::Std || vfsType == VFSType::Batteries))
-    {
-        vfsType = VFSType::Batteries;
-        return batteriesVfs.resetToPath("@batteries");
-    }
-
-    return NavigationStatus::NotFound;
+    return toBuiltin(aliasUnprefixed, "@" + std::string(aliasUnprefixed));
 }
 
 NavigationStatus RequireVfs::toAliasFallback(lua_State* L, std::string_view aliasUnprefixed)
 {
+    if (vfsType != VFSType::Disk)
+        return NavigationStatus::NotFound;
+
+    AliasFallbackResult result = userlandVfs.toAliasFallback(aliasUnprefixed);
+    if (!result.builtin)
+        return result.status;
+
+    return toBuiltin(result.builtin->alias, result.builtin->path);
+}
+
+NavigationStatus RequireVfs::toBuiltin(std::string_view alias, std::string_view path)
+{
+    if (alias == "std")
+    {
+        vfsType = VFSType::Std;
+        return stdLibVfs.resetToPath(std::string(path));
+    }
+
+    if (alias == "lute")
+    {
+        vfsType = VFSType::Lute;
+        return luteVfs.resetToPath(std::string(path));
+    }
+
+    // @batteries is internal, so only CLI, std and batteries modules can use it.
+    if (alias == "batteries" && (vfsType == VFSType::Cli || vfsType == VFSType::Std || vfsType == VFSType::Batteries))
+    {
+        vfsType = VFSType::Batteries;
+        return batteriesVfs.resetToPath(std::string(path));
+    }
+
     return NavigationStatus::NotFound;
 }
 
@@ -130,7 +152,7 @@ NavigationStatus RequireVfs::toParent(lua_State* L)
     switch (vfsType)
     {
     case VFSType::Disk:
-        status = fileVfs.toParent();
+        status = userlandVfs.toParent();
         break;
     case VFSType::Std:
         status = stdLibVfs.toParent();
@@ -158,7 +180,7 @@ NavigationStatus RequireVfs::toChild(lua_State* L, std::string_view name)
     switch (vfsType)
     {
     case VFSType::Disk:
-        return fileVfs.toChild(std::string(name));
+        return userlandVfs.toChild(std::string(name));
     case VFSType::Std:
         return stdLibVfs.toChild(std::string(name));
     case VFSType::Lute:
@@ -180,7 +202,7 @@ bool RequireVfs::isModulePresent(lua_State* L) const
     switch (vfsType)
     {
     case VFSType::Disk:
-        return fileVfs.isModulePresent();
+        return userlandVfs.isModulePresent();
     case VFSType::Std:
         return stdLibVfs.isModulePresent();
     case VFSType::Lute:
@@ -206,7 +228,7 @@ std::string RequireVfs::getContents(lua_State* L, const std::string& loadname) c
     switch (vfsType)
     {
     case VFSType::Disk:
-        contents = fileVfs.getContents(loadname);
+        contents = userlandVfs.getContents(loadname);
         break;
     case VFSType::Std:
         contents = stdLibVfs.getContents(loadname);
@@ -236,7 +258,7 @@ std::string RequireVfs::getChunkname(lua_State* L) const
     switch (vfsType)
     {
     case VFSType::Disk:
-        chunkname = "@" + fileVfs.getFilePath();
+        chunkname = "@" + userlandVfs.getIdentifier();
         break;
     case VFSType::Std:
         chunkname = "@" + stdLibVfs.getIdentifier();
@@ -265,7 +287,7 @@ std::string RequireVfs::getLoadname(lua_State* L) const
     switch (vfsType)
     {
     case VFSType::Disk:
-        loadname = fileVfs.getAbsoluteFilePath();
+        loadname = userlandVfs.getAbsoluteFilePath();
         break;
     case VFSType::Std:
         loadname = stdLibVfs.getIdentifier();
@@ -294,7 +316,7 @@ std::string RequireVfs::getCacheKey(lua_State* L) const
     switch (vfsType)
     {
     case VFSType::Disk:
-        cacheKey = fileVfs.getAbsoluteFilePath();
+        cacheKey = userlandVfs.getCacheKey();
         break;
     case VFSType::Std:
         cacheKey = stdLibVfs.getIdentifier();
@@ -323,7 +345,7 @@ ConfigStatus RequireVfs::getConfigStatus(lua_State* L) const
     switch (vfsType)
     {
     case VFSType::Disk:
-        status = fileVfs.getConfigStatus();
+        status = userlandVfs.getConfigStatus();
         break;
     case VFSType::Std:
         status = stdLibVfs.getConfigStatus();
@@ -352,7 +374,7 @@ std::string RequireVfs::getConfig(lua_State* L) const
     switch (vfsType)
     {
     case VFSType::Disk:
-        configContents = fileVfs.getConfig();
+        configContents = userlandVfs.getConfig();
         break;
     case VFSType::Std:
         configContents = stdLibVfs.getConfig();
