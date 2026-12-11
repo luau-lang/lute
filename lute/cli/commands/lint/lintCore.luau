@@ -310,6 +310,8 @@ function lintCore.mergeConfigs(
 ): internalTypes.ResolvedFileConfig
 	-- deep clone base; merge base with override (we don't want to effect the base table)
 	local clonedBase: internalTypes.ResolvedFileConfig = tableext.deepClone(base :: any)
+	-- Rules are compared by identity, so keep the rule objects themselves
+	clonedBase.rules = table.clone(base.rules)
 
 	tableext.combine<<string, unknown>>(clonedBase.globals, override.globals or {})
 	clonedBase.ignoreData = mergeIgnoreData(clonedBase.ignoreData, override.ignoreData)
@@ -325,7 +327,11 @@ function lintCore.mergeConfigs(
 			tableext.combine(baseRuleConfig :: any, overrideRuleConfig :: any)
 		end
 	end
-	tableext.extend(clonedBase.rules, override.rules)
+	for _, rule in override.rules do
+		if not table.find(clonedBase.rules, rule) then
+			table.insert(clonedBase.rules, rule)
+		end
+	end
 
 	return clonedBase
 end
@@ -391,7 +397,12 @@ function lintCore.lintFile(
 	end
 
 	local resolvedRules = table.clone(lintRules)
-	tableext.extend(resolvedRules, resolvedConfig.rules)
+	-- An override may list a rule that already runs everywhere, e.g. by extending a preset the top level extends
+	for _, rule in resolvedConfig.rules do
+		if not table.find(resolvedRules, rule) then
+			table.insert(resolvedRules, rule)
+		end
+	end
 	resolvedConfig.rules = resolvedRules
 	local fileContent = fs.readFileToString(inputFilePath)
 
@@ -566,6 +577,25 @@ function lintCore.initialize(
 			)
 		end
 		registerRule(rule, lintConfig, rootLocation, lintRules, ruleConfigurations, ruleIgnoreData)
+	end
+
+	-- rules given as values by overrides may repeat a top-level or other override's rule, but not reuse its name
+	const declaredRules = table.clone(lintConfig.ruleSources)
+	for _, rule in lintRules do
+		if declaredRules[rule.name] == nil then
+			declaredRules[rule.name] = { rule = rule, source = "a default, --rules or rulepaths rule" }
+		end
+	end
+	for _, entry in overrides do
+		for ruleName, declared in entry.override.ruleSources do
+			if const existing = declaredRules[ruleName] then
+				if existing.rule ~= declared.rule then
+					error(`rule '{ruleName}' is defined by both {existing.source} and {declared.source}`, 0)
+				end
+			else
+				declaredRules[ruleName] = declared
+			end
+		end
 	end
 
 	local configContextData: internalTypes.GlobalRuleConfigData = {
