@@ -9,12 +9,12 @@
 #include "Luau/FileUtils.h"
 #include "Luau/Frontend.h"
 #include "Luau/LuauConfig.h"
+#include "Luau/VecDeque.h"
 
 #include <algorithm>
 #include <condition_variable>
 #include <functional>
 #include <mutex>
-#include <queue>
 #include <thread>
 
 static void report(const char* name, const Luau::Location& loc, const char* type, const char* message, LuteReporter& reporter)
@@ -300,10 +300,10 @@ static int loadTypeDefinitions(Luau::Frontend& frontend, LuteReporter& reporter,
 
 struct TaskScheduler
 {
-    explicit TaskScheduler(unsigned threadCount)
+    explicit TaskScheduler(unsigned int threadCount)
         : threadCount(threadCount)
     {
-        for (unsigned i = 0; i < threadCount; i++)
+        for (unsigned int i = 0; i < threadCount; i++)
         {
             workers.emplace_back(
                 [this]
@@ -316,7 +316,7 @@ struct TaskScheduler
 
     ~TaskScheduler()
     {
-        for (unsigned i = 0; i < threadCount; i++)
+        for (unsigned int i = 0; i < threadCount; i++)
             push({});
 
         for (std::thread& worker : workers)
@@ -338,8 +338,8 @@ struct TaskScheduler
             }
         );
 
-        std::function<void()> task = tasks.front();
-        tasks.pop();
+        std::function<void()> task = std::move(tasks.front());
+        tasks.pop_front();
         return task;
     }
 
@@ -347,13 +347,13 @@ struct TaskScheduler
     {
         {
             std::unique_lock guard(mtx);
-            tasks.push(std::move(task));
+            tasks.emplace_back(std::move(task));
         }
 
         cv.notify_one();
     }
 
-    static unsigned getThreadCount()
+    static unsigned int getThreadCount()
     {
         return std::max(std::thread::hardware_concurrency(), 1u);
     }
@@ -365,18 +365,18 @@ private:
             task();
     }
 
-    unsigned threadCount = 1;
+    unsigned int threadCount = 1;
     std::mutex mtx;
     std::condition_variable cv;
     std::vector<std::thread> workers;
-    std::queue<std::function<void()>> tasks;
+    Luau::VecDeque<std::function<void()>> tasks;
 };
 
 int typecheck(
     const std::vector<std::string>& sourceFilesInput,
     LuteReporter& reporter,
     std::optional<std::string> configPathOverride,
-    std::optional<unsigned> threadCount
+    std::optional<unsigned int> threadCount
 )
 {
     std::vector<std::string> sourceFiles = processSourceFiles(sourceFilesInput);
@@ -411,7 +411,7 @@ int typecheck(
     std::vector<Luau::ModuleName> checkedModules;
     try
     {
-        TaskScheduler scheduler(threadCount.value_or(std::min(TaskScheduler::getThreadCount(), 8u)));
+        TaskScheduler scheduler{threadCount.value_or(std::min(TaskScheduler::getThreadCount(), 8u))};
 
         checkedModules = frontend.checkQueuedModules(
             std::nullopt,

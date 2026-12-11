@@ -25,12 +25,14 @@
 #include "lua.h"
 #include "lualib.h"
 
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -480,7 +482,7 @@ int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness
 int handleCheckCommand(int argc, char** argv, int argOffset, LuteReporter& reporter)
 {
     std::vector<std::string> files;
-    std::optional<unsigned> threadCount;
+    std::optional<unsigned int> threadCount;
 
     for (int i = argOffset; i < argc; ++i)
     {
@@ -493,17 +495,18 @@ int handleCheckCommand(int argc, char** argv, int argOffset, LuteReporter& repor
         }
         else if (strncmp(currentArg, "-j", 2) == 0)
         {
-            char* end = nullptr;
-            long value = strtol(currentArg + 2, &end, 10);
+            std::string_view text = currentArg + 2;
+            unsigned int value = 0;
+            auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
 
-            if (end == currentArg + 2 || *end != '\0' || value <= 0)
+            if (ec != std::errc{} || end != text.data() + text.size() || value == 0)
             {
                 reporter.formatError("Error: '%s' expects a positive thread count, such as -j4.", currentArg);
                 reporter.reportOutput(CHECK_HELP_STRING);
                 return 1;
             }
 
-            threadCount = unsigned(value);
+            threadCount = value;
         }
         else if (currentArg[0] == '-')
         {
