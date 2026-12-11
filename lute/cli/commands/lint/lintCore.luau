@@ -1,4 +1,4 @@
-local compose = require("./compose")
+const compose = require("./compose")
 local configUtils = require("./configutils")
 local fs = require("@std/fs")
 local internalTypes = require("./internaltypes")
@@ -17,8 +17,11 @@ local DEFAULT_RULES = {
 	"divide_by_zero",
 	"duplicate_keys",
 	"empty_if_block",
+	"empty_loop",
 	"global_function_in_scope",
+	"ifs_same_cond",
 	"parenthesized_conditions",
+	"suspicious_reverse_loop",
 	"unused_variable",
 }
 
@@ -53,7 +56,7 @@ end
 
 local function registerRule(
 	rule: types.LintRule,
-	config: internalTypes.LintConfig,
+	config: internalTypes.ComposedConfig,
 	rootLocation: string,
 	rules: { types.LintRule },
 	ruleConfigs: internalTypes.RuleConfigurations,
@@ -65,8 +68,8 @@ local function registerRule(
 		then config.ruleconfigs[rule.name] or {}
 		else {}
 	ruleConfigs[rule.name] = ruleConfig
-	if ruleConfig.ignores ~= nil then
-		ruleIgnores[rule.name] = parseIgnores.parseIgnoreContents(rootLocation, ruleConfig.ignores)
+	if const ignores = ruleConfig.ignores then
+		ruleIgnores[rule.name] = parseIgnores.parseIgnoreContents(rootLocation, ignores)
 	end
 	if ruleConfig.off then
 		if offRules[rule.name] == nil then
@@ -80,7 +83,7 @@ end
 
 local function loadLintRules(
 	path: string,
-	config: internalTypes.LintConfig,
+	config: internalTypes.ComposedConfig,
 	rootLocation: string,
 	loadErrors: { string },
 	offRules: { [string]: types.LintRule }
@@ -98,8 +101,7 @@ local function loadLintRules(
 			local currentPathObj = pathLib.parse(currentPath)
 			local initPath = pathLib.format(pathLib.join(currentPathObj, "init.luau"))
 			if fs.exists(initPath) then
-				local rule = loadLintRule(initPath, loadErrors)
-				if rule then
+				if const rule = loadLintRule(initPath, loadErrors) then
 					registerRule(rule, config, rootLocation, rules, ruleConfigs, ruleIgnores, offRules)
 				end
 			else
@@ -110,8 +112,7 @@ local function loadLintRules(
 				tableext.extend(queue, childPaths)
 			end
 		elseif pathLib.extname(currentPath) == ".luau" then
-			local rule = loadLintRule(currentPath, loadErrors)
-			if rule then
+			if const rule = loadLintRule(currentPath, loadErrors) then
 				registerRule(rule, config, rootLocation, rules, ruleConfigs, ruleIgnores, offRules)
 			end
 		end
@@ -121,7 +122,7 @@ local function loadLintRules(
 end
 
 local function loadDefaultRules(
-	config: internalTypes.LintConfig,
+	config: internalTypes.ComposedConfig,
 	rootLocation: string,
 	offRules: { [string]: types.LintRule }
 ): ({ types.LintRule }, internalTypes.RuleConfigurations, internalTypes.RuleIgnores)
@@ -180,13 +181,13 @@ end
 local lintCore = {}
 
 -- Loads the config at `configPath` and flattens everything it extends
-function lintCore.loadConfig(configPath: pathLib.Pathlike, VERBOSE: boolean): compose.ComposedConfig
+function lintCore.loadConfig(configPath: pathLib.Pathlike, VERBOSE: boolean): internalTypes.ComposedConfig
 	if not fs.exists(configPath) then
 		return compose.compose({}, "config", nil)
 	end
 
-	local absolutePath = pathLib.format(pathLib.resolve(configPath))
-	local success, loadedConfig = pcall(luau.loadModule, absolutePath, nil)
+	const absolutePath = pathLib.format(pathLib.resolve(configPath))
+	const success, loadedConfig = pcall(luau.loadModule, absolutePath, nil)
 	if not success then
 		error(`Error loading lint config '{absolutePath}':\n{loadedConfig}`, 0)
 	end
@@ -194,7 +195,7 @@ function lintCore.loadConfig(configPath: pathLib.Pathlike, VERBOSE: boolean): co
 		print(`Loaded lint config '{absolutePath}'`)
 	end
 
-	local lintConfig = configUtils.extractConfig(loadedConfig, absolutePath)
+	const lintConfig = configUtils.extractConfig(loadedConfig, absolutePath)
 	return compose.compose(lintConfig, pathLib.basename(absolutePath) or "config", absolutePath)
 end
 
@@ -217,14 +218,14 @@ local function mergeIgnoreData(
 end
 
 type FlatOverride = {
-	override: internalTypes.LintConfigOverride,
+	override: internalTypes.ComposedOverride,
 	-- paths of every enclosing override; the file must match one glob from each
 	within: { { string } },
 }
 
 -- Lists each override followed by the overrides nested in it, so nested overrides merge after their parent
 local function flattenOverrides(
-	overrides: internalTypes.LintConfigOverrides,
+	overrides: { internalTypes.ComposedOverride },
 	within: { { string } },
 	flattened: { FlatOverride }
 )
@@ -271,7 +272,7 @@ function lintCore.lintString(
 		end
 
 		local ruleConfig = configData.ruleConfigs[rule.name]
-		-- Rules turned off in the top-level config are never registered, but an override can still turn one off
+		-- Rules turned off in the top-level config are never registered, but an override can also turn one off
 		if ruleConfig.off then
 			continue
 		end
@@ -355,16 +356,19 @@ function lintCore.resolveFileConfig(
 		rules = {},
 	}
 
-	local filePath = pathLib.format(file)
 	local isDirectory = fs.type(file) == "dir"
-	local function matchesGlob(glob: parseIgnores.Glob): boolean
-		return parseIgnores.matchesGlob(glob, filePath, isDirectory)
-	end
-	local function matchesAny(globs: { parseIgnores.Glob }): boolean
-		return tableext.any(globs, matchesGlob)
-	end
+	local absolutePath = pathLib.resolve(file)
 
 	for _, override in configData.overrides do
+		-- Like ignores, override paths are relative to the directory of the config that declares them
+		local relativePath = pathLib.format(pathLib.relative(override.location, absolutePath))
+		local function matchesGlob(glob: parseIgnores.Glob): boolean
+			return parseIgnores.matchesGlob(glob, relativePath, isDirectory)
+		end
+		local function matchesAny(globs: { parseIgnores.Glob }): boolean
+			return tableext.any(globs, matchesGlob)
+		end
+
 		if matchesAny(override.paths) and tableext.all(override.within, matchesAny) then
 			resolvedConfigData = lintCore.mergeConfigs(resolvedConfigData, override)
 		end
@@ -455,13 +459,13 @@ function lintCore.initialize(
 		then pathLib.format(pathLib.resolve(pathLib.dirname(configPath)))
 		else pathLib.format(process.cwd())
 
-	local lintConfig = lintCore.loadConfig(configPath, VERBOSE)
+	const lintConfig = lintCore.loadConfig(configPath, VERBOSE)
 
 	local lintRules: { types.LintRule } = {}
 	local ruleConfigurations: internalTypes.RuleConfigurations = {}
 	local ruleIgnoreData: internalTypes.RuleIgnores = {}
 	local loadErrors: { string } = {}
-	local offRules: { [string]: types.LintRule } = {}
+	const offRules: { [string]: types.LintRule } = {}
 
 	local globalIgnores = if lintConfig.ignores ~= nil then lintConfig.ignores else {}
 	local globalIgnoreData = parseIgnores.parseIgnoreContents(rootLocation, globalIgnores)
@@ -520,6 +524,7 @@ function lintCore.initialize(
 		end
 
 		local resolvedOverride: internalTypes.ResolvedOverride = {
+			location = rootLocation,
 			paths = globPaths,
 			within = withinGlobs,
 			rules = overrideRules,
@@ -564,14 +569,14 @@ function lintCore.initialize(
 	end
 
 	-- rules given as values by the config and the configs it extends
-	local loadedRuleNames: { [string]: boolean } = {}
+	const loadedRuleNames: { [string]: boolean } = {}
 	for _, rule in lintRules do
 		loadedRuleNames[rule.name] = true
 	end
 	for _, rule in lintConfig.rules or {} do
 		if loadedRuleNames[rule.name] then
 			error(
-				`rule '{rule.name}' is defined by both {lintConfig.ruleSources[rule]} and a default, --rules or rulepaths rule`,
+				`rule '{rule.name}' is defined by both {lintConfig.ruleSources[rule.name].source} and a default, --rules or rulepaths rule`,
 				0
 			)
 		end
@@ -579,16 +584,19 @@ function lintCore.initialize(
 	end
 
 	-- an override setting `off = false` turns a rule that's off at the top level back on for its files
-	local activeRuleNames: { [string]: boolean } = {}
+	const activeRuleNames: { [string]: boolean } = {}
 	for _, rule in lintRules do
 		activeRuleNames[rule.name] = true
 	end
 	for index, entry in overrides do
-		local overrideRules = resolvedOverrides[index].rules
-		for ruleName, ruleConfig in entry.override.ruleconfigs or {} do
-			local rule = offRules[ruleName]
-			if ruleConfig.off == false and rule ~= nil and not activeRuleNames[ruleName] then
-				if not table.find(overrideRules, rule) then
+		const overrideRules = resolvedOverrides[index].rules
+		for ruleName, ruleConfig in entry.override.ruleconfigs do
+			if const rule = offRules[ruleName] then
+				if
+					ruleConfig.off == false
+					and not activeRuleNames[ruleName]
+					and not table.find(overrideRules, rule)
+				then
 					table.insert(overrideRules, rule)
 				end
 			end
