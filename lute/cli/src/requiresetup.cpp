@@ -3,10 +3,10 @@
 #include "lute/bundlevfs.h"
 #include "lute/clivfs.h"
 #include "lute/packagerequirevfs.h"
+#include "lute/packagevfs.h"
 #include "lute/require.h"
 #include "lute/requirevfs.h"
 #include "lute/runtime.h"
-#include "lute/userlandvfs.h"
 
 #include "Luau/CodeGen.h"
 #include "Luau/Require.h"

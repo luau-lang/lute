@@ -138,6 +138,18 @@ if (LUTE_ENABLE_SANITIZERS AND NOT MSVC)
     target_compile_options(crypto PRIVATE -Wno-frame-larger-than)
 endif()
 
+# GCC diagnoses BoringSSL's memcpy wrappers with -Wstringop-overflow in
+# optimized ASan/UBSan builds. Keep the warning visible without making it fatal.
+if (LUTE_ENABLE_SANITIZERS AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    foreach(_bssl_target crypto fipsmodule)
+        if (TARGET ${_bssl_target})
+            target_compile_options(${_bssl_target} PRIVATE
+                "$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CONFIG:Debug>>>:-Wno-error=stringop-overflow>"
+            )
+        endif()
+    endforeach()
+endif()
+
 # BoringSSL's _HAS_EXCEPTIONS=0 changes MSVC STL vtables; under /LTCG this
 # trips C4743, which BoringSSL's /WX escalates to LNK1257. Keep it out of LTCG.
 if (MSVC AND LUTE_OPTIMIZE_SIZE AND NOT LUTE_ENABLE_SANITIZERS AND LUTE_IPO_SUPPORTED)
@@ -162,6 +174,9 @@ SET(CURL_ZSTD OFF CACHE STRING "Disable ZSTD" FORCE)
 set(CURL_BROTLI OFF CACHE STRING "Disable brotli support" FORCE)
 set(CURL_ENABLE_SSL ON)
 set(CURL_USE_OPENSSL ON)
+# system_ca.cpp resolves the CA store at runtime; do not bake build-host paths into libcurl.
+set(CURL_CA_BUNDLE "none" CACHE STRING "" FORCE)
+set(CURL_CA_PATH "none" CACHE STRING "" FORCE)
 set(BUILD_EXAMPLES OFF)
 set(BUILD_CURL_EXE OFF)
 set(BUILD_SHARED_LIBS OFF)

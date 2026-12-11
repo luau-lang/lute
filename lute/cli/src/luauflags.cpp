@@ -95,17 +95,17 @@ void setAllLuauFlags(bool state)
 
 void applyOverride(std::string_view name, std::string_view value, LuteReporter& reporter)
 {
-    if (Luau::FValue<bool>* flag = findFlag<bool>(name))
+    if (Luau::FValue<bool>* boolFlag = findFlag<bool>(name))
     {
         if (const std::optional<bool> state = parseBool(value))
-            flag->value = *state;
+            boolFlag->value = *state;
         else
             reporter.reportError("Warning: flag '" + std::string(name) + "' expects true or false, got '" + std::string(value) + "'.");
     }
-    else if (Luau::FValue<int>* flag = findFlag<int>(name))
+    else if (Luau::FValue<int>* intFlag = findFlag<int>(name))
     {
         if (const std::optional<int> number = parseInt(value))
-            flag->value = *number;
+            intFlag->value = *number;
         else
             reporter.reportError("Warning: flag '" + std::string(name) + "' expects an integer, got '" + std::string(value) + "'.");
     }
@@ -133,6 +133,8 @@ void setLuauFlags()
 
     // Individual flags can be overridden here as needed, e.g.:
     // setLuauFlag("LuauSomeFlagThatCausedARegression", false);
+    // Remove when we bump to 750
+    setLuauFlag("LuauErrorSuppressionIncludedInGenerics", false);
 }
 
 void applyLuauFlagOverrides(std::string_view list, LuteReporter& reporter)

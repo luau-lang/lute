@@ -91,3 +91,31 @@ TEST_CASE_FIXTURE(LuteFixture, "typecheck_empty_definitions_succeeds")
     auto result = typecheck({testFilePath}, getReporter(), configPath);
     CHECK(result == 0);
 }
+
+TEST_CASE_FIXTURE(LuteFixture, "typecheck_reports_errors_from_modules_with_shared_dependency")
+{
+    std::string luteProjectRoot = getLuteProjectRootAbsolute();
+    std::string firstPath = joinPaths(luteProjectRoot, "tests/src/typecheck/shared_dependency/first.luau");
+    std::string secondPath = joinPaths(luteProjectRoot, "tests/src/typecheck/shared_dependency/second.luau");
+
+    auto result = typecheck({firstPath, secondPath}, getReporter(), std::nullopt, 4);
+    CHECK(result == 1);
+
+    const std::vector<std::string>& outputs = getReporter().getOutputs();
+    REQUIRE(outputs.size() == 2);
+    CHECK(outputs[0].find("first.luau:4:") != std::string::npos);
+    CHECK(outputs[1].find("second.luau:4:") != std::string::npos);
+}
+
+TEST_CASE_FIXTURE(LuteFixture, "typecheck_reports_imported_type_in_error")
+{
+    std::string luteProjectRoot = getLuteProjectRootAbsolute();
+    std::string testFilePath = joinPaths(luteProjectRoot, "tests/src/typecheck/imported_type_error/user_code.luau");
+
+    auto result = typecheck({testFilePath}, getReporter());
+    CHECK(result == 1);
+
+    const std::vector<std::string>& outputs = getReporter().getOutputs();
+    REQUIRE(outputs.size() == 1);
+    CHECK(outputs[0].find("user_code.luau:4:9-13: (W0) TypeError: Expected this to be 'string', but got 'Point'") != std::string::npos);
+}

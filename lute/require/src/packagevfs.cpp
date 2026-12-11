@@ -1,12 +1,12 @@
-#include "lute/userlandvfs.h"
+#include "lute/packagevfs.h"
 
 #include "lute/common.h"
+#include "lute/fileutils.h"
+#include "lute/filevfs.h"
 #include "lute/modulepath.h"
 
 #include "Luau/Common.h"
-#include "Luau/Config.h"
 #include "Luau/FileUtils.h"
-#include "Luau/LuauConfig.h"
 
 #include <optional>
 #include <string>
@@ -15,21 +15,9 @@
 namespace Package
 {
 
-std::optional<Subtree> Subtree::create(Info info)
+std::optional<Subtree> Subtree::create(Info info, const std::string& pathInRoot)
 {
-    std::string_view entryFile = info.entryFile;
-    if (entryFile.rfind(info.rootDirectory, 0) != 0)
-        return std::nullopt;
-
-    if (entryFile.size() <= info.rootDirectory.size())
-        return std::nullopt;
-
-    if (entryFile[info.rootDirectory.size()] != '/' && entryFile[info.rootDirectory.size()] != '\\')
-        return std::nullopt;
-
-    std::string entryFileWithoutRoot = info.entryFile.substr(info.rootDirectory.size() + 1);
-
-    std::optional<ModulePath> currentModulePath = ModulePath::create(info.rootDirectory, entryFileWithoutRoot, isFile, isDirectory);
+    std::optional<ModulePath> currentModulePath = ModulePath::create(info.rootDirectory, pathInRoot, Lute::isFile, Lute::isDirectory);
     if (!currentModulePath)
         return std::nullopt;
 
@@ -54,30 +42,12 @@ NavigationStatus Subtree::toChild(const std::string& name)
 
 ConfigStatus Subtree::getConfigStatus() const
 {
-    bool luaurcExists = isFile(currentModulePath.getPotentialConfigPath(Luau::kConfigName));
-    bool luauConfigExists = isFile(currentModulePath.getPotentialConfigPath(Luau::kLuauConfigName));
-
-    if (luaurcExists && luauConfigExists)
-        return ConfigStatus::Ambiguous;
-    else if (luauConfigExists)
-        return ConfigStatus::PresentLuau;
-    else if (luaurcExists)
-        return ConfigStatus::PresentJson;
-
-    return ConfigStatus::Absent;
+    return getModuleConfigStatus(currentModulePath);
 }
 
 std::optional<std::string> Subtree::getConfig() const
 {
-    ConfigStatus status = getConfigStatus();
-    LUTE_ASSERT(status == ConfigStatus::PresentJson || status == ConfigStatus::PresentLuau);
-
-    if (status == ConfigStatus::PresentJson)
-        return readFile(currentModulePath.getPotentialConfigPath(Luau::kConfigName));
-    else if (status == ConfigStatus::PresentLuau)
-        return readFile(currentModulePath.getPotentialConfigPath(Luau::kLuauConfigName));
-
-    LUTE_UNREACHABLE();
+    return getModuleConfig(currentModulePath);
 }
 
 bool Subtree::isModulePresent() const
@@ -86,7 +56,7 @@ bool Subtree::isModulePresent() const
     if (result.status != NavigationStatus::Success)
         return false;
 
-    return isFile(result.realPath);
+    return Lute::isFile(result.realPath);
 }
 
 std::string Subtree::getCurrentPath() const
@@ -158,7 +128,7 @@ const Identifier* UserlandVfs::findOwningDependency(const std::string& path) con
 NavigationStatus UserlandVfs::resetToPath(const std::string& path)
 {
     if (const Identifier* owner = findOwningDependency(path))
-        return jumpToDependencySubtree(*owner);
+        return jumpToDependencySubtree(*owner, path);
 
     currentSubtree = std::nullopt;
     vfsType = VFSType::Disk;
@@ -169,7 +139,7 @@ NavigationStatus UserlandVfs::resetToPath(const std::string& path)
 NavigationStatus UserlandVfs::jumpToAlias(const std::string& path)
 {
     if (const Identifier* owner = findOwningDependency(path))
-        return jumpToDependencySubtree(*owner);
+        return jumpToDependencySubtree(*owner, path);
 
     currentSubtree = std::nullopt;
     vfsType = VFSType::Disk;
@@ -199,13 +169,22 @@ NavigationStatus UserlandVfs::toAliasFallback(std::string_view aliasUnprefixed)
     return NavigationStatus::NotFound;
 }
 
-NavigationStatus UserlandVfs::jumpToDependencySubtree(const Identifier& dependency)
+NavigationStatus UserlandVfs::jumpToDependencySubtree(const Identifier& dependency, std::optional<std::string_view> absolutePath)
 {
     Info* info = allDependencies.find(dependency);
     if (!info)
         return NavigationStatus::NotFound;
 
-    std::optional<Subtree> st = Subtree::create(*info);
+    std::string pathInRoot;
+    if (absolutePath)
+    {
+        std::string_view relative = absolutePath->substr(info->rootDirectory.size());
+        if (!relative.empty() && (relative.front() == '/' || relative.front() == '\\'))
+            relative.remove_prefix(1);
+        pathInRoot = relative;
+    }
+
+    std::optional<Subtree> st = Subtree::create(*info, pathInRoot);
     if (!st)
         return NavigationStatus::NotFound;
 

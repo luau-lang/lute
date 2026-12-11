@@ -24,6 +24,7 @@ export default withSidebar(
     useFolderTitleFromIndexFile: true,
     useTitleFromFileHeading: true,
     useTitleFromFrontmatter: true,
+    keepMarkdownSyntaxFromTitle: true,
     hyphenToSpace: true,
     sortMenusByFrontmatterOrder: true,
     frontmatterOrderDefaultValue: 100,
