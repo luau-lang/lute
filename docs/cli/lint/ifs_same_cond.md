@@ -8,6 +8,24 @@ It compares how the conditions are written, so differences in whitespace and com
 
 An `elseif` only runs when every earlier condition was false. If its condition is the same as an earlier one, it is false again and the branch never runs. This is usually a copy and paste mistake, where one of the conditions was meant to be different.
 
+## Turning it off
+
+`ifs_same_cond` reports at `warning` severity. To change the severity, set `severity` in its `ruleconfigs` entry. To turn the rule off, set `off = true`:
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				ifs_same_cond = { off = true },
+			},
+		},
+	},
+}
+```
+
+To leave one statement alone, put `-- lute-lint-ignore(ifs_same_cond)` on the line before it. [Suppression comments](./index.md#suppression-comments) has the other comments.
+
 ## Example violations
 
 `ifs_same_cond` will warn on the following:

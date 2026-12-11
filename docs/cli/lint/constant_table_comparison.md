@@ -10,6 +10,24 @@ This means that when you compare two variables containing tables, Luau will comp
 When you compare to a table literal (i.e. `if x == { a = 3 } then ... end`), Luau will create a new table with a single entry (`a = 3`) in memory and check whether `x` references that table.
 Since the table is newly created (and there wasn't even the chance to reassign `x` to that table) this comparison will always evaluate to `false`.
 
+## Turning it off
+
+`constant_table_comparison` reports at `warning` severity. To change the severity, set `severity` in its `ruleconfigs` entry. To turn the rule off, set `off = true`:
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				constant_table_comparison = { off = true },
+			},
+		},
+	},
+}
+```
+
+To leave one statement alone, put `-- lute-lint-ignore(constant_table_comparison)` on the line before it. [Suppression comments](./index.md#suppression-comments) has the other comments.
+
 ## Example violations
 
 `constant_table_comparison` will warn on the following:
