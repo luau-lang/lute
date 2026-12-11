@@ -2,6 +2,8 @@
 
 This lint rule warns when a non-local `function` declaration appears inside a nested scope (e.g. inside an `if`, `for`, `while`, `do`, or another function body) rather than at the top level of the file.
 
+Only a plain name is reported. `function M.f()` and `function M:f()` assign to a field of a table, not to a global, so they are not reported.
+
 ## Why this is discouraged
 
 A `function foo() end` declaration without the `local` keyword inside a nested scope implicitly creates or assigns to a global variable. This is almost always unintentional and can lead to:
