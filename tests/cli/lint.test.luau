@@ -5893,7 +5893,7 @@ end
 			content = [[
 if local count = #items then
 	print(count)
-elseif local extra = count then
+elseif local extra = other then
 	print(extra)
 end
 local value = if local found = items[1] then found else 0
@@ -5987,6 +5987,24 @@ end
 				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 2 },
 				{ expectedOutput = "violator.luau:29:1-6", count = 1 },
 				{ expectedOutput = "violator.luau:40:1-6", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("preferConstSkipsNonFirstAssignmentTarget", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local kept = 1
+other, kept = 2, 3
+
+local cb = nil
+cb = function() end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.prefer_const,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 0 },
 			},
 		})
 	end)

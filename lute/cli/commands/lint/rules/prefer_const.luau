@@ -109,16 +109,13 @@ const function lint(
 
 	const violations: { lintTypes.LintViolation } = {}
 	for _, keyword in keywords do
-		const suggestedfix = { location = nil :: syntax.Span? }
-		suggestedfix.fix = "const"
-
 		const violation: lintTypes.LintViolation = {
 			lintname = name,
 			location = keyword,
 			message = message,
 			severity = "info",
 			sourcepath = sourcepath,
-			suggestedfix = table.freeze(suggestedfix),
+			suggestedfix = table.freeze({ fix = "const", location = nil }),
 			target = target,
 		}
 		table.insert(violations, violation)

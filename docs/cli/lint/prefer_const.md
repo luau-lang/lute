@@ -2,7 +2,7 @@
 
 This lint rule recommends `const` for `local` bindings that are never reassigned. It is off by default, because `local` is valid Luau.
 
-[Const bindings](https://luau.org/syntax/#const-bindings) work like `local`, but the name cannot be assigned again after initialization. The rule follows that rule: an assignment, a compound assignment, and an assignment nested in another function or `if` all count as writing the name. A type annotation is kept. A multi-assignment can become `const` only when every name in it is never written, because the keyword applies to the whole declaration. `local function` can become `const function`. `if local` in a statement or expression can become `if const`.
+[Const bindings](https://luau.org/syntax/#const-bindings) work like `local`, but the name cannot be assigned again after initialization. The rule counts any write to the name as a reassignment: a plain assignment, a compound assignment such as `+=`, or `function name()`, including writes inside nested functions and blocks. A type annotation is kept. A declaration with several names, such as `local a, b = 1, 2`, can become `const` only when none of its names are written, because the keyword applies to the whole declaration. `local function` can become `const function`. `if local` in a statement or expression can become `if const`.
 
 A declaration with no initializer is left alone, because `const` has to be initialized. Numeric `for` and generic `for` variables are not `local` declarations. `const` is a contextual keyword, so a variable named `const` is still valid: `local const = 42` can become `const const = 42`.
 
