@@ -1,5 +1,6 @@
 // Tests for configuration resolver inheritance and ambiguity.
 #include "lute/configresolver.h"
+
 #include "lute/mounttable.h"
 
 #include "Luau/FileUtils.h"
