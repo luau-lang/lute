@@ -20,12 +20,13 @@ local function writePackageManifest(packageDirectory: path.Path, contents: strin
 end
 
 local function buildArtifact(packageDirectory: path.Path, sourceManifestPath: path.Path, options: any?): buffer
-	return publishArtifact.build(
-		path.format(packageDirectory),
-		path.format(sourceManifestPath),
-		generatedManifest,
-		options
-	)
+	local files = publishArtifact.collect(path.format(packageDirectory), path.format(sourceManifestPath), options)
+	return publishArtifact.build(path.format(packageDirectory), generatedManifest, files, options)
+end
+
+local function listArtifact(packageDirectory: path.Path, sourceManifestPath: path.Path, options: any?): { string }
+	local files = publishArtifact.collect(path.format(packageDirectory), path.format(sourceManifestPath), options)
+	return publishArtifact.list(path.format(packageDirectory), files, options)
 end
 
 local function readEntry(reader: unzip.ZipReader, name: string): string
@@ -103,11 +104,44 @@ test.suite("Publish artifact", function(suite)
 		writeFile(path.join(packageDirectory, "README.md"), "published\n")
 		writeFile(path.join(packageDirectory, "src", "init.luau"), 'return "published"\n')
 
-		local files = publishArtifact.list(path.format(packageDirectory), path.format(sourceManifestPath), {
+		local files = listArtifact(packageDirectory, sourceManifestPath, {
 			files = { "*.luau" },
 		})
 
 		assert.eq(files, { "PUBLISHED_README.md", "pkg.luau", "src/init.luau" })
+	end)
+
+	suite:case("validatesExportTargetsAgainstThePublishedFiles", function(assert)
+		local packageDirectory = path.join(workingDirectory, "package")
+		fs.createDirectory(packageDirectory)
+		local sourceManifestPath = writePackageManifest(packageDirectory)
+		writeFile(path.join(packageDirectory, "file.luau"), "return 'file'\n")
+		writeFile(path.join(packageDirectory, "directory", "init.luau"), "return 'directory'\n")
+
+		local function validateExports(exports: { [string]: string }, options: publishArtifact.BuildOptions?)
+			local files =
+				publishArtifact.collect(path.format(packageDirectory), path.format(sourceManifestPath), options)
+			publishArtifact.validateCollectedExports(exports, files)
+		end
+
+		validateExports({
+			File = "file",
+			Directory = "directory",
+		})
+
+		assert.throwsWith("Export 'Missing' must resolve to exactly one published module: missing", function()
+			validateExports({ Missing = "missing" })
+		end)
+
+		writeFile(path.join(packageDirectory, "ambiguous.luau"), "return 'file'\n")
+		writeFile(path.join(packageDirectory, "ambiguous", "init.luau"), "return 'directory'\n")
+		assert.throwsWith("Export 'Ambiguous' must resolve to exactly one published module: ambiguous", function()
+			validateExports({ Ambiguous = "ambiguous" })
+		end)
+
+		assert.throwsWith("Export 'Excluded' must resolve to exactly one published module: file", function()
+			validateExports({ Excluded = "file" }, { files = { "directory/" } })
+		end)
 	end)
 
 	suite:case("copiesTheReadmeToThePublishedReadmeEntryEvenWhenExcluded", function(assert)
@@ -126,7 +160,7 @@ test.suite("Publish artifact", function(suite)
 		local reader = unzip.load(artifact)
 		assert.eq(readEntry(reader, "PUBLISHED_README.md"), "overview\n")
 		assert.that(reader:findEntry("docs/overview.md") == nil)
-		assert.eq(publishArtifact.list(path.format(packageDirectory), path.format(sourceManifestPath), options), {
+		assert.eq(listArtifact(packageDirectory, sourceManifestPath, options), {
 			"PUBLISHED_README.md",
 			"init.luau",
 			"pkg.luau",

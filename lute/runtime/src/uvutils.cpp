@@ -36,6 +36,22 @@ Luau::Variant<std::string, UvError> getStringFromUv(BufferWriter bufferWriter, s
     return buffer;
 }
 
+std::optional<std::string> getEnvVar(const char* name)
+{
+    std::string value(256, '\0');
+    size_t size = value.size();
+    int err = uv_os_getenv(name, value.data(), &size);
+    if (err == UV_ENOBUFS)
+    {
+        value.resize(size);
+        err = uv_os_getenv(name, value.data(), &size);
+    }
+    if (err != 0)
+        return std::nullopt;
+    value.resize(size);
+    return value;
+}
+
 std::optional<int> getEnvironmentVariables(std::map<std::string, std::string>& map)
 {
     uv_env_item_t* currentEnvItems;
