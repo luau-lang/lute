@@ -153,8 +153,9 @@ TEST_CASE("mounts_parse_identifier_with_a_path")
     std::optional<MountIdentifier> identifier = parseMountIdentifier("(12) MySQL/src/init");
     REQUIRE(identifier);
     CHECK_EQ(identifier->id, 12);
-    CHECK_EQ(identifier->key, "MySQL");
-    CHECK_EQ(identifier->path, "src/init");
+    CHECK_EQ(std::string(identifier->key), "MySQL");
+    REQUIRE(identifier->path);
+    CHECK_EQ(std::string(*identifier->path), "src/init");
 }
 
 TEST_CASE("mounts_parse_identifier_without_a_path")
@@ -162,7 +163,7 @@ TEST_CASE("mounts_parse_identifier_without_a_path")
     std::optional<MountIdentifier> identifier = parseMountIdentifier("(3) Json");
     REQUIRE(identifier);
     CHECK_EQ(identifier->id, 3);
-    CHECK_EQ(identifier->key, "Json");
+    CHECK_EQ(std::string(identifier->key), "Json");
     CHECK_FALSE(identifier->path);
 }
 
@@ -170,8 +171,9 @@ TEST_CASE("mounts_parse_identifier_keeps_an_empty_path_after_a_slash")
 {
     std::optional<MountIdentifier> identifier = parseMountIdentifier("(3) Root/");
     REQUIRE(identifier);
-    CHECK_EQ(identifier->key, "Root");
-    CHECK_EQ(identifier->path, "");
+    CHECK_EQ(std::string(identifier->key), "Root");
+    REQUIRE(identifier->path);
+    CHECK_EQ(std::string(*identifier->path), "");
 }
 
 TEST_CASE("mounts_parse_identifier_rejects_malformed_identifiers")
