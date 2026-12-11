@@ -1,9 +1,9 @@
 #include "lute/resolvemodule.h"
 
 #include "lute/batteriesvfs.h"
-#include "lute/filevfs.h"
 #include "lute/lutevfs.h"
 #include "lute/modulepath.h"
+#include "lute/runtime.h"
 #include "lute/stdlibvfs.h"
 #include "lute/userlandvfs.h"
 
@@ -61,10 +61,11 @@ static NC::ConfigStatus convert(ConfigStatus status)
 class FileVfsContext : public Luau::Require::NavigationContext
 {
 public:
-    FileVfsContext(std::string requirerChunkname);
+    FileVfsContext(MountTable& mountTable, std::string requirerChunkname);
 
     NavigateResult resetToRequirer() override;
     NavigateResult jumpToAlias(const std::string& path) override;
+    NavigateResult toAliasFallback(const std::string& aliasUnprefixed) override;
 
     NavigateResult toParent() override;
     NavigateResult toChild(const std::string& component) override;
@@ -74,12 +75,13 @@ public:
     ConfigBehavior getConfigBehavior() const override;
     std::optional<std::string> getConfig() const override;
 
-    FileVfs vfs;
+    UserlandVfs vfs;
     std::string requirerChunkname;
 };
 
-FileVfsContext::FileVfsContext(std::string requirerChunkname)
-    : requirerChunkname(std::move(requirerChunkname))
+FileVfsContext::FileVfsContext(MountTable& mountTable, std::string requirerChunkname)
+    : vfs(mountTable)
+    , requirerChunkname(std::move(requirerChunkname))
 {
 }
 
@@ -91,6 +93,16 @@ NC::NavigateResult FileVfsContext::resetToRequirer()
 NC::NavigateResult FileVfsContext::jumpToAlias(const std::string& path)
 {
     return convert(vfs.jumpToAlias(path));
+}
+
+NC::NavigateResult FileVfsContext::toAliasFallback(const std::string& aliasUnprefixed)
+{
+    AliasFallbackResult result = vfs.toAliasFallback(aliasUnprefixed);
+    // resolveModule returns a file path, and builtin libraries have none.
+    if (result.builtin)
+        return NC::NavigateResult::NotFound;
+
+    return convert(result.status);
 }
 
 NC::NavigateResult FileVfsContext::toParent()
@@ -351,7 +363,13 @@ void ErrorCapturer::reportError(std::string message)
 }
 
 // Public API
-std::optional<std::string> resolveModule(std::string requirePath, std::string requirerChunkname, std::string* error)
+std::optional<std::string> resolveModule(
+    MountTable& mountTable,
+    std::string requirePath,
+    std::string requirerChunkname,
+    std::string* error,
+    bool* isMounted
+)
 {
     if (requirerChunkname.empty() || requirerChunkname[0] != '@')
     {
@@ -360,7 +378,7 @@ std::optional<std::string> resolveModule(std::string requirePath, std::string re
         return std::nullopt;
     }
 
-    FileVfsContext context{requirerChunkname.substr(1)};
+    FileVfsContext context{mountTable, requirerChunkname.substr(1)};
     ErrorCapturer errorCapturer{};
 
     Luau::Require::Navigator navigator{context, errorCapturer};
@@ -373,8 +391,10 @@ std::optional<std::string> resolveModule(std::string requirePath, std::string re
         return std::nullopt;
     }
 
-    std::string absolutePath = context.vfs.getAbsoluteFilePath();
-    return absolutePath;
+    if (isMounted)
+        *isMounted = context.vfs.isMounted();
+
+    return context.vfs.getAbsoluteFilePath();
 }
 
 std::optional<ResolvedModule> resolveForTypeCheck(MountTable& mountTable, std::string requirePath, std::string requirerChunkname, std::string* error)
@@ -420,7 +440,7 @@ int resolveModule_luau(lua_State* L)
     std::string requirerChunkname = luaL_checkstring(L, 2);
 
     std::string error;
-    std::optional<std::string> absolutePath = resolveModule(requirePath, requirerChunkname, &error);
+    std::optional<std::string> absolutePath = resolveModule(getRuntime(L)->mounts, requirePath, requirerChunkname, &error);
     if (!absolutePath)
         luaL_error(L, "%s", error.c_str());
 

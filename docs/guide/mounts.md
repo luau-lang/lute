@@ -111,4 +111,4 @@ file fails to parse, aliases from it fail, but relative requires still work.
 `lute run` doesn't report problems in `.mounts.json` until a require reaches
 them. Run `lute check` to see every problem in each `.mounts.json` it reads.
 
-`lute compile` and `@std/luau.resolveModule` don't support mounts yet.
+`lute compile` doesn't support mounts yet, and fails when a require uses one.
