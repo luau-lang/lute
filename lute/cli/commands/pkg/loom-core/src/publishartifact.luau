@@ -178,10 +178,28 @@ local function collectReadme(packageDirectory: string, options: BuildOptions?): 
 	}
 end
 
+-- Checks that each export has exactly one matching file among the collected files.
+local function validateCollectedExports(exports: { [string]: string }, files: { CollectedFile })
+	local names: { [string]: boolean } = {}
+	for _, file in files do
+		names[file.name] = true
+	end
+
+	for publicName, target in exports do
+		local matches = 0
+		for _, candidate in { `{target}.luau`, `{target}.lua`, `{target}/init.luau`, `{target}/init.lua` } do
+			if names[candidate] then
+				matches += 1
+			end
+		end
+		assert(matches == 1, `Export '{publicName}' must resolve to exactly one published module: {target}`)
+	end
+end
+
 local function build(
 	packageDirectory: string,
-	sourceManifestPath: string,
 	generatedManifest: string,
+	publishableFiles: { CollectedFile },
 	options: BuildOptions?
 ): buffer
 	local entries: { PublishableFile } = {}
@@ -189,7 +207,7 @@ local function build(
 		contents = buffer.fromstring(generatedManifest),
 		name = PACKAGE_MANIFEST,
 	})
-	for _, file in collectPublishableFiles(packageDirectory, sourceManifestPath, options) do
+	for _, file in publishableFiles do
 		table.insert(entries, {
 			contents = buffer.fromstring(fs.readFileToString(file.path)),
 			name = file.name,
@@ -209,9 +227,9 @@ local function build(
 	return zipWriter.write(entries)
 end
 
-local function list(packageDirectory: string, sourceManifestPath: string, options: BuildOptions?): { string }
+local function list(packageDirectory: string, publishableFiles: { CollectedFile }, options: BuildOptions?): { string }
 	local names = { PACKAGE_MANIFEST }
-	for _, file in collectPublishableFiles(packageDirectory, sourceManifestPath, options) do
+	for _, file in publishableFiles do
 		table.insert(names, file.name)
 	end
 	if collectReadme(packageDirectory, options) ~= nil then
@@ -225,4 +243,5 @@ return table.freeze({
 	build = build,
 	collect = collectPublishableFiles,
 	list = list,
+	validateCollectedExports = validateCollectedExports,
 })

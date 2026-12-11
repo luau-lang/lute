@@ -13,6 +13,7 @@ type PrintVisitor = visitor.Visitor & {
 	cursor: number,
 	replacements: types.Replacements,
 	write: (self: PrintVisitor, str: string) -> (),
+	maybeSeparate: (self: PrintVisitor) -> (),
 	printTrivia: (self: PrintVisitor, trivia: types.Trivia) -> (),
 	printTriviaList: (self: PrintVisitor, trivia: { types.Trivia }) -> (),
 	printToken: (self: PrintVisitor, token: types.CstToken) -> (),
@@ -20,14 +21,29 @@ type PrintVisitor = visitor.Visitor & {
 	printInterpolatedString: (self: PrintVisitor, expr: types.CstExprInterpString) -> (),
 	printReplacement: (self: PrintVisitor, node: types.CstNode, replacement: types.Replacement) -> (),
 	printTableTypeItem: (self: PrintVisitor, node: types.CstTableTypeItem) -> (),
+	ignoreWhitespace: boolean,
+	ignoreComments: boolean,
 }
 local function exhaustiveMatch(value: never): never
 	error(`Unknown value in exhaustive match: {value}`)
 end
 
 local function printTrivia(self: PrintVisitor, trivia: types.Trivia)
-	if trivia.tag == "whitespace" or trivia.tag == "comment" or trivia.tag == "blockcomment" then
-		self:write(trivia.text)
+	if trivia.tag == "whitespace" then
+		if not self.ignoreWhitespace then
+			self:write(trivia.text)
+		end
+	elseif trivia.tag == "comment" or trivia.tag == "blockcomment" then
+		if self.ignoreComments then
+			return
+		end
+		if self.ignoreWhitespace then
+			self:maybeSeparate()
+			-- A single-line comment would swallow the next token without a newline after it.
+			self:write(if trivia.tag == "comment" then trivia.text .. "\n" else trivia.text)
+		else
+			self:write(trivia.text)
+		end
 	else
 		exhaustiveMatch(trivia.tag)
 	end
@@ -46,6 +62,9 @@ local function printToken(self: PrintVisitor, token: types.CstToken)
 	end
 
 	self:printTriviaList(token.leadingTrivia)
+	if token.text ~= "" then
+		self:maybeSeparate()
+	end
 	self:write(token.text)
 	self:printTriviaList(token.trailingTrivia)
 end
@@ -57,6 +76,7 @@ local function printString(self: PrintVisitor, expr: types.CstExprConstantString
 	end
 
 	self:printTriviaList(expr.value.leadingTrivia)
+	self:maybeSeparate()
 
 	if expr.quoteStyle == "single" then
 		self:write(`'{expr.value.text}'`)
@@ -82,19 +102,13 @@ local function printInterpolatedString(self: PrintVisitor, expr: types.CstExprIn
 
 	for i = 1, #expr.strings do
 		self:printTriviaList(expr.strings[i].leadingTrivia)
-		if i == 1 then
-			self:write("`")
-		else
-			self:write("}")
-		end
-		self:write(expr.strings[i].text)
+		local opening = if i == 1 then "`" else "}"
+		local closing = if i == #expr.strings then "`" else "{"
+		self:maybeSeparate()
+		self:write(opening .. expr.strings[i].text .. closing)
+		self:printTriviaList(expr.strings[i].trailingTrivia)
 
-		if i == #expr.strings then
-			self:write("`")
-			self:printTriviaList(expr.strings[i].trailingTrivia)
-		else
-			self:write("{")
-			self:printTriviaList(expr.strings[i].trailingTrivia)
+		if i < #expr.strings then
 			visitor.visitExpression(expr.expressions[i], self)
 		end
 	end
@@ -114,13 +128,15 @@ local function printTableTypeItem(self: PrintVisitor, node: types.CstTableTypeIt
 		end
 
 		if node.quoteStyle then
-			self:write(if node.quoteStyle == "single" then "'" else '"')
-		end
-
-		printToken(self, node.key)
-
-		if node.quoteStyle then
-			self:write(if node.quoteStyle == "single" then "'" else '"')
+			local quote = if node.quoteStyle == "single" then "'" else '"'
+			self:maybeSeparate()
+			self:write(quote)
+			self:printTriviaList(node.key.leadingTrivia)
+			self:write(node.key.text)
+			self:printTriviaList(node.key.trailingTrivia)
+			self:write(quote)
+		else
+			printToken(self, node.key)
 		end
 
 		if node.indexerClose then
@@ -157,6 +173,16 @@ local function printReplacement(self: PrintVisitor, node: types.CstNode, replace
 	end
 end
 
+local function maybeSeparate(self: PrintVisitor)
+	-- With source whitespace omitted, a token needs a space before it or it joins the previous token.
+	if self.ignoreWhitespace and self.cursor > 0 then
+		local previous = buffer.readu8(self.result, self.cursor - 1)
+		if previous ~= 32 and previous ~= 10 then
+			self:write(" ")
+		end
+	end
+end
+
 local function write(self: PrintVisitor, str: string)
 	local totalSize = self.cursor + #str
 	local bufferSize = buffer.len(self.result)
@@ -175,7 +201,7 @@ local function write(self: PrintVisitor, str: string)
 	self.cursor = totalSize
 end
 
-local function printVisitor(replacements: types.Replacements?)
+local function printVisitor(replacements: types.Replacements?, options: types.PrintOptions?)
 	local result = buffer.create(1024)
 	local cursor = 0
 
@@ -200,6 +226,7 @@ local function printVisitor(replacements: types.Replacements?)
 	printer.cursor = cursor
 	printer.replacements = if replacements ~= nil then replacements else {} :: types.Replacements
 	printer.write = write
+	printer.maybeSeparate = maybeSeparate
 	printer.printTrivia = printTrivia
 	printer.printTriviaList = printTriviaList
 	printer.printToken = printToken
@@ -227,20 +254,30 @@ local function printVisitor(replacements: types.Replacements?)
 		printer:printTableTypeItem(node)
 		return false
 	end
+	printer.ignoreWhitespace = options ~= nil and options.ignoreWhitespace == true
+	printer.ignoreComments = options ~= nil and options.ignoreComments == true
 
 	return printer
 end
 
 --- Returns `node` as source text, optionally applying `replacements` to substitute specific nodes with new text.
-function printerLib.printNode(node: types.CstNode, replacements: types.Replacements?): string
-	local printer = printVisitor(replacements)
+function printerLib.printNode(
+	node: types.CstNode,
+	replacements: types.Replacements?,
+	options: types.PrintOptions?
+): string
+	local printer = printVisitor(replacements, options)
 	visitor.visit(node, printer)
 	return buffer.readstring(printer.result, 0, printer.cursor)
 end
 
 --- Returns an entire parsed file as source text, including the EOF token, optionally applying `replacements`.
-function printerLib.printFile(result: types.CstParseResult, replacements: types.Replacements?): string
-	local printer = printVisitor(replacements)
+function printerLib.printFile(
+	result: types.CstParseResult,
+	replacements: types.Replacements?,
+	options: types.PrintOptions?
+): string
+	local printer = printVisitor(replacements, options)
 	visitor.visitBlock(result.root, printer)
 	visitor.visitToken(result.eof, printer)
 	return buffer.readstring(printer.result, 0, printer.cursor)
