@@ -212,7 +212,10 @@ function fslib.createDirectory(path: Pathlike, options: CreateDirectoryOptions?)
 		for _, part in parts do
 			subdir = pathlib.join(subdir, part)
 			if not fslib.exists(subdir) then
-				fs.mkdir(pathlib.format(subdir))
+				local success, err = pcall(fs.mkdir, pathlib.format(subdir))
+				if not success and not (fslib.exists(subdir) and fslib.type(subdir) == "dir") then
+					error(err, 0)
+				end
 			end
 		end
 	else
