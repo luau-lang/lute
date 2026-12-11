@@ -22,6 +22,10 @@ Display compiled bytecode bundle size and compression statistics.
 
 Print the dependency graph of files that have been included in the bundle.
 
+### `--fflags=<flags>`
+
+Comma-separated list of Luau flags to enable or disable, such as `--fflags=LuauFlag1=true,LuauFlag2=false`.
+
 ### `-h, --help`
 
 Display this usage message.

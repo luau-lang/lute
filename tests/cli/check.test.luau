@@ -28,4 +28,12 @@ test.suite("LuteTypeCheck", function(suite)
 			assert.strContains(result.stderr, "expects a positive thread count")
 		end
 	end)
+
+	suite:case("fflags", function(assert)
+		local testFilePath = path.format(path.join("tests", "src", "staticrequires", "newsolver.luau"))
+
+		local result = process.run({ lutePath, "check", "--fflags=NotARealFlag", testFilePath })
+		assert.eq(result.exitcode, 0)
+		assert.strContains(result.stderr, "unrecognized flag 'NotARealFlag'")
+	end)
 end)

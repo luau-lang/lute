@@ -21,6 +21,7 @@
 #include "Luau/Compiler.h"
 #include "Luau/DenseHash.h"
 #include "Luau/FileUtils.h"
+#include "Luau/Flags.h"
 
 #include "lua.h"
 #include "lualib.h"
@@ -113,6 +114,7 @@ Run Options:
 	--profile               Enable profiling for the script.
 	--profile-output <path> Output file for the profile (default: <datetime>_<filename>.json).
 	--frequency <Hz>        Profiler sampling frequency in Hz (default: 10000).
+	--fflags=<flags>        Comma-separated list of fast flags to enable/disable (--fflags=true,false,LuauFlag1=true,LuauFlag2=false).
 	-h, --help              Display this usage message.
 )";
 
@@ -120,6 +122,8 @@ static const char* PKGRUN_HELP_STRING = R"(Usage: lute pkg run <script.luau> [ar
 
 Run Options:
 	--list        List all available scripts in the nearest .lute folder.
+	--fflags=<flags>
+		Comma-separated list of fast flags to enable/disable (--fflags=true,false,LuauFlag1=true,LuauFlag2=false).
 	-h, --help    Display this usage message.
 )";
 
@@ -128,6 +132,8 @@ static const char* CHECK_HELP_STRING = R"(Usage: lute check <file1.luau> [file2.
 Check Options:
 	-j<N>         Type check with N threads.
 		Defaults to the number of hardware threads, up to 8.
+	--fflags=<flags>
+		Comma-separated list of fast flags to enable/disable (--fflags=true,false,LuauFlag1=true,LuauFlag2=false).
 	-h, --help    Display this usage message.
 )";
 
@@ -138,6 +144,7 @@ Compile Options:
 		Defaults to entry file's base name (with .exe on Windows).
 	--bundle-stats          Display bundle size and compression statistics.
 	--show-require-graph    Print the require dependency graph.
+	--fflags=<flags>        Comma-separated list of fast flags to enable/disable (--fflags=true,false,LuauFlag1=true,LuauFlag2=false).
 	-h, --help              Display this usage message.
 )";
 
@@ -385,6 +392,10 @@ int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness
             profileOpts.frequency = std::stoi(argv[++i]);
             hasProfileFreqArg = true;
         }
+        else if (strncmp(currentArg, "--fflags=", 9) == 0)
+        {
+            setLuauFlags(currentArg + 9);
+        }
         else if (currentArg[0] == '-')
         {
             reporter.formatError("Error: Unrecognized option '%s' for '%s' command.", currentArg, command.c_str());
@@ -493,6 +504,10 @@ int handleCheckCommand(int argc, char** argv, int argOffset, LuteReporter& repor
             reporter.reportOutput(CHECK_HELP_STRING);
             return 0;
         }
+        else if (strncmp(currentArg, "--fflags=", 9) == 0)
+        {
+            setLuauFlags(currentArg + 9);
+        }
         else if (strncmp(currentArg, "-j", 2) == 0)
         {
             std::string_view text = currentArg + 2;
@@ -561,6 +576,8 @@ int handleCompileCommand(int argc, char** argv, int argOffset, LuteReporter& rep
             bundleStats = true;
         else if (strcmp(currentArg, "--show-require-graph") == 0)
             showRequireGraph = true;
+        else if (strncmp(currentArg, "--fflags=", 9) == 0)
+            setLuauFlags(currentArg + 9);
         else if (currentArg[0] == '-')
         {
             reporter.formatError("Error: Unrecognized option '%s' for 'compile' command.", currentArg);

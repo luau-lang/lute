@@ -52,4 +52,16 @@ test.suite("LuteRun", function(suite)
 		)
 		assert.strNotContains(result.stdout, "Hello world")
 	end)
+
+	suite:case("fflags", function(assert)
+		fs.createDirectory(rundir)
+		local helloFilePath = pathlib.join(rundir, "hello.luau")
+		fs.writeStringToFile(helloFilePath, "print('Hello world')")
+
+		local result = process.run({ lutePath, "run", "--fflags=NotARealFlag", pathlib.format(helloFilePath) })
+
+		assert.eq(result.exitcode, 0)
+		assert.strContains(result.stdout, "Hello world")
+		assert.strContains(result.stderr, "unrecognized flag 'NotARealFlag'")
+	end)
 end)
