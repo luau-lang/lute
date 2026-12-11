@@ -53,6 +53,36 @@ function tableext.combine<K, V>(tbl: { [K]: V }, ...: { [K]: V }): { [K]: V }
 	return tbl
 end
 
+local function deepCombineInto(target: { [unknown]: unknown }, source: { [unknown]: unknown })
+	for key, value in source do
+		local existing = target[key]
+		if typeof(value) ~= "table" then
+			target[key] = value
+			continue
+		end
+		local valueTable = value :: { [unknown]: unknown }
+		if typeof(existing) == "table" then
+			local existingTable = existing :: { [unknown]: unknown }
+			if not tableext.isArray(valueTable) and not tableext.isArray(existingTable) then
+				deepCombineInto(existingTable, valueTable)
+				continue
+			end
+		end
+		target[key] = tableext.deepClone(valueTable)
+	end
+end
+
+--- Like `combine`, but when both `tbl` and a later table have a table at the same key, merges them key by key
+--- instead of replacing it. Otherwise the later value replaces the earlier one, as in `combine`: values that
+--- aren't tables, and arrays, including empty tables. Tables taken from the additional tables are deep-cloned,
+--- so later merges never mutate them. Mutates and returns `tbl`.
+function tableext.deepCombine<K, V>(tbl: { [K]: V }, ...: { [K]: V }): { [K]: V }
+	for _, tocombine in { ... } do
+		deepCombineInto(tbl, tocombine)
+	end
+	return tbl
+end
+
 --- Returns an array of all keys in `tbl`. Order is not guaranteed.
 function tableext.keys<K, V>(tbl: { [K]: V }): { K }
 	local keys = {}
@@ -121,6 +151,21 @@ end
 
 -- Functions on array-like tables
 
+--- Returns `true` if the keys of `tbl` are exactly the integers from 1 to the number of entries, with no gaps.
+--- Empty tables are arrays.
+function tableext.isArray<K, V>(tbl: { [K]: V }): boolean
+	-- Distinct positive integer keys, the largest of which is the number of keys, can only be 1 to that number
+	local count, largest = 0, 0
+	for key in tbl do
+		if typeof(key) ~= "number" or key < 1 or key % 1 ~= 0 then
+			return false
+		end
+		count += 1
+		largest = math.max(largest, key)
+	end
+	return largest == count
+end
+
 --- Converts an array into a set-like table where each element maps to `true`.
 @native
 function tableext.toSet<T>(tbl: { T }): { [T]: true }
@@ -155,7 +200,7 @@ function tableext.reverse<T>(tbl: { T }, inplace: boolean?): { T }
 end
 
 --- Returns `true` if `predicate` returns `true` for at least one element of `arr`.
-function tableext.any<T>(arr: { T }, predicate: (T) -> boolean): boolean
+function tableext.any<T>(arr: { read T }, predicate: (T) -> boolean): boolean
 	for _, v in arr do
 		if predicate(v) then
 			return true

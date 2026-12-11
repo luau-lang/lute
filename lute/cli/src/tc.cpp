@@ -47,7 +47,7 @@ static void reportWarning(const char* name, const Luau::LintWarning& warning, Lu
     report(name, warning.location, Luau::LintWarning::getName(warning.code), warning.text.c_str(), reporter);
 }
 
-static bool reportModuleResult(Luau::Frontend& frontend, const Luau::ModuleName& name, bool annotate, LuteReporter& reporter)
+static bool reportModuleResult(Luau::Frontend& frontend, const Luau::ModuleName& name, LuteReporter& reporter)
 {
     std::optional<Luau::CheckResult> cr = frontend.getCheckResult(name, false);
 
@@ -388,11 +388,9 @@ int typecheck(
     }
 
     Luau::Mode mode = Luau::Mode::Strict;
-    bool annotate = true;
     std::string basePath = "";
 
     Luau::FrontendOptions frontendOptions;
-    frontendOptions.retainFullTypeGraphs = annotate;
 
     Luau::LuteTypeCheckModuleResolver fileResolver{reporter};
     Luau::LuteConfigResolver configResolver(mode);
@@ -443,7 +441,7 @@ int typecheck(
     int failed = 0;
 
     for (const Luau::ModuleName& name : checkedModules)
-        failed += !reportModuleResult(frontend, name, annotate, reporter);
+        failed += !reportModuleResult(frontend, name, reporter);
 
     if (!configResolver.configErrors.empty())
     {

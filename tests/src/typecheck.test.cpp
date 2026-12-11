@@ -106,3 +106,16 @@ TEST_CASE_FIXTURE(LuteFixture, "typecheck_reports_errors_from_modules_with_share
     CHECK(outputs[0].find("first.luau:4:") != std::string::npos);
     CHECK(outputs[1].find("second.luau:4:") != std::string::npos);
 }
+
+TEST_CASE_FIXTURE(LuteFixture, "typecheck_reports_imported_type_in_error")
+{
+    std::string luteProjectRoot = getLuteProjectRootAbsolute();
+    std::string testFilePath = joinPaths(luteProjectRoot, "tests/src/typecheck/imported_type_error/user_code.luau");
+
+    auto result = typecheck({testFilePath}, getReporter());
+    CHECK(result == 1);
+
+    const std::vector<std::string>& outputs = getReporter().getOutputs();
+    REQUIRE(outputs.size() == 1);
+    CHECK(outputs[0].find("user_code.luau:4:9-13: (W0) TypeError: Expected this to be 'string', but got 'Point'") != std::string::npos);
+}

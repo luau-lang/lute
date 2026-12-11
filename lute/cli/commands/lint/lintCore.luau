@@ -18,6 +18,7 @@ local DEFAULT_RULES = {
 	"empty_if_block",
 	"empty_loop",
 	"global_function_in_scope",
+	"ifs_same_cond",
 	"parenthesized_conditions",
 	"suspicious_reverse_loop",
 	"unused_variable",
