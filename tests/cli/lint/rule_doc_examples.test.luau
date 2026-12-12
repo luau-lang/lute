@@ -14,8 +14,11 @@ local tmpDir = path.join(system.tmpdir(), `lute-lint-doc-examples-{process.pid()
 
 -- Each `luau` block under "## Example violations" runs through the page's rule, the way a reader would paste it. The
 -- sentence before a block says what to expect. A block shown as code to write instead, or as not reported, must report
--- nothing. A block the rule warns on must report every top-level statement in it.
+-- nothing. A block the rule warns on must report something, and every top-level statement in it except plain
+-- assignments and calls, which a page uses to show how a value is used.
 type Block = { lead: string, code: string, line: number }
+
+local CONTEXT_STATEMENTS = { assign = true, compoundassign = true, expression = true }
 
 local function pageBlocks(source: string): ({ Block }, { Block })
 	local lines = source:split("\n")
@@ -149,7 +152,11 @@ test.suite("lint rule doc examples", function(suite)
 					continue
 				end
 
+				assert.eq(#reported > 0, true, `{at}: the page says this block is reported, but nothing is`)
 				for _, stat in parser.parse(block.code).root.statements do
+					if CONTEXT_STATEMENTS[stat.tag] then
+						continue
+					end
 					local hit = false
 					for _, range in reported do
 						hit = hit or (range.first <= stat.location.endLine and range.last >= stat.location.beginLine)
