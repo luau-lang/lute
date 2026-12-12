@@ -196,6 +196,11 @@ test.suite("lute lint", function(suite)
 
 		assert.eq(result.exitcode, 0)
 		assert.strContains(result.stdout, USAGE)
+		-- `--rules` adds to the default rules rather than replacing them.
+		assert.strContains(
+			result.stdout,
+			"These rules run alongside the default rules, unless --no-default-lints is passed."
+		)
 	end)
 
 	suite:case("luteLintErrorCode0WithNoViolations", function(assert)
