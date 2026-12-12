@@ -1,14 +1,25 @@
 const lintTypes = require("@lint")
 const path = require("@std/path")
+const printer = require("@std/syntax/printer")
 const query = require("@std/syntax/query")
 const syntax = require("@std/syntax")
-const util = require("../util")
+const tableext = require("@std/tableext")
 const utils = require("@std/syntax/utils")
 
 const name = "if_same_then_else"
 const message =
 	"This branch has the same body as an earlier branch of the same `if`. Combine the conditions or change one of the bodies."
 const target = "https://lute.luau.org/cli/lint/if_same_then_else.html"
+
+-- Like `util.containsSyntax`. A rule that is off by default is turned on by copying its file into a project, so it can't
+-- require `../util`.
+const function containsSyntax(nodes: { read syntax.CstNode }, node: syntax.CstNode, commentsCount: boolean?): boolean
+	const options = { ignoreWhitespace = true, ignoreComments = not commentsCount }
+	const printed = printer.printNode(node, nil, options)
+	return tableext.any(nodes, function(other)
+		return printer.printNode(other, nil, options) == printed
+	end)
+end
 
 -- `if local` can give different semantics to identical bodies, and `empty_if_block` already covers an empty one.
 const function addComparable(blocks: { syntax.CstStatBlock }, block: syntax.CstStatBlock, binding: syntax.CstLocal?)
@@ -58,7 +69,7 @@ const function lint(
 		const earlier: { syntax.CstStatBlock } = {}
 
 		for _, block in comparableBlocks(ifStat) do
-			if util.containsSyntax(earlier, block, commentsCount) then
+			if containsSyntax(earlier, block, commentsCount) then
 				const violation: lintTypes.LintViolation = {
 					lintname = name,
 					location = statementsSpan(block),

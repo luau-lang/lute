@@ -58,13 +58,18 @@ end
 
 ## Enabling the rule
 
-Pass the rule file with `-r`, or add its path to `rulepaths`:
+Copy [`if_same_then_else.luau`](https://github.com/luau-lang/lute/blob/primary/lute/cli/commands/lint/rules/if_same_then_else.luau) into your project, then pass it with `-r` or add its path to `rulepaths`. The rule loads its types through the `@lint` alias, so your `.config.luau` also defines that alias:
 
 ```luau
 return {
+	luau = {
+		aliases = {
+			lint = "@std/commands/lint/types",
+		},
+	},
 	lute = {
 		lint = {
-			rulepaths = { "path/to/if_same_then_else.luau" },
+			rulepaths = { "lints/if_same_then_else.luau" },
 		},
 	},
 }

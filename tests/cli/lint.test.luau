@@ -548,6 +548,38 @@ b = a
 		fs.removeDirectory(rulesDir, { recursive = true })
 	end)
 
+	-- Users turn these rules on by copying the rule file into their project, so each one has to load on its own.
+	suite:case("offByDefaultRulesLoadOnTheirOwn", function(assert)
+		for _, rule in { "if_same_then_else", "no_any", "reassigned_parameter" } do
+			fs.createDirectory(rulesDir)
+			fs.writeStringToFile(path.join(rulesDir, ".luaurc"), LUAURC_CONTENT)
+			fs.copy(defaultRulesPaths[rule], path.join(rulesDir, `{rule}.luau`))
+
+			lintTestHelper(assert, {
+				content = [[
+local function f(x: any)
+	x = 1
+	if x then
+		print(x)
+	else
+		print(x)
+	end
+end
+f(1)
+]],
+				expectedExitCode = 1,
+				rulePath = rulesDir,
+				disableDefaultLints = true,
+				outputExpectations = {
+					{ expectedOutput = LINT_RULE_MESSAGES[rule] },
+					{ expectedOutput = "error requiring module", count = 0 },
+				},
+			})
+
+			fs.removeDirectory(rulesDir, { recursive = true })
+		end
+	end)
+
 	suite:case("luteLintViolationInFileWithoutStatements", function(assert)
 		local wholeFileRule = [[
 return table.freeze({
