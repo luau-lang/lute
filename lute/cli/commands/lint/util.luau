@@ -39,6 +39,32 @@ const function containsComment(trivia: { syntax.Trivia }): boolean
 	return false
 end
 
+-- Checks for a comment between the first and last tokens of `nodes`. A fix that replaces their span would delete it.
+const function containsCommentWithin(nodes: { syntax.CstNode }): boolean
+	const tokens: { syntax.CstToken } = {}
+	for _, node in nodes do
+		for _, token in
+			query.findAllFromRoot(node, function(n: syntax.CstNode): syntax.CstToken?
+				return if n.kind == "token" then n else nil
+			end).nodes
+		do
+			table.insert(tokens, token)
+		end
+	end
+	table.sort(tokens, function(a: syntax.CstToken, b: syntax.CstToken): boolean
+		return a.location.beginLine < b.location.beginLine
+			or (a.location.beginLine == b.location.beginLine and a.location.beginColumn < b.location.beginColumn)
+	end)
+	for i, token in tokens do
+		if
+			(i > 1 and containsComment(token.leadingTrivia)) or (i < #tokens and containsComment(token.trailingTrivia))
+		then
+			return true
+		end
+	end
+	return false
+end
+
 const function isBlockEmpty(
 	body: syntax.CstStatBlock,
 	commentsCount: boolean,
@@ -66,6 +92,7 @@ end
 return table.freeze({
 	containsCall = containsCall,
 	containsComment = containsComment,
+	containsCommentWithin = containsCommentWithin,
 	containsSyntax = containsSyntax,
 	isBlockEmpty = isBlockEmpty,
 	unwrap = unwrap,
