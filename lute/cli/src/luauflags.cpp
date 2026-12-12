@@ -35,6 +35,4 @@ void setLuauFlags()
 
     // Individual flags can be overridden here as needed, e.g.:
     // setLuauFlag("LuauSomeFlagThatCausedARegression", false);
-    // Remove when we bump to 750
-    setLuauFlag("LuauErrorSuppressionIncludedInGenerics", false);
 }
