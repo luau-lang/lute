@@ -31,7 +31,7 @@ static void* createRunRequireContext(lua_State* L)
     if (!ctx)
         luaL_error(L, "unable to allocate RequireCtx");
 
-    ctx = new (ctx) RequireCtx{std::make_unique<RequireVfs>()};
+    ctx = new (ctx) RequireCtx{std::make_unique<RequireVfs>(getRuntime(L)->mounts)};
 
     // Store RequireCtx in the registry to keep it alive for the lifetime of
     // this lua_State. Memory address is used as a key to avoid collisions.
@@ -56,7 +56,7 @@ static void* createCliCommandRequireContext(lua_State* L)
     if (!ctx)
         luaL_error(L, "unable to allocate RequireCtx");
 
-    ctx = new (ctx) RequireCtx{std::make_unique<RequireVfs>(CliVfs{})};
+    ctx = new (ctx) RequireCtx{std::make_unique<RequireVfs>(getRuntime(L)->mounts, CliVfs{})};
 
     // Store RequireCtx in the registry to keep it alive for the lifetime of
     // this lua_State. Memory address is used as a key to avoid collisions.
@@ -114,7 +114,7 @@ static void* createBundleRequireContext(
 
     if (!ctx)
         luaL_error(L, "unable to allocate RequireCtx");
-    ctx = new (ctx) RequireCtx{std::make_unique<RequireVfs>(BundleVfs{std::move(luauConfigFiles), std::move(bundleMap)})};
+    ctx = new (ctx) RequireCtx{std::make_unique<RequireVfs>(getRuntime(L)->mounts, BundleVfs{std::move(luauConfigFiles), std::move(bundleMap)})};
 
     // Store RequireCtx in the registry to keep it alive for the lifetime of
     // this lua_State. Memory address is used as a key to avoid collisions.

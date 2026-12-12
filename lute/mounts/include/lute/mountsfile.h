@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using MountsAliasMap = Luau::DenseHashMap<std::string, std::optional<std::string>>;
@@ -18,8 +19,15 @@ struct Mount
 
 struct MountsFileError
 {
-    size_t line = 0;
-    size_t column = 0;
+    MountsFileError(size_t line, size_t column, std::string message)
+        : line(line)
+        , column(column)
+        , message(std::move(message))
+    {
+    }
+
+    size_t line;
+    size_t column;
     std::string message;
 };
 
