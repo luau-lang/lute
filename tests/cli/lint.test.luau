@@ -1238,7 +1238,7 @@ local x = 1 / 0
                     }
                 },
                 {
-                    "message": "Dividing by zero will always result in NaN, consider using `math.nan` instead.",
+                    "message": "Dividing by zero gives an infinity or NaN. Write `math.huge`, `-math.huge` or `math.nan` instead.",
                     "codeDescription": "https://lute.luau.org/cli/lint/divide_by_zero.html",
                     "source": "lute lint",
                     "code": "divide_by_zero",
@@ -1558,7 +1558,7 @@ b = a
         }
     },
     {
-        "message": "Dividing by zero will always result in NaN, consider using `math.nan` instead.",
+        "message": "Dividing by zero gives an infinity or NaN. Write `math.huge`, `-math.huge` or `math.nan` instead.",
         "codeDescription": "https://lute.luau.org/cli/lint/divide_by_zero.html",
         "source": "lute lint",
         "code": "divide_by_zero",
