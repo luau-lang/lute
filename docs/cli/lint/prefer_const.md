@@ -48,13 +48,18 @@ The rule replaces the `local` keyword with `const`.
 
 ## Enabling the rule
 
-Pass the rule file with `-r`, or add its path to `rulepaths`:
+Copy [`prefer_const.luau`](https://github.com/luau-lang/lute/blob/primary/lute/cli/commands/lint/rules/prefer_const.luau) into your project, then pass it with `-r` or add its path to `rulepaths`. The rule loads its types through the `@lint` alias, so your `.config.luau` also defines that alias:
 
 ```luau
 return {
+	luau = {
+		aliases = {
+			lint = "@std/commands/lint/types",
+		},
+	},
 	lute = {
 		lint = {
-			rulepaths = { "path/to/prefer_const.luau" },
+			rulepaths = { "lints/prefer_const.luau" },
 		},
 	},
 }
