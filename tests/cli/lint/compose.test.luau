@@ -1,5 +1,6 @@
 const compose = require("@commands/lint/compose")
 const internalTypes = require("@commands/lint/internaltypes")
+const luau = require("@std/luau")
 const path = require("@std/path")
 const process = require("@std/process")
 const test = require("@std/test")
@@ -157,6 +158,24 @@ test.suite("LintCompose", function(suite)
 			function()
 				compose.compose({ extends = { "./teamlints/recommended" } }, "config", nil)
 			end
+		)
+	end)
+
+	suite:case("detectsCyclesThroughOverrides", function(assert)
+		const function composeFixture(name: string)
+			const file = path.format(path.resolve(path.join(fixture, name)))
+			compose.compose(asConfig(luau.loadModule(file, nil)), name, file)
+		end
+
+		assert.throwsWith(
+			"override-cycle.config.luau > overrides[1] > ./override-cycle.config: config extends itself",
+			composeFixture,
+			"override-cycle.config.luau"
+		)
+		assert.throwsWith(
+			"preset-cycle.config.luau > a > overrides[1] > b > a: config extends itself",
+			composeFixture,
+			"preset-cycle.config.luau"
 		)
 	end)
 end)
