@@ -12,6 +12,24 @@ A binding that is never reassigned can be `const`. The compiler then rejects a l
 
 `const` makes the binding immutable, not the value. `const t = {}` still allows `t.count += 1`. Freezing the table's contents is a separate step, `table.freeze`, and this rule does not check for that.
 
+## Severity
+
+When it's on, `prefer_const` reports at `info` severity. To change the severity, set `severity` in its `ruleconfigs` entry:
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				prefer_const = { severity = "warning" },
+			},
+		},
+	},
+}
+```
+
+To leave one statement alone, put `-- lute-lint-ignore(prefer_const)` on the line before it. [Suppression comments](./index.md#suppression-comments) has the other comments.
+
 ## Example violations
 
 `prefer_const` will warn on the following:
