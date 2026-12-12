@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lute/mounttable.h"
 #include "lute/ref.h"
 #include "lute/reporter.h"
 
@@ -60,7 +61,7 @@ using RuntimeStep = Luau::Variant<StepSuccess, StepErr, StepEmpty>;
 
 struct Runtime
 {
-    Runtime(LuteReporter& reporter, bool debugMode = false);
+    Runtime(LuteReporter& reporter, MountTable mounts, bool debugMode = false);
     ~Runtime();
 
     bool runToCompletion();
@@ -123,6 +124,10 @@ struct Runtime
     );
 
     LuteReporter& reporter;
+
+    // .mounts.json files this runtime has loaded. A child runtime gets a copy of its parent's table. Declared before
+    // the VM, so the require context the VM owns never outlives it.
+    MountTable mounts;
 
     // VM for this runtime
     std::unique_ptr<lua_State, void (*)(lua_State*)> globalState;

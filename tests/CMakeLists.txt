@@ -32,6 +32,7 @@ target_sources(Lute.Test PRIVATE
     src/lutefs.test.cpp
     src/modulepath.test.cpp
     src/moduleresolver.test.cpp
+    src/mounts.test.cpp
     src/mountsfile.test.cpp
     src/packagerequire.test.cpp
     src/require.test.cpp

@@ -38,7 +38,7 @@ static void addError(MountsFile& file, std::string_view contents, size_t offset,
             column++;
         }
     }
-    file.errors.push_back({line, column, std::move(message)});
+    file.errors.emplace_back(line, column, std::move(message));
 }
 
 static void readAliases(MountsFile& file, std::string_view contents, const JsonValue& value, MountsAliasMap& aliases)

@@ -13,6 +13,7 @@
 
 #include <assert.h>
 #include <string>
+#include <utility>
 
 static void lua_close_checked(lua_State* L)
 {
@@ -27,8 +28,9 @@ ThreadToContinue::ThreadToContinue(bool success, std::shared_ptr<Ref> ref, int a
 {
 }
 
-Runtime::Runtime(LuteReporter& reporter, bool debugMode)
+Runtime::Runtime(LuteReporter& reporter, MountTable mounts, bool debugMode)
     : reporter(reporter)
+    , mounts(std::move(mounts))
     , globalState(nullptr, lua_close_checked)
     , dataCopy(nullptr, lua_close_checked)
     , debugMode(debugMode)
