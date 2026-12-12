@@ -15,8 +15,13 @@ const function startIsLength(expr: syntax.CstExpr): boolean
 	return inner.tag == "unary" and inner.operator.text == "#"
 end
 
+-- `-1` is a unary minus on the literal `1`, so a negated literal counts as a number too.
 const function endIsAtMostOne(expr: syntax.CstExpr): boolean
 	const inner = util.unwrap(expr)
+	if inner.tag == "unary" and inner.operator.text == "-" then
+		const operand = util.unwrap(inner.operand)
+		return operand.tag == "number" and -operand.value <= 1
+	end
 	return inner.tag == "number" and inner.value <= 1
 end
 
