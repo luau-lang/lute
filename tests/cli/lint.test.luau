@@ -33,7 +33,7 @@ local defaultRulesPaths = {
 local LINT_RULE_MESSAGES = {
 	almost_swapped = "warning[almost_swapped]: This looks like a failed attempt to swap.",
 	constant_table_comparison = "warning[constant_table_comparison]: Comparing a table reference to a table literal will always evaluate to `false`.",
-	divide_by_zero = "warning[divide_by_zero]: Dividing by zero will always result in NaN, consider using `math.nan` instead.",
+	divide_by_zero = "warning[divide_by_zero]: Dividing by zero gives an infinity or NaN. Write `math.huge`, `-math.huge` or `math.nan` instead.",
 	duplicate_keys = "warning[duplicate_keys]: Duplicate keys in table literals will result in only the last one being included.",
 	empty_if_block = "warning[empty_if_block]: This `if` block is empty. Consider removing it or adding to it.",
 	empty_loop = "warning[empty_loop]: This loop block is empty. Consider removing it or adding to it.",
@@ -326,6 +326,36 @@ local _z = math.nan
 local _nan = math.nan
 local _negnan = math.nan
 ]],
+		})
+	end)
+
+	-- Only a dividend written as a number has a known result. A name can be negative or zero, a call has side effects,
+	-- and either can have a metamethod, so those are reported without a fix.
+	suite:case("divideByZeroAutoFixOnlyForNumberDividends", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local x = -2
+local _a = x / 0
+local _b = f() // 0
+local _c = x % 0
+local _d = (-2) / 0
+local _e = (3) // 0
+local _f = -(0) / 0
+local _g = (2 :: number) % 0
+]],
+			expectedExitCode = 1,
+			expectedAutofixContents = [[
+local x = -2
+local _a = x / 0
+local _b = f() // 0
+local _c = x % 0
+local _d = -math.huge
+local _e = math.huge
+local _f = math.nan
+local _g = math.nan
+]],
+			rulePath = defaultRulesPaths.divide_by_zero,
+			disableDefaultLints = true,
 		})
 	end)
 

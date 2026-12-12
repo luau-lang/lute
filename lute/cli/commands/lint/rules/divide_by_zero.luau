@@ -5,11 +5,41 @@ local syntax = require("@std/syntax")
 local utils = require("@std/syntax/utils")
 
 local name = "divide_by_zero"
-local message = "Dividing by zero will always result in NaN, consider using `math.nan` instead."
+local message = "Dividing by zero gives an infinity or NaN. Write `math.huge`, `-math.huge` or `math.nan` instead."
 local target = "https://lute.luau.org/cli/lint/divide_by_zero.html"
 
 local function isZeroLiteral(expr: syntax.CstExpr): boolean
 	return expr.kind == "expr" and expr.tag == "number" and expr.value == 0
+end
+
+-- Like `util.unwrap`. This rule loads on its own when copied into a rules folder, so it can't require `../util`.
+local function unwrap(expr: syntax.CstExpr): syntax.CstExpr
+	while expr.tag == "group" or expr.tag == "cast" do
+		expr = if expr.tag == "group" then expr.expression else expr.operand
+	end
+	return expr
+end
+
+-- The value of a dividend written as a number, such as `3`, `-3` or `(-3)`. Anything else can be negative, zero,
+-- have side effects or have a metamethod, so its result isn't known.
+local function literalValue(expr: syntax.CstExpr): number?
+	local inner = unwrap(expr)
+	if inner.tag == "number" then
+		return inner.value
+	elseif inner.tag == "unary" and inner.operator.text == "-" then
+		local operand = unwrap(inner.operand)
+		if operand.tag == "number" then
+			return -operand.value
+		end
+	end
+	return nil
+end
+
+local function fixFor(operator: string, dividend: number): string
+	if operator == "%" or dividend == 0 then
+		return "math.nan"
+	end
+	return if dividend > 0 then "math.huge" else "-math.huge"
 end
 
 local function lint(
@@ -29,26 +59,14 @@ local function lint(
 			function(
 				n: syntax.CstExprBinary
 			): lintTypes.LintViolation? -- LUAUFIX: Bidirectional inference of generics should let us not need this annotation
-				local suggestedfix = { location = nil }
-				if n.operator.text == "/" or n.operator.text == "//" then
-					if isZeroLiteral(n.lhsOperand) then
-						suggestedfix.fix = "math.nan"
-					elseif n.lhsOperand.tag == "unary" and n.lhsOperand.operator.text == "-" then
-						suggestedfix.fix = if isZeroLiteral(n.lhsOperand.operand) then "math.nan" else "-math.huge"
-					else
-						suggestedfix.fix = "math.huge"
-					end
-				elseif n.operator.text == "%" then
-					suggestedfix.fix = "math.nan"
-				end
-
+				local dividend = literalValue(n.lhsOperand)
 				return {
 					lintname = name,
 					location = n.location,
 					message = message,
 					severity = "warning",
 					sourcepath = sourcepath,
-					suggestedfix = table.freeze(suggestedfix),
+					suggestedfix = if dividend then { fix = fixFor(n.operator.text, dividend) } else nil,
 					target = target,
 				}
 			end
