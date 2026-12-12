@@ -1916,6 +1916,35 @@ local e = next(t) ~= nil
 		})
 	end)
 
+	-- The fix replaces the whole comparison, so a comparison holding a comment keeps it. A comment before the
+	-- comparison stays where it is and isn't copied into the fix.
+	suite:case("constantTableComparisonAutoFixKeepsComments", function(assert)
+		lintTestHelper(assert, {
+			content = [=[
+local a = t == -- empty?
+	{}
+local b =
+	-- before
+	t == {}
+local c = {} ~= t -- after
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.constant_table_comparison,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.constant_table_comparison, count = 1 },
+			},
+			expectedAutofixContents = [=[
+local a = t == -- empty?
+	{}
+local b =
+	-- before
+	next(t) == nil
+local c = next(t) ~= nil -- after
+]=],
+		})
+	end)
+
 	suite:case("luteLintJsonOutputIncludesSuggestedfix", function(assert)
 		local inputString = [[
 			a = b
