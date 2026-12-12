@@ -550,7 +550,7 @@ b = a
 
 	-- Users turn these rules on by copying the rule file into their project, so each one has to load on its own.
 	suite:case("offByDefaultRulesLoadOnTheirOwn", function(assert)
-		for _, rule in { "if_same_then_else", "no_any", "reassigned_parameter" } do
+		for _, rule in { "if_same_then_else", "no_any", "prefer_const", "reassigned_parameter" } do
 			fs.createDirectory(rulesDir)
 			fs.writeStringToFile(path.join(rulesDir, ".luaurc"), LUAURC_CONTENT)
 			fs.copy(defaultRulesPaths[rule], path.join(rulesDir, `{rule}.luau`))
