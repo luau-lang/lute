@@ -5205,6 +5205,24 @@ end
 		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 1)
 	end)
 
+	suite:case("composedOverrideRepeatingTopLevelPresetRunsRulesOnce", function(assert)
+		const result = lintComposition("override-repeats-preset.config.luau")
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "[noFoo]", 1)
+		assert.strContains(result.stdout, "info[noFoo]: no foo mode=base", 1)
+	end)
+
+	suite:case("composedOverrideDuplicateRuleNameErrors", function(assert)
+		const result = lintComposition("override-duplicate-rule.config.luau")
+
+		assert.eq(result.exitcode, 2)
+		assert.strContains(
+			result.stderr,
+			"rule 'noFoo' is defined by both override-duplicate-rule.config.luau > team/recommended and override-duplicate-rule.config.luau > overrides[1]"
+		)
+	end)
+
 	suite:case("composedConfigErrorExitsWithLintFailed", function(assert)
 		const result = lintComposition("cycle.config.luau")
 
