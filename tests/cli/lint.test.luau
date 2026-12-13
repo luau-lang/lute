@@ -5159,12 +5159,13 @@ end
 	-- fire on src/sample.luau. noFoo reports globals.team.mode; noBar reports options.label and ships off.
 	const compositionFixture = path.join(process.cwd(), "tests", "cli", "lint", "fixtures", "composition")
 
-	const function lintComposition(configName: string?): process.ProcessResult
+	-- Lints src by default; nested holds a/legacy.luau, a/other.luau and b/other.luau, which each use bar
+	const function lintComposition(configName: string?, directory: string?): process.ProcessResult
 		const args = { lutePath, "lint", "--no-default-lints" }
 		if configName then
 			tableext.extend(args, { "-c", path.format(path.join(compositionFixture, configName)) })
 		end
-		table.insert(args, path.format(path.join(compositionFixture, "src")))
+		table.insert(args, path.format(path.join(compositionFixture, directory or "src")))
 		return runProcess(args, path.format(compositionFixture))
 	end
 
@@ -5203,6 +5204,23 @@ end
 
 		assert.eq(result.exitcode, 1)
 		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 1)
+	end)
+
+	suite:case("composedOverrideTurnsPresetRuleBackOn", function(assert)
+		const result = lintComposition("override-reenables.config.luau", "nested")
+
+		assert.eq(result.exitcode, 1)
+		-- only a/other.luau: b is outside the override, and a/legacy.luau turns it off again
+		assert.strContains(result.stdout, "warning[noBar]: no bar label=preset", 1)
+		assert.strContains(result.stdout, "other.luau", 1)
+		assert.strNotContains(result.stdout, "legacy.luau")
+	end)
+
+	suite:case("composedPresetInOverrideKeepsRulesOff", function(assert)
+		const result = lintComposition("override-preset-keeps-off.config.luau", "nested")
+
+		assert.eq(result.exitcode, 0)
+		assert.strNotContains(result.stdout, "noBar")
 	end)
 
 	suite:case("composedConfigErrorExitsWithLintFailed", function(assert)
