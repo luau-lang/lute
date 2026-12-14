@@ -54,8 +54,7 @@ const Luau::Config& LuteConfigResolver::readConfigRec(const std::string& path, c
 {
     std::unordered_map<std::string, Luau::Config>& cache = boundary.empty() ? configCache : mountConfigCaches[boundary];
 
-    auto it = cache.find(path);
-    if (it != cache.end())
+    if (auto it = cache.find(path); it != cache.end())
         return it->second;
 
     std::optional<std::string> parent = path == boundary ? std::nullopt : getParentPath(path);

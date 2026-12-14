@@ -99,8 +99,7 @@ named `mounts`. When `.config.luau` and `.mounts.json` define the same alias,
 
 A module inside a mount shows up in stack traces as `(1) MySQL-1/src/init.luau`.
 The number identifies the `.mounts.json` that declared the mount, and is assigned
-in the order Lute reads them during a run. `lute test` snapshots replace it with
-`(<MOUNT>)`.
+in the order Lute reads them during a run.
 
 ## Errors
 

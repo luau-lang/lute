@@ -97,8 +97,7 @@ end
 local function normalizeSnapshotOutput(output: string, normalizedCwd: string): string
 	local nobackslash = posixify(normalizeLineEndings(output))
 	local replacedCwd, _ = string.gsub(nobackslash, normalizedCwd, "<ROOT>")
-	local replacedMounts, _ = string.gsub(replacedCwd, "%(%d+%) ", "(<MOUNT>) ")
-	return replacedMounts
+	return replacedCwd
 end
 
 local runner = {}
