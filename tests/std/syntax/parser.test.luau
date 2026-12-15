@@ -743,7 +743,6 @@ test.suite("parse", function(suite)
 		assert.eq(#whileStat.body.statements, 2)
 		assert.eq(whileStat.endKeyword.text, "end")
 
-		-- A plain `while` leaves the `while local` binding fields unset.
 		assert.eq(whileStat.localKeyword, nil)
 		assert.eq(whileStat.conditionLocal, nil)
 		assert.eq(whileStat.equals, nil)
@@ -760,8 +759,12 @@ test.suite("parse", function(suite)
 		assert.neq(conditionLocal.annotation, nil)
 		assert.neq(localWhileStat.equals, nil)
 		assert.eq((localWhileStat.equals :: syntax.CstToken<"=">).text, "=")
-		-- `condition` holds the binding's initializer.
 		assert.eq(localWhileStat.condition.tag, "call")
+
+		block = parser.parseBlock("while const line = reader:nextLine() do print(line) end")
+		local constWhileStat = block.statements[1] :: syntax.CstStatWhile
+		assert.eq((constWhileStat.localKeyword :: syntax.CstToken<"local" | "const">).text, "const")
+		assert.eq((constWhileStat.conditionLocal :: syntax.CstLocal).name.text, "line")
 
 		block = parser.parseBlock("while true do break end")
 		checkIsBlock(block, assert)

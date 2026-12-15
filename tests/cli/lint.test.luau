@@ -3265,6 +3265,27 @@ end
 		})
 	end)
 
+	suite:case("unusedVariableWhileLocalShadowsUnusedOuter", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local v = 1
+local function nextItem(): number?
+	return nil
+end
+while local v = nextItem() do
+	print(v)
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.unused_variable,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.unused_variable, count = 1 },
+				{ expectedOutput = "violator.luau:1:7-8 ──", count = 1 },
+			},
+		})
+	end)
+
 	suite:case("throwsErrorWhenConfigHasInvalidGlobals", function(assert)
 		local err = lintTestHelper(assert, {
 			content = "",
