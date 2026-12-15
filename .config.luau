@@ -26,6 +26,7 @@ return {
 				"**/*unformatted*.luau",
 				"tests/parserExamples/**",
 				"tests/src/debug/*.luau",
+				"tests/src/packages/pkgrun_malformed_lockfile/invalid_syntax/*.luau",
 			},
 		},
 	},
