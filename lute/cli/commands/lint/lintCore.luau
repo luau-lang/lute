@@ -136,8 +136,8 @@ local function loadDefaultRules(
 	return rules, ruleConfigs, ruleIgnores
 end
 
--- A rule in `rules/` that isn't in DEFAULT_RULES ships off, so a config turns it on with `off = false`
 local function loadOffByDefaultRule(ruleName: string): types.LintRule?
+	-- Bundled rule names are plain identifiers; reject path characters like `/` or `..` before interpolating into `./rules/{ruleName}`.
 	if not ruleName:match("^[%w_]+$") then
 		return nil
 	end
