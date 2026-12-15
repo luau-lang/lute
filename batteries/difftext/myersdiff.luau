@@ -79,11 +79,9 @@ local function myersdiff(a: string | { string }, b: string | { string }): diff
 		-- we've reached bottom right vertex; indicates full edit from a -> b
 		if curNode.x == #a and curNode.y == #b then
 			-- reconstruct diff operations by tracing path from termination node to start
-			local edgeOp = edgeTodiff(curNode, a, b)
-			while edgeOp do
+			while local edgeOp = if curNode then edgeTodiff(curNode, a, b) else nil do
 				table.insert(diff, edgeOp)
 				curNode = curNode.prev
-				edgeOp = if curNode then edgeTodiff(curNode, a, b) else nil
 			end
 			break
 		end

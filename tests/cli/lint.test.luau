@@ -3192,6 +3192,105 @@ print(y)
 		})
 	end)
 
+	suite:case("unusedVariableWhileLocalUsed", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function nextItem(): number?
+	return nil
+end
+while local v = nextItem() do
+	print(v)
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.unused_variable,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.unused_variable, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("unusedVariableWhileLocalUnused", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function nextItem(): number?
+	return nil
+end
+while local v = nextItem() do
+	print("found")
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.unused_variable,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.unused_variable, count = 1 },
+				{ expectedOutput = "violator.luau:4:13-14 ──", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("unusedVariableWhileLocalAnnotatedUsed", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function nextItem(): number?
+	return nil
+end
+while local v: number = nextItem() do
+	print(v)
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.unused_variable,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.unused_variable, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("unusedVariableWhileLocalScopedToBody", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local v = 1
+local function step(n: number): number?
+	return if n < 3 then n + 1 else nil
+end
+while local v = step(v) do
+	print(v)
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.unused_variable,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.unused_variable, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("unusedVariableWhileLocalShadowsUnusedOuter", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local v = 1
+local function nextItem(): number?
+	return nil
+end
+while local v = nextItem() do
+	print(v)
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.unused_variable,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.unused_variable, count = 1 },
+				{ expectedOutput = "violator.luau:1:7-8 ──", count = 1 },
+			},
+		})
+	end)
+
 	suite:case("throwsErrorWhenConfigHasInvalidGlobals", function(assert)
 		local err = lintTestHelper(assert, {
 			content = "",
@@ -5164,12 +5263,13 @@ end
 	-- fire on src/sample.luau. noFoo reports globals.team.mode; noBar reports options.label and ships off.
 	const compositionFixture = path.join(process.cwd(), "tests", "cli", "lint", "fixtures", "composition")
 
-	const function lintComposition(configName: string?): process.ProcessResult
+	-- Lints src by default; nested holds a/legacy.luau, a/other.luau and b/other.luau, which each use bar
+	const function lintComposition(configName: string?, directory: string?): process.ProcessResult
 		const args = { lutePath, "lint", "--no-default-lints" }
 		if configName then
 			tableext.extend(args, { "-c", path.format(path.join(compositionFixture, configName)) })
 		end
-		table.insert(args, path.format(path.join(compositionFixture, "src")))
+		table.insert(args, path.format(path.join(compositionFixture, directory or "src")))
 		return runProcess(args, path.format(compositionFixture))
 	end
 
@@ -5208,6 +5308,23 @@ end
 
 		assert.eq(result.exitcode, 1)
 		assert.strContains(result.stdout, "error[noFoo]: no foo mode=base", 1)
+	end)
+
+	suite:case("composedOverrideTurnsPresetRuleBackOn", function(assert)
+		const result = lintComposition("override-reenables.config.luau", "nested")
+
+		assert.eq(result.exitcode, 1)
+		-- only a/other.luau: b is outside the override, and a/legacy.luau turns it off again
+		assert.strContains(result.stdout, "warning[noBar]: no bar label=preset", 1)
+		assert.strContains(result.stdout, "other.luau", 1)
+		assert.strNotContains(result.stdout, "legacy.luau")
+	end)
+
+	suite:case("composedPresetInOverrideKeepsRulesOff", function(assert)
+		const result = lintComposition("override-preset-keeps-off.config.luau", "nested")
+
+		assert.eq(result.exitcode, 0)
+		assert.strNotContains(result.stdout, "noBar")
 	end)
 
 	suite:case("composedConfigErrorExitsWithLintFailed", function(assert)
