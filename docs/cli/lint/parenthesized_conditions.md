@@ -41,3 +41,7 @@ if x > 5 then
     ...
 end
 ```
+
+## Autofix
+
+`--auto-fix` removes the parentheses around the condition.
