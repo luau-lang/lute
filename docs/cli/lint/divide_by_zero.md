@@ -1,6 +1,6 @@
 # divide_by_zero
 
-This lint rule checks for division, floor division, or taking the remainder by a literal `0`, such as `3 / 0`, `1 / 0.0` or `24 % 0`.
+This lint rule checks for division, floor division, or taking the remainder by a literal `0`, such as `3 / 0`, `1 // 0.0` or `24 % 0`.
 
 Only a number literal on the right-hand side counts. `x / zero`, `x / (0)`, `x / -0` and `x /= 0` are not reported.
 

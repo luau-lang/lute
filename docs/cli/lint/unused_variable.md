@@ -7,7 +7,11 @@ To mark a variable as deliberately unused, start its name with `_`.
 
 ## Options
 
-Each option names a function that only writes to some of its arguments, and lists those argument positions. A local that is only passed in those positions is still reported as unused. `table.insert`'s first argument is included by default. A name can have at most two parts, such as `queue.push`.
+`unused_variable` supports marking functions with write-only arguments in via lint config. 
+Each option in its config should name a function arguments that it never reads and only writes to, and list those argument positions.
+A local that is only passed in those positions is still reported as unused.
+`table.insert`'s first argument is included by default. 
+Currently, names in `unused_variable` configs can have at most two parts, such as `queue.push`.
 
 ```luau
 return {

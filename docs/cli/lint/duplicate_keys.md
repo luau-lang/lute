@@ -3,7 +3,11 @@
 This lint rule checks for uses of duplicate keys in table literals.
 This includes map-like entries that may collide with array-like entries.
 
-Keys are compared when they are written as constants: a name (`key = 1`), a string (`["key"] = 1`) or a number (`[2] = 1`). `key` and `["key"]` are the same key, and so are `[1]` and `[1.0]`. A computed key such as `[k]` is not compared. The later entry is reported, because its value is the one the table keeps. Each nested table literal is checked on its own.
+Keys written as constants are checked, whether they are: a name (`key = 1`), a string (`["key"] = 1`), or a number (`[2] = 1`). 
+`key` and `["key"]` are the same key, and so are `[1]` and `[1.0]`. 
+Computed keys, like `[variableName] = 23`, are not compared.
+
+If duplicates are found, a lint violation is reported on the last matching entry since its value is the one the table keeps.
 
 ## Why this is discouraged
 
