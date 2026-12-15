@@ -12,10 +12,6 @@ while local item = nextItem() do
 	print(item)
 end
 
-while const item = nextItem() do
-	print(item)
-end
-
 while local item: number? = nextItem() do
 	print(item)
 end

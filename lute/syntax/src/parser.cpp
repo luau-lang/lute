@@ -1212,7 +1212,7 @@ struct AstSerialize : public Luau::AstVisitor
     }
 
     // Serializes the `local`/`const` binding of an `if local`/`if const` conditional (statement or
-    // expression form, including `elseif local` branches) or a `while local`/`while const` loop. For a
+    // expression form, including `elseif local` branches) or a `while local` loop. For a
     // plain conditional or loop the three fields are set to nil. `CstNodeType` is the CST node holding
     // the annotation colon position.
     template<typename CstNodeType, typename AstNodeType>

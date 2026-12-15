@@ -3226,13 +3226,13 @@ end
 		})
 	end)
 
-	suite:case("unusedVariableWhileConstUsed", function(assert)
+	suite:case("unusedVariableWhileLocalAnnotatedUsed", function(assert)
 		lintTestHelper(assert, {
 			content = [[
 local function nextItem(): number?
 	return nil
 end
-while const v: number = nextItem() do
+while local v: number = nextItem() do
 	print(v)
 end
 ]],
@@ -6007,29 +6007,6 @@ local value = if local found = items[1] then found else 0
 		})
 	end)
 
-	suite:case("preferConstWhileLocal", function(assert)
-		lintTestHelper(assert, {
-			content = [[
-while local line = reader:nextLine() do
-	print(line)
-end
-while const done = reader:nextLine() do
-	print(done)
-end
-while local rebound = reader:nextLine() do
-	rebound = nil
-end
-]],
-			expectedExitCode = 1,
-			rulePath = defaultRulesPaths.prefer_const,
-			disableDefaultLints = true,
-			outputExpectations = {
-				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 1 },
-				{ expectedOutput = "violator.luau:1:7-12", count = 1 },
-			},
-		})
-	end)
-
 	suite:case("suspiciousReverseLoopOneAndZero", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -6174,9 +6151,6 @@ end
 if local y = 1 then
 	print(y)
 end
-while local z = next(t) do
-	print(z)
-end
 local n: number = 5
 local p, q = 1, 2
 local const = 42
@@ -6196,9 +6170,6 @@ const function g()
 end
 if const y = 1 then
 	print(y)
-end
-while const z = next(t) do
-	print(z)
 end
 const n: number = 5
 const p, q = 1, 2

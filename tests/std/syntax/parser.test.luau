@@ -763,11 +763,6 @@ test.suite("parse", function(suite)
 		-- `condition` holds the binding's initializer.
 		assert.eq(localWhileStat.condition.tag, "call")
 
-		-- `while const` reports the keyword text as `const`.
-		block = parser.parseBlock("while const line = reader:nextLine() do print(line) end")
-		local constWhileStat = block.statements[1] :: syntax.CstStatWhile
-		assert.eq((constWhileStat.localKeyword :: syntax.CstToken<"local" | "const">).text, "const")
-
 		block = parser.parseBlock("while true do break end")
 		checkIsBlock(block, assert)
 		assert.eq(#block.statements, 1)

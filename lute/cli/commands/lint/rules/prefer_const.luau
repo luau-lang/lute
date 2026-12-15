@@ -70,8 +70,8 @@ const function localFunctionKeywords(cst: syntax.CstStatBlock, written: Written)
 	return keywords
 end
 
--- `if local x = ...` and `elseif local x = ...`, in statements and in expressions, and `while local x = ...`.
-const function conditionBindingKeywords(cst: syntax.CstStatBlock, written: Written): { syntax.Span }
+-- `if local x = ...` and `elseif local x = ...`, in statements and in expressions.
+const function ifBindingKeywords(cst: syntax.CstStatBlock, written: Written): { syntax.Span }
 	const keywords: { syntax.Span } = {}
 
 	const function add(keyword: syntax.CstToken<"local" | "const">?, binding: syntax.CstLocal?)
@@ -94,10 +94,6 @@ const function conditionBindingKeywords(cst: syntax.CstStatBlock, written: Writt
 		end
 	end)
 
-	query.findAllFromRoot(cst, utils.isStatWhile):forEach(function(stat)
-		add(stat.localKeyword, stat.conditionLocal)
-	end)
-
 	return keywords
 end
 
@@ -109,7 +105,7 @@ const function lint(
 	const written = findWrittenLocals(cst)
 
 	const keywords = localStatementKeywords(cst, written)
-	tableext.extend(keywords, localFunctionKeywords(cst, written), conditionBindingKeywords(cst, written))
+	tableext.extend(keywords, localFunctionKeywords(cst, written), ifBindingKeywords(cst, written))
 
 	const violations: { lintTypes.LintViolation } = {}
 	for _, keyword in keywords do
