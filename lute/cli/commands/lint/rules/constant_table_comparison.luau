@@ -4,7 +4,7 @@ local query = require("@std/syntax/query")
 local stringext = require("@std/stringext")
 local syntax = require("@std/syntax")
 local syntaxPrinter = require("@std/syntax/printer")
-local util = require("../util")
+local util = require("@std/commands/lint/util")
 local utils = require("@std/syntax/utils")
 
 local name = "constant_table_comparison"

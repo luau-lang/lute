@@ -2,7 +2,7 @@ const lintTypes = require("@lint")
 const path = require("@std/path")
 const query = require("@std/syntax/query")
 const syntax = require("@std/syntax")
-const util = require("../util")
+const util = require("@std/commands/lint/util")
 const utils = require("@std/syntax/utils")
 
 const name = "empty_loop"

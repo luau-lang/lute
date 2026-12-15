@@ -29,6 +29,7 @@ Read the repo's [`CONTRIBUTING.md`](../../../../CONTRIBUTING.md) first. It cover
 | `lute/cli/commands/lint/printer.luau`, `lsp/` | Printed output and LSP-format (`--json`) output |
 | `lute/cli/commands/lint/internaltypes.luau` | Types that rule authors don't see |
 | `lute/std/libs/commands/lint/types.luau` | The public rule types (`LintRule`, `LintViolation`, `RuleContext`), loaded in rules as `@lint` |
+| `lute/std/libs/commands/lint/util.luau` | Checks that several rules share (`unwrap`, `containsSyntax`, `containsCall`, `containsComment`, `isBlockEmpty`), loaded as `@std/commands/lint/util`. It lives in `std` so a rule file copied out of lute's source can load it too |
 | `lute/std/libs/syntax/` | The parser, CST types, `visitor` and `query`, which rules are written against |
 | `tests/cli/lint.test.luau` | Integration tests that run the built `lute lint` |
 | `tests/cli/lint/snapshots/`, `tests/cli/lint/default/snapshots/` | Snapshot (golden) tests |
@@ -46,6 +47,7 @@ Here are some `@std` libraries and helpers which are used frequently by `lute li
 | Walk the tree and handle only the node kinds you care about | `@std/syntax/visitor` |
 | Read the comments and whitespace around a node | `@std/syntax/utils/trivia` (`leftmostTrivia`, `rightmostTrivia`) |
 | Turn a node back into source text | `@std/syntax/printer` |
+| Peel parentheses, compare nodes, or check for calls, comments and empty blocks | `@std/commands/lint/util` |
 | Work with strings and tables | `@std/stringext`, `@std/tableext` |
 | Exclude files, turn a rule off, change its severity | Lute's own settings (see Options below), not a rule option |
 
