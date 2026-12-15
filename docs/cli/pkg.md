@@ -10,6 +10,12 @@ lute pkg install --vendor
 lute pkg publish [--dry-run | --list]
 ```
 
+## Lockfiles
+
+`lute pkg install` and `lute pkg run` read `pkg.lock.luau` as data, not as a script. It must contain a single `return` of a table literal. Comments, quoted keys, string escapes, and trailing commas are supported; variable references, calls, and computed keys or values are not.
+
+Install creates a missing lockfile and can update a valid but stale one. It reports an invalid lockfile without replacing it, even without `--locked`.
+
 ## Scoped exports
 
 Packages may declare a public import name for each supported entry point. The export name is independent of the module's path below the package content root:

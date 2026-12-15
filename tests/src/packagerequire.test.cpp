@@ -179,7 +179,7 @@ static void checkMalformedLockfileFails(LuteFixture& fixture, const std::string&
 
 TEST_CASE_FIXTURE(LuteFixture, "pkgrun_fails_on_lockfile_with_invalid_syntax")
 {
-    checkMalformedLockfileFails(*this, "invalid_syntax", "config:5");
+    checkMalformedLockfileFails(*this, "invalid_syntax", "line 5:");
 }
 
 TEST_CASE_FIXTURE(LuteFixture, "pkgrun_fails_on_lockfile_missing_dependencies")

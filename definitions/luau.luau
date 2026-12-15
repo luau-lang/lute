@@ -15,6 +15,10 @@ function luau.load(bytecode: Bytecode, chunkname: string, env: { [any]: any }?):
 	error("not implemented")
 end
 
+function luau.parselockfile(source: string): { [string | number]: unknown }
+	error("not implemented")
+end
+
 --- Resolves the require path `path` relative to `fromchunkname`, returning the absolute path.
 function luau.resolveModule(path: string, fromchunkname: string): string
 	error("not implemented")
