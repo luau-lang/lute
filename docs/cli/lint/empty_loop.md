@@ -12,7 +12,7 @@ end
 
 ## Why this is discouraged
 
-An empty loop is usually a body that was never written, or that was commented out without the loop itself. A `while` or `repeat` with an empty body also spins forever when its condition stays true.
+An empty loop is usually a body that was never written, or that was commented out without the loop itself. Nothing in an empty body changes the condition, so a `while` loop whose condition is true, or a `repeat` loop whose condition is false, never ends.
 
 ## Options
 
