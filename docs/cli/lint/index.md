@@ -5,7 +5,7 @@ As a linter, it works to statically analyze the user's code to warn them about c
 It is _programmable_ meaning that you can write a new lint rule for your Luau code _in Luau_.
 It's also built on top of the official Luau language stack, allowing it to leverage the same parser used by Luau and Roblox, unlike third-party linters that rely on separate, custom parser implementations.
 The examples folder contains two instances of sample lint rules.
-You can find the full suite of `lute lint`'s default rules documented as sub-pages of this page and their source code [here](https://github.com/luau-lang/lute/tree/primary/lute/cli/commands/lint/rules).
+You can find the full suite of `lute lint`'s bundled rules documented as sub-pages of this page and their source code [here](https://github.com/luau-lang/lute/tree/primary/lute/cli/commands/lint/rules). Bundled rules that are off by default (`if_same_then_else`, `no_any`, `prefer_const`, `reassigned_parameter`) can be enabled by setting `off = false` in `ruleconfigs`.
 
 ## Usage
 
@@ -63,7 +63,7 @@ type Config = {
                     -- Pass custom options through to a rule;
                     -- see specific rule's implementation / docs for expected options structure
                     options: { [string]: unknown }?,
-                    -- Disable a rule
+                    -- Disable a rule, or set to false to enable a bundled rule that is off by default
                     off: boolean?,
                     -- Set to false to make suppression comments not apply to this rule
                     suppressible: boolean?,

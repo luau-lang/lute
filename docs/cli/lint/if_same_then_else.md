@@ -18,6 +18,7 @@ return {
 		lint = {
 			ruleconfigs = {
 				if_same_then_else = {
+					off = false,
 					options = {
 						comments_count = true,
 					},
@@ -58,13 +59,15 @@ end
 
 ## Enabling the rule
 
-Pass the rule file with `-r`, or add its path to `rulepaths`:
+Set `off = false` for `if_same_then_else` in `ruleconfigs`:
 
 ```luau
 return {
 	lute = {
 		lint = {
-			rulepaths = { "path/to/if_same_then_else.luau" },
+			ruleconfigs = {
+				if_same_then_else = { off = false },
+			},
 		},
 	},
 }
