@@ -263,6 +263,11 @@ end
 local function visitStatWhile(node: types.CstStatWhile, visitor: Visitor)
 	if visitor.visitStatWhile(node) then
 		visitToken(node.whileKeyword, visitor)
+		if node.localKeyword and node.conditionLocal and node.equals then
+			visitToken(node.localKeyword, visitor)
+			visitLocal(node.conditionLocal, visitor)
+			visitToken(node.equals, visitor)
+		end
 		visitExpr(node.condition, visitor)
 		visitToken(node.doKeyword, visitor)
 		visitStatBlock(node.body, visitor)
