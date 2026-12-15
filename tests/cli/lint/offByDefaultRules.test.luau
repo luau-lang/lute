@@ -5,10 +5,8 @@ const system = require("@std/system")
 const test = require("@std/test")
 const testutil = require("../../testutil")
 
-const root = path.join(system.tmpdir(), `lute-off-by-default-{process.pid()}`)
--- The only file of the install is the executable, so the rules can only come from inside it.
-const installedLute = path.format(path.join(root, "install", "lute"))
-const project = path.format(path.join(root, "project"))
+const lutePath = path.format(process.execPath())
+const project = path.format(path.join(system.tmpdir(), `lute-off-by-default-{process.pid()}`))
 
 const NO_ANY_MESSAGE =
 	"warning[no_any]: Consider using `unknown` instead of `any` as a type-safe alternative that requires narrowing before use."
@@ -18,7 +16,7 @@ const IF_SAME_THEN_ELSE_MESSAGE =
 const function lintWithConfig(config: string, source: string): process.ProcessResult
 	fs.writeStringToFile(path.join(project, ".config.luau"), config)
 	fs.writeStringToFile(path.join(project, "violator.luau"), source)
-	const result = process.run({ installedLute, "lint", "violator.luau" }, { cwd = project })
+	const result = process.run({ lutePath, "lint", "violator.luau" }, { cwd = project })
 	result.stdout = testutil.normalizeLineEndings(result.stdout)
 	result.stderr = testutil.normalizeLineEndings(result.stderr)
 	return result
@@ -26,13 +24,11 @@ end
 
 test.suite("lute lint rules that are off by default", function(suite)
 	suite:beforeAll(function()
-		fs.createDirectory(path.join(root, "install"), { makeParents = true })
 		fs.createDirectory(project, { makeParents = true })
-		fs.copy(path.format(process.execPath()), installedLute)
 	end)
 
 	suite:afterAll(function()
-		fs.removeDirectory(root, { recursive = true })
+		fs.removeDirectory(project, { recursive = true })
 	end)
 
 	suite:case("off = false turns one on in an installed lute", function(assert)
