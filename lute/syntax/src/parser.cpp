@@ -175,12 +175,21 @@ struct AstSerialize : public Luau::AstVisitor
     // reference to previously serialized token
     int lastTokenRef = LUA_NOREF;
 
-    AstSerialize(lua_State* L, std::string_view source, Luau::CstNodeMap cstNodeMap, std::vector<Luau::Comment> commentLocations)
+    bool mutableLocations = true;
+
+    AstSerialize(
+        lua_State* L,
+        std::string_view source,
+        Luau::CstNodeMap cstNodeMap,
+        std::vector<Luau::Comment> commentLocations,
+        bool mutableLocations
+    )
         : L(L)
         , cstNodeMap(std::move(cstNodeMap))
         , source(source)
         , lineOffsets(computeLineOffsets(source))
         , commentLocations(std::move(commentLocations))
+        , mutableLocations(mutableLocations)
     {
         lua_createtable(L, 0, 0);
         localTableIndex = lua_absindex(L, -1);
@@ -343,7 +352,8 @@ struct AstSerialize : public Luau::AstVisitor
         luaL_getmetatable(L, kSpanType);
         lua_setmetatable(L, -2);
 
-        lua_setreadonly(L, -1, 1);
+        if (!mutableLocations)
+            lua_setreadonly(L, -1, 1);
     }
 
     void serialize(Luau::AstName& name)
@@ -800,22 +810,6 @@ struct AstSerialize : public Luau::AstVisitor
         lua_setfield(L, -2, "token");
     }
 
-    void serialize(Luau::AstExprConstantInteger* node)
-    {
-        lua_rawcheckstack(L, 2);
-        lua_createtable(L, 0, preambleSize + 2);
-
-        const auto cstNode = lookupCstNode<Luau::CstExprConstantInteger>(node);
-
-        serializeNodePreamble(node, "integer", "expr");
-
-        lua_pushnumber(L, node->value);
-        lua_setfield(L, -2, "value");
-
-        serializeToken(node->location.begin, cstNode->value.data);
-        lua_setfield(L, -2, "token");
-    }
-
     void serialize(Luau::AstExprConstantString* node)
     {
         lua_rawcheckstack(L, 2);
@@ -1217,6 +1211,39 @@ struct AstSerialize : public Luau::AstVisitor
         lua_setfield(L, -2, "annotation");
     }
 
+    // Serializes the `local`/`const` binding of an `if local`/`if const` conditional (statement or
+    // expression form, including `elseif local` branches). For a plain conditional the three fields
+    // are set to nil. `CstNodeType` is the CST node holding the annotation colon position.
+    template<typename CstNodeType, typename AstNodeType>
+    void serializeIfLocalBinding(AstNodeType* node)
+    {
+        if (node->conditionLocal)
+        {
+            LUTE_ASSERT(node->conditionKeywordLocation);
+            serializeToken(node->conditionKeywordLocation->begin, node->conditionIsConst ? "const" : "local");
+            lua_setfield(L, -2, "localKeyword");
+
+            const auto cstNode = lookupCstNode<CstNodeType>(node);
+            serialize(node->conditionLocal, /* createToken= */ true, std::make_optional(cstNode->annotationColonPosition));
+            lua_setfield(L, -2, "conditionLocal");
+
+            LUTE_ASSERT(node->conditionEqualsLocation);
+            serializeToken(node->conditionEqualsLocation->begin, "=");
+            lua_setfield(L, -2, "equals");
+        }
+        else
+        {
+            lua_pushnil(L);
+            lua_setfield(L, -2, "localKeyword");
+
+            lua_pushnil(L);
+            lua_setfield(L, -2, "conditionLocal");
+
+            lua_pushnil(L);
+            lua_setfield(L, -2, "equals");
+        }
+    }
+
     void serialize(Luau::AstExprIfElse* node)
     {
         auto cstNode = lookupCstNode<Luau::CstExprIfElse>(node);
@@ -1228,6 +1255,8 @@ struct AstSerialize : public Luau::AstVisitor
 
         serializeToken(node->location.begin, "if");
         lua_setfield(L, -2, "ifKeyword");
+
+        serializeIfLocalBinding<Luau::CstExprIfElse>(node);
 
         node->condition->visit(this);
         lua_setfield(L, -2, "condition");
@@ -1247,13 +1276,15 @@ struct AstSerialize : public Luau::AstVisitor
         int i = 0;
         while (node->hasElse && node->falseExpr->is<Luau::AstExprIfElse>() && cstNode->isElseIf)
         {
-            lua_createtable(L, 0, 4);
+            lua_createtable(L, 0, 7);
 
             node = node->falseExpr->as<Luau::AstExprIfElse>();
             cstNode = lookupCstNode<Luau::CstExprIfElse>(node);
 
             serializeToken(node->location.begin, "elseif");
             lua_setfield(L, -2, "elseIfKeyword");
+
+            serializeIfLocalBinding<Luau::CstExprIfElse>(node);
 
             node->condition->visit(this);
             lua_setfield(L, -2, "condition");
@@ -1392,12 +1423,14 @@ struct AstSerialize : public Luau::AstVisitor
     void serializeStat(Luau::AstStatIf* node)
     {
         lua_rawcheckstack(L, 2);
-        lua_createtable(L, 0, preambleSize + 8);
+        lua_createtable(L, 0, preambleSize + 11);
 
         serializeNodePreamble(node, "conditional", "stat");
 
         serializeToken(node->location.begin, "if");
         lua_setfield(L, -2, "ifKeyword");
+
+        serializeIfLocalBinding<Luau::CstStatIf>(node);
 
         node->condition->visit(this);
         lua_setfield(L, -2, "condition");
@@ -1412,11 +1445,13 @@ struct AstSerialize : public Luau::AstVisitor
         int i = 0;
         while (node->elsebody && node->elsebody->is<Luau::AstStatIf>())
         {
-            lua_createtable(L, 0, 4);
+            lua_createtable(L, 0, 7);
 
             auto elseif = node->elsebody->as<Luau::AstStatIf>();
             serializeToken(elseif->location.begin, "elseif");
             lua_setfield(L, -2, "elseIfKeyword");
+
+            serializeIfLocalBinding<Luau::CstStatIf>(elseif);
 
             elseif->condition->visit(this);
             lua_setfield(L, -2, "condition");
@@ -1556,14 +1591,26 @@ struct AstSerialize : public Luau::AstVisitor
     void serializeStat(Luau::AstStatLocal* node)
     {
         lua_rawcheckstack(L, 2);
-        lua_createtable(L, 0, preambleSize + 4);
+        lua_createtable(L, 0, preambleSize + 6);
 
         const char* keyword = node->isConst ? "const" : "local";
         const char* keywordField = node->isConst ? "constKeyword" : "localKeyword";
 
         serializeNodePreamble(node, keyword, "stat");
 
-        serializeToken(node->location.begin, keyword);
+        lua_pushboolean(L, node->isExported);
+        lua_setfield(L, -2, "isExported");
+
+        if (node->isExported)
+        {
+            serializeToken(node->location.begin, "export");
+            lua_setfield(L, -2, "exportKeyword");
+            LUTE_ASSERT(node->keywordLocation);
+        }
+
+        Luau::Position& nextToSerialize = node->isExported ? node->keywordLocation->begin : node->location.begin;
+
+        serializeToken(nextToSerialize, keyword);
         lua_setfield(L, -2, keywordField);
 
         const auto cstNode = lookupCstNode<Luau::CstStatLocal>(node);
@@ -1739,8 +1786,11 @@ struct AstSerialize : public Luau::AstVisitor
 
         const auto cstNode = lookupCstNode<Luau::CstStatLocalFunction>(node);
 
-        serializeToken(cstNode->localKeywordPosition, "local");
-        lua_setfield(L, -3, "localKeyword");
+        const char* keyword = node->name->isExported ? "export" : node->isConst ? "const" : "local";
+
+        // The CST reuses localKeywordPosition for local, const, and export function declarations.
+        serializeToken(cstNode->localKeywordPosition, keyword);
+        lua_setfield(L, -3, "modifierKeyword");
 
         serializeToken(cstNode->functionKeywordPosition, "function");
 
@@ -1972,10 +2022,15 @@ struct AstSerialize : public Luau::AstVisitor
             {
                 LUTE_ASSERT(node->indexer);
 
-                lua_createtable(L, 0, 8);
+                lua_createtable(L, 0, 9);
 
                 lua_pushstring(L, "indexer");
                 lua_setfield(L, -2, "kind");
+
+                withLocation(Luau::Location{
+                    node->indexer->accessLocation ? node->indexer->accessLocation->begin : item.indexerOpenPosition,
+                    node->indexer->resultType->location.end
+                });
 
                 if (node->indexer->accessLocation)
                 {
@@ -2009,10 +2064,17 @@ struct AstSerialize : public Luau::AstVisitor
             }
             else
             {
-                lua_createtable(L, 0, 9);
+                lua_createtable(L, 0, 10);
 
                 lua_pushstring(L, "property");
                 lua_setfield(L, -2, "kind");
+
+                Luau::Position itemBegin = prop->location.begin;
+                if (prop->accessLocation)
+                    itemBegin = prop->accessLocation->begin;
+                else if (item.kind == Luau::CstTypeTable::Item::Kind::StringProperty)
+                    itemBegin = item.indexerOpenPosition;
+                withLocation(Luau::Location{itemBegin, prop->type->location.end});
 
                 if (prop->accessLocation)
                 {
@@ -2510,12 +2572,6 @@ struct AstSerialize : public Luau::AstVisitor
         return false;
     }
 
-    bool visit(Luau::AstExprConstantInteger* node) override
-    {
-        serialize(node);
-        return false;
-    }
-
     bool visit(Luau::AstExprConstantString* node) override
     {
         serialize(node);
@@ -2844,8 +2900,7 @@ struct AstSerialize : public Luau::AstVisitor
     }
 };
 
-
-int luau_parse(lua_State* L)
+int luau_parse(lua_State* L, bool parseMutable)
 {
     std::string source = luaL_checkstring(L, 1);
 
@@ -2881,7 +2936,7 @@ int luau_parse(lua_State* L)
 
     lua_rawcheckstack(L, 6);
 
-    AstSerialize serializer{L, source, result.parseResult.cstNodeMap, result.parseResult.commentLocations};
+    AstSerialize serializer{L, source, result.parseResult.cstNodeMap, result.parseResult.commentLocations, parseMutable};
 
     lua_createtable(L, 0, 4);
 
@@ -2903,12 +2958,13 @@ int luau_parse(lua_State* L)
     }
     lua_setfield(L, -2, "lineOffsets");
 
-    deepFreeze(L);
+    if (!parseMutable)
+        deepFreeze(L);
 
     return 1;
 }
 
-int luau_parseexpr(lua_State* L)
+int luau_parseexpr(lua_State* L, bool parseMutable)
 {
     std::string source = luaL_checkstring(L, 1);
 
@@ -2942,12 +2998,33 @@ int luau_parseexpr(lua_State* L)
         luaL_error(L, "parsing failed:\n%s", fullError.c_str());
     }
 
-    AstSerialize serializer{L, source, result.parseResult.cstNodeMap, result.parseResult.commentLocations};
+    AstSerialize serializer{L, source, result.parseResult.cstNodeMap, result.parseResult.commentLocations, parseMutable};
     serializer.visit(result.parseResult.root);
 
-    deepFreeze(L);
+    if (!parseMutable)
+        deepFreeze(L);
 
     return 1;
+}
+
+int luau_parseImmutable(lua_State* L)
+{
+    return luau_parse(L, false);
+}
+
+int luau_parseexprImmutable(lua_State* L)
+{
+    return luau_parseexpr(L, false);
+}
+
+int luau_parseMutable(lua_State* L)
+{
+    return luau_parse(L, true);
+}
+
+int luau_parseexprMutable(lua_State* L)
+{
+    return luau_parseexpr(L, true);
 }
 
 static int initSyntaxParserLibrary(lua_State* L)
@@ -2975,7 +3052,13 @@ static int initSyntaxParserLibrary(lua_State* L)
 }
 } // namespace luau
 
-const luaL_Reg SyntaxParser::lib[] = {{"parse", luau::luau_parse}, {"parseExpr", luau::luau_parseexpr}, {nullptr, nullptr}};
+const luaL_Reg SyntaxParser::lib[] = {
+    {"parse", luau::luau_parseImmutable},
+    {"parseExpr", luau::luau_parseexprImmutable},
+    {"parseMutable", luau::luau_parseMutable},
+    {"parseMutableExpr", luau::luau_parseexprMutable},
+    {nullptr, nullptr}
+};
 
 const char* const SyntaxParser::properties[] = {"cst", luau::kSpanType};
 

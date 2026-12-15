@@ -4,6 +4,7 @@ local query = require("@std/syntax/query")
 local stringext = require("@std/stringext")
 local syntax = require("@std/syntax")
 local syntaxPrinter = require("@std/syntax/printer")
+local util = require("../util")
 local utils = require("@std/syntax/utils")
 
 local name = "constant_table_comparison"
@@ -11,21 +12,12 @@ local message = "Comparing a table reference to a table literal will always eval
 local target = "https://lute.luau.org/cli/lint/constant_table_comparison.html"
 
 local function isTableLiteral(expr: syntax.CstExpr): boolean
-	return expr.tag == "table"
-		or (expr.tag == "group" and isTableLiteral(expr.expression))
-		or (expr.tag == "cast" and isTableLiteral(expr.operand))
+	return util.unwrap(expr).tag == "table"
 end
 
 local function isEmptyTableLiteral(expr: syntax.CstExpr): boolean
-	if expr.tag == "table" then
-		return #expr.entries == 0
-	elseif expr.tag == "group" then
-		return isEmptyTableLiteral(expr.expression)
-	elseif expr.tag == "cast" then
-		return isEmptyTableLiteral(expr.operand)
-	else
-		return false
-	end
+	local inner = util.unwrap(expr)
+	return inner.tag == "table" and #inner.entries == 0
 end
 
 local function lint(

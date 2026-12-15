@@ -3,6 +3,7 @@
 set -e
 install_requested=false
 use_ccache=false
+bootstrap_only=false
 build_config="release"
 
 # simple argument parsing
@@ -13,8 +14,15 @@ for arg in "$@"; do
     use_ccache=true
   elif [[ "$arg" == "--build-debug" ]]; then
     build_config="debug"
+  elif [[ "$arg" == "--bootstrap-only" ]]; then
+    bootstrap_only=true
   fi
 done
+
+if $bootstrap_only && $install_requested; then
+  echo "--bootstrap-only cannot be combined with --install" >&2
+  exit 1
+fi
 
 # function to display commands before running them
 exe() { echo ": $@" ; "$@" ; }
@@ -110,7 +118,7 @@ else
 fi
 
 # Use a dedicated directory for the STDLESS bootstrap build so that the
-# cmake cache with LUTE_STDLESS=ON never contaminates the real debug build
+# cmake cache with LUTE_STDLESS=ON never contaminates the final build
 # directory that luthier will configure afterwards.
 BOOTSTRAP_BUILD_PATH=build/lute0-bootstrap
 rm -rf build && mkdir build
@@ -127,11 +135,16 @@ stage_end "configure lute0"
 stage_start "build lute0"
 exe ninja -C $BOOTSTRAP_BUILD_PATH $EXE_PATH
 stage_end "build lute0"
-echo "built lute0 at $BOOTSTRAP_BUILD_PATH/$EXE_PATH"
 
-# use lute0 to build lute with the standard library included.
 LUTESTRAP=./$BOOTSTRAP_BUILD_PATH/$EXE_PATH
 mv $LUTESTRAP $OUT_BINARY
+echo "built lute0 at $OUT_BINARY"
+
+if $bootstrap_only; then
+  exit 0
+fi
+
+# use lute0 to build lute with the standard library included.
 LUTHIER_CCACHE=""
 if $use_ccache; then
   LUTHIER_CCACHE="--with-ccache"

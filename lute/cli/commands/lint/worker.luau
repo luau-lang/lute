@@ -5,10 +5,11 @@ local types = require("@lint")
 
 -- populate in initialize
 local lintRules: { types.LintRule } = {}
-local configData: internalTypes.RuleConfigData = {
+local configData: internalTypes.GlobalRuleConfigData = {
 	ruleConfigs = {},
 	ruleIgnores = {},
 	globals = {},
+	overrides = {},
 }
 
 local worker = {}
@@ -18,7 +19,7 @@ function worker.initialize(rulesPath: string?, noDefaults: boolean, configPath: 
 	lintRules, configData = lintCore.initialize(configPath, noDefaults, rulesPath, verbose)
 end
 
-function worker.lintFile(file: string, autofix: boolean, verbose: boolean): { types.LintViolation }
+function worker.lintFile(file: string, autofix: boolean, verbose: boolean): ({ types.LintViolation }, boolean)
 	return lintCore.lintFile(pathLib.resolve(file), lintRules, autofix, configData, verbose)
 end
 

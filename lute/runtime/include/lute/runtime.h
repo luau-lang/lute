@@ -1,8 +1,10 @@
 #pragma once
 
+#include "lute/mounttable.h"
 #include "lute/ref.h"
 #include "lute/reporter.h"
 
+#include "Luau/DenseHash.h"
 #include "Luau/Variant.h"
 #include "Luau/VecDeque.h"
 
@@ -59,7 +61,7 @@ using RuntimeStep = Luau::Variant<StepSuccess, StepErr, StepEmpty>;
 
 struct Runtime
 {
-    Runtime(LuteReporter& reporter, bool debugMode = false);
+    Runtime(LuteReporter& reporter, MountTable mounts, bool debugMode = false);
     ~Runtime();
 
     bool runToCompletion();
@@ -91,6 +93,8 @@ struct Runtime
     // once that thread eventually returns or errors after any number of yields.
     void addThreadCompletionHandler(lua_State* L, ThreadCompletionHandler completion);
 
+    void addShutdownHook(const void* key, std::function<void()> hook);
+
     // Run 'f' in a libuv work queue
     void runInWorkQueue(std::function<void()> f);
 
@@ -121,6 +125,10 @@ struct Runtime
 
     LuteReporter& reporter;
 
+    // .mounts.json files this runtime has loaded. A child runtime gets a copy of its parent's table. Declared before
+    // the VM, so the require context the VM owns never outlives it.
+    MountTable mounts;
+
     // VM for this runtime
     std::unique_ptr<lua_State, void (*)(lua_State*)> globalState;
 
@@ -142,12 +150,16 @@ struct Runtime
     // for debug mode only:
     const bool debugMode;
     std::atomic<int> numLaunchedDebuggees = 0;
+    std::function<void()> pendingDebugStopNotification;
     void stopDebug();
     void continueDebug();
     void waitForDebugContinue();
     // Same as scheduleLuauCallback but we since we don't call this within a libuv completion callback
     // we need to wake up the libuv event loop.
     void scheduleDebugLuauCallback(std::shared_ptr<Ref> callbackRef, std::function<int(lua_State*)> argPusher);
+    // uncaught exceptions are handled by the runtime when we finish a thread that has an erroring state.
+    std::function<bool(lua_State* L)> onUncaughtError;
+    bool runUncaughtExceptionCompletion(lua_State* L);
 
 private:
     bool runThreadCompletionHandler(lua_State* L, int status);
@@ -156,6 +168,7 @@ private:
     std::mutex continuationMutex;
     std::vector<std::function<void()>> continuations;
     std::unordered_map<lua_State*, ThreadCompletionHandler> threadCompletionHandlers;
+    Luau::DenseHashMap<const void*, std::function<void()>> shutdownHooks;
 
     std::atomic<bool> stop;
     std::condition_variable runLoopCv;

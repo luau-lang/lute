@@ -13,6 +13,7 @@
 
 #include <assert.h>
 #include <string>
+#include <utility>
 
 static void lua_close_checked(lua_State* L)
 {
@@ -27,8 +28,9 @@ ThreadToContinue::ThreadToContinue(bool success, std::shared_ptr<Ref> ref, int a
 {
 }
 
-Runtime::Runtime(LuteReporter& reporter, bool debugMode)
+Runtime::Runtime(LuteReporter& reporter, MountTable mounts, bool debugMode)
     : reporter(reporter)
+    , mounts(std::move(mounts))
     , globalState(nullptr, lua_close_checked)
     , dataCopy(nullptr, lua_close_checked)
     , debugMode(debugMode)
@@ -65,6 +67,11 @@ Runtime::~Runtime()
         uv_thread_join(&runLoopThread);
         runLoopThreadStarted = false;
     }
+
+    for (auto& [key, hook] : shutdownHooks)
+        hook();
+    shutdownHooks.clear();
+
     uv_close((uv_handle_t*)&wakeupEventLoop, nullptr);
     //  We need to run the event loop to process the uv_close since it is asynchronous
     uv_run(&eventLoop, UV_RUN_ONCE);
@@ -147,6 +154,15 @@ RuntimeStep Runtime::runOnce()
     else
         status = lua_resume(L, nullptr, next.argumentCount);
 
+    // if we're in debugmode and encounter an exception, return step sucess here to pause execution.
+    // We then call the thread completion callback with LUA_ERRRUN on target.continueProcess()
+    // We can never return StepErr here, so in the debug mode, the entirety of
+    // error reporting is the responsibility of the debugger onUncaughtException callback.
+    if (debugMode && status == LUA_ERRRUN && onUncaughtError && onUncaughtError(L))
+    {
+        return StepSuccess{L};
+    }
+
     if (status == LUA_YIELD || status == LUA_BREAK)
     {
         return StepSuccess{L};
@@ -179,6 +195,13 @@ bool Runtime::runToCompletion()
         }
 
         auto step = runOnce();
+
+        if (debugMode && pendingDebugStopNotification)
+        {
+            auto debugStopNotification = std::move(pendingDebugStopNotification);
+            pendingDebugStopNotification = nullptr;
+            debugStopNotification();
+        }
 
         if (auto err = Luau::get_if<StepErr>(&step))
         {
@@ -263,6 +286,11 @@ void Runtime::addThreadCompletionHandler(lua_State* L, ThreadCompletionHandler c
     threadCompletionHandlers[L] = std::move(completion);
 }
 
+void Runtime::addShutdownHook(const void* key, std::function<void()> hook)
+{
+    shutdownHooks.try_insert(key, std::move(hook));
+}
+
 bool Runtime::runThreadCompletionHandler(lua_State* L, int status)
 {
     auto it = threadCompletionHandlers.find(L);
@@ -297,7 +325,7 @@ void Runtime::scheduleLuauError(std::shared_ptr<Ref> ref, std::string error)
     std::unique_lock lock(continuationMutex);
 
     continuations.push_back(
-        [this, ref, error = std::move(error)]() mutable
+        [this, ref = std::move(ref), error = std::move(error)]() mutable
         {
             ref->push(GL);
             lua_State* L = lua_tothread(GL, -1);
@@ -316,7 +344,7 @@ void Runtime::scheduleLuauResume(std::shared_ptr<Ref> ref, std::function<int(lua
     std::unique_lock lock(continuationMutex);
 
     continuations.push_back(
-        [this, ref, cont = std::move(cont)]() mutable
+        [this, ref = std::move(ref), cont = std::move(cont)]() mutable
         {
             ref->push(GL);
             lua_State* L = lua_tothread(GL, -1);
@@ -407,10 +435,9 @@ void Runtime::continueDebug()
 }
 
 // stopDebug() actually allows for some C bookkeeping when we are unwinding the stack
-// when it is called within a callback such as debugbreak or debugInterrupt, which you could imagine might
-// lead to a race condition. The important thing is that this bookkeeping does not touch the Luau state that we can inspect
-// making this a nonissue.
-// We never schedule any Luau code to run afterwards, which means this is fine.
+// when it is called within a callback such as debugbreak or debugInterrupt.
+// We thus schedule any Luau callbacks to run after we are guaranteed to be stopped
+// in runToCompletion().
 void Runtime::stopDebug()
 {
     LUTE_ASSERT(debugMode);
@@ -424,6 +451,12 @@ void Runtime::waitForDebugContinue()
     std::unique_lock<std::mutex> lock(debugMutex);
     while (debugStopped)
         debugStoppedCv.wait(lock);
+}
+
+bool Runtime::runUncaughtExceptionCompletion(lua_State* L)
+{
+    LUTE_ASSERT(debugMode);
+    return runThreadCompletionHandler(L, LUA_ERRRUN);
 }
 
 uv_loop_t* Runtime::getEventLoop()
@@ -446,7 +479,8 @@ void ResumeTokenData::fail(std::string error)
     assert(!completed);
     completed = true;
 
-    runtime->scheduleLuauError(ref, std::move(error));
+    // The thread's Ref moves into the task so that it is released on the runtime that owns the thread
+    runtime->scheduleLuauError(std::move(ref), std::move(error));
     runtime->releasePendingToken();
 }
 
@@ -455,7 +489,7 @@ void ResumeTokenData::complete(std::function<int(lua_State*)> cont)
     assert(!completed);
     completed = true;
 
-    runtime->scheduleLuauResume(ref, std::move(cont));
+    runtime->scheduleLuauResume(std::move(ref), std::move(cont));
     runtime->releasePendingToken();
 }
 

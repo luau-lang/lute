@@ -23,3 +23,7 @@ You should instead do:
 ```luau
 a, b = b, a
 ```
+
+## Autofix
+
+`--auto-fix` rewrites the two statements as one swap, `a, b = b, a`. Check that a swap is what you meant, because the original code sets both names to the value of `b`.

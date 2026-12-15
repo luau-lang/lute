@@ -22,7 +22,7 @@
 
 const Luau::DenseHashMap<std::string, lua_CFunction> kLuteModules = []()
 {
-    Luau::DenseHashMap<std::string, lua_CFunction> map{""};
+    Luau::DenseHashMap<std::string, lua_CFunction> map;
     map["@lute/crypto.luau"] = luteopen_crypto;
     map["@lute/fs.luau"] = luteopen_fs;
     map["@lute/io.luau"] = luteopen_io;
@@ -32,6 +32,8 @@ const Luau::DenseHashMap<std::string, lua_CFunction> kLuteModules = []()
     map["@lute/net/server.luau"] = luteopen_net_server;
     map["@lute/process.luau"] = luteopen_process;
     map["@lute/syntax/cst.luau"] = luteopen_syntax;
+    // mutablecst exposes runtime span library
+    map["@lute/syntax/mutablecst.luau"] = luteopen_syntax;
     map["@lute/syntax/parser.luau"] = luteopen_syntax_parser;
     map["@lute/system.luau"] = luteopen_system;
     map["@lute/task.luau"] = luteopen_task;

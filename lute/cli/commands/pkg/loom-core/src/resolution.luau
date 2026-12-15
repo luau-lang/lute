@@ -4,15 +4,17 @@ local lockfile = require("./lockfile")
 local path = require("@std/path")
 local pp = require("@batteries/pp")
 local manifest = require("./manifest")
+local registry = require("./registry")
+local registryUrlUtil = require("./registryurl")
 local semver = require("./semver")
 local store = require("./store")
 
 local function getManifestPath(directory: string): string
-	return `{directory}/loom.config.luau`
+	return `{directory}/pkg.luau`
 end
 
 local function getLockfilePath(directory: string): string
-	return `{directory}/loom.lock.luau`
+	return `{directory}/pkg.lock.luau`
 end
 
 local function getKey(spec: manifest.DependencySpec): string
@@ -23,64 +25,135 @@ local function getKey(spec: manifest.DependencySpec): string
 	return spec.name
 end
 
-local function hasConflict(resolved: lockfile.LockfileDependency, incoming: manifest.DependencySpec): boolean
-	if resolved.sourceKind ~= incoming.sourceKind then
-		return true
-	end
-
-	if resolved.source ~= incoming.source then
-		return true
-	end
-
-	if incoming.sourceKind == "github" then
-		return resolved.rev ~= incoming.rev
-	end
-
-	return false
+local function hasConflict(
+	resolved: lockfile.LockfileDependency,
+	incoming: manifest.DependencySpec,
+	rootDirectory: string
+): boolean
+	return not lockfile.isSameSource(resolved, incoming, rootDirectory)
 end
 
-local function normalizePathDependency(
-	spec: manifest.DependencySpec,
-	installPath: string,
-	rootDirectory: string
-): manifest.DependencySpec
-	-- normalization is a no-op if it's not a path dependency
-	if spec.sourceKind ~= "path" then
+local function selectGitHubTarget(spec: manifest.GitHubDependencySpec, sourcePath: string): string
+	if spec.target == nil then
+		return sourcePath
+	end
+
+	assert(not path.isAbsolute(spec.target), `Target for package '{spec.name}' must be a relative path`)
+	local targetPath = path.format(path.resolve(sourcePath, spec.target))
+	if not fs.exists(targetPath) then
+		error(`Target directory not found: {targetPath} (for package '{spec.name}')`)
+	end
+
+	return targetPath
+end
+
+type SourceLocation = {
+	-- the package's location in store
+	read directory: string,
+	-- the git repo's bound
+	read checkout: { read root: string, read spec: manifest.GitHubDependencySpec }?,
+}
+
+-- Converts path dependency in git package to a github dependency
+-- if dependency not a path dependency / the parent package not a github package, spec unchanged
+-- otherwise resolves declared path from the selected package directory (target) as long as it exist and is in the original repo
+local function resolveDependencySource(spec: manifest.DependencySpec, from: SourceLocation): manifest.DependencySpec
+	local checkout = from.checkout
+	if spec.sourceKind ~= "path" or checkout == nil then
 		return spec
 	end
 
-	local sourcePath = path.format(path.resolve(installPath, spec.source))
-	if not fs.exists(sourcePath) then
-		error(`Path dependency directory not found: {sourcePath} (for package '{spec.name}')`)
+	if not fs.exists(spec.directory) then
+		error(`Path dependency directory not found: {spec.directory} (for package '{spec.name}')`)
+	end
+
+	local target = path.relative(checkout.root, spec.directory)
+	if target.parts[1] == ".." then
+		error(
+			`Path dependency '{spec.name}' leaves its GitHub checkout {checkout.spec.source}; use a GitHub or registry dependency instead`
+		)
 	end
 
 	return table.freeze({
 		name = spec.name,
-		sourceKind = "path",
-		source = path.format(path.relative(rootDirectory, sourcePath)),
-	}) :: manifest.PathDependencySpec
+		sourceKind = "github" :: "github",
+		source = checkout.spec.source,
+		rev = checkout.spec.rev,
+		target = if #target.parts == 0
+			then nil
+			else path.posix.format({
+				parts = target.parts,
+				absolute = false,
+			}),
+	} :: manifest.GitHubDependencySpec)
 end
 
-local function fetchSource(spec: manifest.DependencySpec, rootDirectory: string): string
+local function fetchSource(spec: manifest.DependencySpec): SourceLocation
 	if spec.sourceKind == "path" then
-		local sourcePath = path.format(path.resolve(rootDirectory, spec.source))
-		if not fs.exists(sourcePath) then
-			error(`Path dependency directory not found: {sourcePath} (for package '{spec.name}')`)
+		if not fs.exists(spec.directory) then
+			error(`Path dependency directory not found: {spec.directory} (for package '{spec.name}')`)
 		end
-		return sourcePath
+		return { directory = spec.directory }
 	elseif spec.sourceKind == "github" then
 		store.ensureStoreDirectory()
 
-		local key = getKey(spec)
+		local key = store.getGitHubCheckoutKey(spec.source, spec.rev)
 		local sourcePath = store.getPackagePath(key)
 		if not store.hasPackage(key) then
 			github.installPackage(spec.source, spec.rev, sourcePath)
 		end
 
-		return sourcePath
+		return {
+			directory = selectGitHubTarget(spec, sourcePath),
+			checkout = { root = sourcePath, spec = spec },
+		}
 	else
 		error(`Unsupported source kind: {spec.sourceKind} for package {spec.name}`)
 	end
+end
+
+local function getSourceImportRoot(
+	key: string,
+	selectedDirectory: string,
+	packageManifest: manifest.ProjectManifest
+): string
+	-- manifest has already verified content root does not leave package
+	local contentRoot = packageManifest.package.contentRoot
+	local importRoot = if contentRoot
+		then path.format(path.resolve(selectedDirectory, contentRoot))
+		else selectedDirectory
+	assert(
+		fs.exists(importRoot) and fs.type(importRoot) == "dir",
+		`Package '{key}' content root is not a directory: {importRoot}`
+	)
+	return importRoot
+end
+
+local function getSourceInstallPath(
+	spec: manifest.DependencySpec,
+	rootDirectory: string,
+	location: SourceLocation,
+	importRoot: string
+): string
+	if spec.sourceKind == "path" then
+		return path.posix.format({
+			parts = path.relative(rootDirectory, importRoot).parts,
+			absolute = false,
+		})
+	end
+
+	assert(spec.sourceKind == "github", `Unsupported source kind: {spec.sourceKind} for package {spec.name}`)
+	local checkout = location.checkout
+	assert(checkout ~= nil, `GitHub package '{spec.name}' has no checkout`)
+	local relativeImportRoot = path.relative(checkout.root, importRoot)
+	return store.getGitHubInstallPath(
+		spec.source,
+		spec.rev,
+		path.posix.format({
+			parts = relativeImportRoot.parts,
+			absolute = false,
+		})
+	)
 end
 
 export type ResolveOptions = {
@@ -91,67 +164,177 @@ export type ResolveOptions = {
 type RootRegistryAlias = {
 	read alias: string,
 	read name: string,
+	read dev: boolean,
 }
 
 type ResolutionState = {
 	queue: { manifest.DependencySpec },
 	queueIndex: number,
 	dependencies: { [string]: string },
+	devDependencies: { [string]: string },
 	packages: { [string]: lockfile.LockfileDependency },
 	registryRequirements: { [string]: semver.Requirement },
+	-- Maps a source-qualified package identity to its name in the registry.
 	registrySources: { [string]: string },
+	-- Maps an unqualified registry package name to all source-qualified identities seen for it.
+	registryIdentitiesBySource: { [string]: { [string]: boolean } },
 	rootRegistryAliases: { RootRegistryAlias },
-	unresolvedRegistryDependencies: { [string]: { [string]: string } },
+	-- Requirements are retained until registry resolution so dependency edges can
+	-- target the solver-selected compatibility slot rather than a package name.
+	unresolvedRegistryDependencies: { [string]: { [string]: semver.Requirement } },
 	openDependencies: { [string]: { [string]: string } },
+	unresolvedRegistryDevDependencies: { [string]: { [string]: semver.Requirement } },
+	openDevDependencies: { [string]: { [string]: string } },
+	registryUrlByPackage: { [string]: string },
+	memberKeys: { [string]: boolean },
 }
 
-local function removeRequirementsForPackage(registryRequirements: { [string]: semver.Requirement }, packageName: string)
-	for reqKey, req in registryRequirements do
-		if req.name == packageName then
-			registryRequirements[reqKey] = nil
+local function getRegistryPackageName(name: string, registryUrl: string?): string
+	if registryUrl == nil then
+		return name
+	end
+
+	return store.qualifyRegistryKey(name, registryUrl)
+end
+
+local function registerRegistryPackage(
+	registrySources: { [string]: string },
+	registryIdentitiesBySource: { [string]: { [string]: boolean } },
+	registryUrlByPackage: { [string]: string },
+	name: string,
+	registryUrl: string?
+): string
+	local registryPackageName = getRegistryPackageName(name, registryUrl)
+	registrySources[registryPackageName] = name
+
+	if not registryIdentitiesBySource[name] then
+		registryIdentitiesBySource[name] = {}
+	end
+	registryIdentitiesBySource[name][registryPackageName] = true
+
+	if registryUrl then
+		registryUrlByPackage[registryPackageName] = registryUrl
+	end
+
+	return registryPackageName
+end
+
+local function getRegistryLockKey(state: ResolutionState, registryPackageName: string, version: string): string
+	local source = state.registrySources[registryPackageName] or registryPackageName
+	local identities = state.registryIdentitiesBySource[source]
+	local identityCount = 0
+	if identities then
+		for _ in identities do
+			identityCount += 1
 		end
 	end
+
+	local packageName = if identityCount > 1 then registryPackageName else source
+	return `{packageName}@{version}`
+end
+
+local function assertNotVirtualPackage(key: string, packageManifest: manifest.ProjectManifest)
+	if packageManifest.package.name == nil then
+		error(
+			`'{key}' points at a virtual package, which cannot be depended on; point at one of its packages' directories instead (for GitHub, set 'target')`
+		)
+	end
+end
+
+local function getMemberKeys(
+	rootManifest: manifest.ProjectManifest,
+	overrides: { [string]: manifest.DependencySpec }
+): { [string]: boolean }
+	local members: { [string]: boolean } = {}
+	if rootManifest.package.name ~= nil then
+		return members
+	end
+
+	for _, section in { rootManifest.package.dependencies, rootManifest.package.devDependencies } do
+		for _, spec in section do
+			if spec.sourceKind ~= "path" then
+				continue
+			end
+			local effectiveSpec = overrides[spec.name] or spec
+			if effectiveSpec.sourceKind == "path" then
+				members[getKey(effectiveSpec)] = true
+			end
+		end
+	end
+
+	return members
 end
 
 local function collectSourcePackageDependencies(
 	key: string,
-	installPath: string,
-	rootDirectory: string,
+	location: SourceLocation,
+	dependencyManifest: manifest.ProjectManifest,
+	overrides: { [string]: manifest.DependencySpec },
+	rootRegistryUrl: string?,
 	transitiveDependencies: { [string]: string },
+	transitiveDevDependencies: { [string]: string }?,
 	queue: { manifest.DependencySpec },
 	registryRequirements: { [string]: semver.Requirement },
 	registrySources: { [string]: string },
-	unresolvedRegistryDependencies: { [string]: { [string]: string } }
+	registryIdentitiesBySource: { [string]: { [string]: boolean } },
+	unresolvedRegistryDependencies: { [string]: { [string]: semver.Requirement } },
+	unresolvedRegistryDevDependencies: { [string]: { [string]: semver.Requirement } },
+	registryUrlByPackage: { [string]: string }
 )
-	local nestedManifestPath = getManifestPath(installPath)
-	if not fs.exists(nestedManifestPath) then
-		return
-	end
+	local function collectDependencies(
+		dependencies: { [string]: manifest.DependencySpec },
+		targetDependencies: { [string]: string },
+		targetUnresolvedRegistryDependencies: { [string]: { [string]: semver.Requirement } }
+	)
+		for dependencyAlias, dependencySpec in dependencies do
+			local sourceSpec = resolveDependencySource(dependencySpec, location)
+			local overrideSpec = overrides[sourceSpec.name]
+			local effectiveSpec = overrideSpec or sourceSpec
 
-	local dependencyManifest = manifest.parseFile(nestedManifestPath)
-	for dependencyAlias, dependencySpec in dependencyManifest.package.dependencies do
-		local normalizedSpec = normalizePathDependency(dependencySpec, installPath, rootDirectory)
-
-		if normalizedSpec.sourceKind == "registry" then
-			registryRequirements[`{key}:{dependencyAlias}`] = {
-				name = normalizedSpec.name,
-				constraint = semver.parseConstraint(normalizedSpec.version),
-				requiredBy = key,
-				aliasedAs = if dependencyAlias ~= normalizedSpec.name then dependencyAlias else nil,
-			}
-
-			registrySources[normalizedSpec.name] = normalizedSpec.source
-
-			if not unresolvedRegistryDependencies[key] then
-				unresolvedRegistryDependencies[key] = {}
+			if sourceSpec.sourceKind == "registry" then
+				assert(
+					dependencyManifest.registry ~= nil,
+					`Package '{key}' has registry dependency '{sourceSpec.name}' but no 'registry' field in its manifest.`
+				)
 			end
 
-			unresolvedRegistryDependencies[key][dependencyAlias] = normalizedSpec.name
-			continue
-		end
+			if effectiveSpec.sourceKind == "registry" then
+				local effectiveRegistryUrl = if overrideSpec then rootRegistryUrl else dependencyManifest.registry
+				local registryPackageName = registerRegistryPackage(
+					registrySources,
+					registryIdentitiesBySource,
+					registryUrlByPackage,
+					effectiveSpec.name,
+					effectiveRegistryUrl
+				)
 
-		transitiveDependencies[dependencyAlias] = getKey(normalizedSpec)
-		table.insert(queue, normalizedSpec)
+				local requirement: semver.Requirement = table.freeze({
+					name = registryPackageName,
+					constraint = semver.parseConstraint(effectiveSpec.version),
+					requiredBy = key,
+					aliasedAs = if dependencyAlias ~= effectiveSpec.name then dependencyAlias else nil,
+				})
+				registryRequirements[`{key}:{dependencyAlias}`] = requirement
+
+				if not targetUnresolvedRegistryDependencies[key] then
+					targetUnresolvedRegistryDependencies[key] = {}
+				end
+
+				targetUnresolvedRegistryDependencies[key][dependencyAlias] = requirement
+			else
+				targetDependencies[dependencyAlias] = getKey(effectiveSpec)
+				table.insert(queue, effectiveSpec)
+			end
+		end
+	end
+
+	collectDependencies(dependencyManifest.package.dependencies, transitiveDependencies, unresolvedRegistryDependencies)
+	if transitiveDevDependencies then
+		collectDependencies(
+			dependencyManifest.package.devDependencies,
+			transitiveDevDependencies,
+			unresolvedRegistryDevDependencies
+		)
 	end
 end
 
@@ -160,15 +343,23 @@ local function resolveSourcePackage(
 	rootDirectory: string,
 	packages: { [string]: lockfile.LockfileDependency },
 	openDependencies: { [string]: { [string]: string } },
+	openDevDependencies: { [string]: { [string]: string } },
 	queue: { manifest.DependencySpec },
 	registryRequirements: { [string]: semver.Requirement },
 	registrySources: { [string]: string },
-	unresolvedRegistryDependencies: { [string]: { [string]: string } }
+	registryIdentitiesBySource: { [string]: { [string]: boolean } },
+	unresolvedRegistryDependencies: { [string]: { [string]: semver.Requirement } },
+	unresolvedRegistryDevDependencies: { [string]: { [string]: semver.Requirement } },
+	registryUrlByPackage: { [string]: string },
+	overrides: { [string]: manifest.DependencySpec },
+	rootRegistryUrl: string?,
+	memberKeys: { [string]: boolean },
+	excludeDev: boolean
 ): string
 	local key = getKey(spec)
 
 	if packages[key] then
-		if hasConflict(packages[key], spec) then
+		if hasConflict(packages[key], spec, rootDirectory) then
 			error(
 				`Source mismatch for package '{spec.name}':\n`
 					.. `  resolved: {packages[key].source} ({packages[key].sourceKind})\n`
@@ -182,35 +373,65 @@ local function resolveSourcePackage(
 
 	local transitiveDependencies: { [string]: string } = {}
 	openDependencies[key] = transitiveDependencies
+	local transitiveDevDependencies: { [string]: string }? = nil
+	if memberKeys[key] and not excludeDev then
+		transitiveDevDependencies = {}
+		openDevDependencies[key] = transitiveDevDependencies
+	end
 
-	local installPath = fetchSource(spec, rootDirectory)
+	local location = fetchSource(spec)
+	local nestedManifestPath = getManifestPath(location.directory)
+	if not fs.exists(nestedManifestPath) then
+		error(`Package '{key}' does not contain a manifest: {nestedManifestPath}`)
+	end
+	local dependencyManifest = manifest.parseFile(nestedManifestPath)
+	assertNotVirtualPackage(key, dependencyManifest)
+	local importRoot = getSourceImportRoot(key, location.directory, dependencyManifest)
 
 	collectSourcePackageDependencies(
 		key,
-		installPath,
-		rootDirectory,
+		location,
+		dependencyManifest,
+		overrides,
+		rootRegistryUrl,
 		transitiveDependencies,
+		transitiveDevDependencies,
 		queue,
 		registryRequirements,
 		registrySources,
-		unresolvedRegistryDependencies
+		registryIdentitiesBySource,
+		unresolvedRegistryDependencies,
+		unresolvedRegistryDevDependencies,
+		registryUrlByPackage
 	)
 
 	packages[key] = table.freeze({
 		name = spec.name,
 		rev = if spec.sourceKind == "github" then spec.rev else nil,
-		source = spec.source,
+		source = if spec.sourceKind == "path"
+			then path.posix.format({
+				parts = path.relative(rootDirectory, spec.directory).parts,
+				absolute = false,
+			})
+			else spec.source,
 		sourceKind = spec.sourceKind,
-		installPath = if spec.sourceKind == "path"
-			then path.format(path.relative(rootDirectory, installPath))
-			else store.toStorePath(key),
+		target = if spec.sourceKind == "github" then spec.target else nil,
+		installPath = getSourceInstallPath(spec, rootDirectory, location, importRoot),
 		dependencies = transitiveDependencies,
+		devDependencies = transitiveDevDependencies,
+		registry = nil,
 	})
 
 	return key
 end
 
-local function processSourceQueue(state: ResolutionState, rootDirectory: string)
+local function processSourceQueue(
+	state: ResolutionState,
+	rootDirectory: string,
+	overrides: { [string]: manifest.DependencySpec },
+	rootRegistryUrl: string?,
+	excludeDev: boolean
+)
 	while state.queueIndex <= #state.queue do
 		local spec = state.queue[state.queueIndex]
 		state.queueIndex += 1
@@ -220,17 +441,26 @@ local function processSourceQueue(state: ResolutionState, rootDirectory: string)
 			rootDirectory,
 			state.packages,
 			state.openDependencies,
+			state.openDevDependencies,
 			state.queue,
 			state.registryRequirements,
 			state.registrySources,
-			state.unresolvedRegistryDependencies
+			state.registryIdentitiesBySource,
+			state.unresolvedRegistryDependencies,
+			state.unresolvedRegistryDevDependencies,
+			state.registryUrlByPackage,
+			overrides,
+			rootRegistryUrl,
+			state.memberKeys,
+			excludeDev
 		)
 	end
 end
 
 local function buildEffectiveUniverse(
 	universe: semver.Universe,
-	overrides: { [string]: manifest.DependencySpec }
+	overrides: { [string]: manifest.DependencySpec },
+	registrySources: { [string]: string }
 ): (semver.Universe, { [string]: { [string]: string } })
 	local registryOverrides: { [string]: semver.Constraint } = {}
 	local sourceOverrideNames: { [string]: boolean } = {}
@@ -246,38 +476,40 @@ local function buildEffectiveUniverse(
 	local sourceOverridedDeps: { [string]: { [string]: string } } = {}
 
 	for pkgName, versions in universe do
-		if registryOverrides[pkgName] then
+		local sourceName = registrySources[pkgName] or pkgName
+		if registryOverrides[sourceName] then
 			local filtered: { semver.PackageVersion } = {}
 			for _, v in versions do
-				if semver.satisfies(v.version, registryOverrides[pkgName]) then
+				if semver.satisfies(v.version, registryOverrides[sourceName]) then
 					table.insert(filtered, v)
 				end
 			end
 			assert(
 				#filtered > 0,
-				`Override constrains '{pkgName}' to {semver.formatConstraint(registryOverrides[pkgName])}, but no matching version exists in the registry`
+				`Override constrains '{sourceName}' to {semver.formatConstraint(registryOverrides[sourceName])}, but no matching version exists in the registry`
 			)
 			effective[pkgName] = filtered
-		elseif sourceOverrideNames[pkgName] then
+		elseif sourceOverrideNames[sourceName] then
 			continue
 		else
 			local rewritten: { semver.PackageVersion } = {}
 			for _, v in versions do
 				local newDeps: { [string]: semver.Requirement } = {}
 				for alias, dep in v.dependencies do
-					if registryOverrides[dep.name] then
+					local dependencySource = registrySources[dep.name] or dep.name
+					if registryOverrides[dependencySource] then
 						newDeps[alias] = table.freeze({
 							name = dep.name,
-							constraint = registryOverrides[dep.name],
+							constraint = registryOverrides[dependencySource],
 							requiredBy = dep.requiredBy,
 							aliasedAs = dep.aliasedAs,
 						})
-					elseif sourceOverrideNames[dep.name] then
+					elseif sourceOverrideNames[dependencySource] then
 						local vKey = `{v.name}@{v.versionString}`
 						if not sourceOverridedDeps[vKey] then
 							sourceOverridedDeps[vKey] = {}
 						end
-						sourceOverridedDeps[vKey][alias] = dep.name
+						sourceOverridedDeps[vKey][alias] = dependencySource
 					else
 						newDeps[alias] = dep
 					end
@@ -299,69 +531,100 @@ local function buildEffectiveUniverse(
 	return effective, sourceOverridedDeps
 end
 
-local function pathDepsAreStale(
+local function aliasesAreStale(
 	lock: lockfile.Lockfile,
+	recorded: { [string]: string },
+	expected: { [string]: manifest.DependencySpec },
 	rootDirectory: string,
-	overrides: { [string]: manifest.DependencySpec }
+	overrides: { [string]: manifest.DependencySpec },
+	rootRegistryUrl: string?,
+	packageRegistryUrl: string?
 ): boolean
-	for _, pkg in lock.packages do
-		if pkg.sourceKind ~= "path" then
-			continue
-		end
-
-		local packageInstallPath = path.format(path.join(rootDirectory, pkg.installPath))
-		local depManifestPath = path.format(path.join(packageInstallPath, "loom.config.luau"))
-		if not fs.exists(depManifestPath) then
+	for alias in expected do
+		if recorded[alias] == nil then
 			return true
 		end
-
-		local ok, depManifest = pcall(manifest.parseFile, depManifestPath)
-		if not ok then
+	end
+	for alias in recorded do
+		if expected[alias] == nil then
 			return true
 		end
-
-		for alias in depManifest.package.dependencies do
-			if pkg.dependencies[alias] == nil then
-				return true
-			end
+	end
+	for alias, declaredSpec in expected do
+		local overrideSpec = overrides[declaredSpec.name]
+		local depSpec = overrideSpec or declaredSpec
+		local recordedPkg = lock.packages[recorded[alias]]
+		if recordedPkg == nil or not lockfile.isSameSource(recordedPkg, depSpec, rootDirectory) then
+			return true
 		end
-
-		for alias in pkg.dependencies do
-			if depManifest.package.dependencies[alias] == nil then
+		if depSpec.sourceKind == "registry" then
+			local registryUrl = if overrideSpec then rootRegistryUrl else packageRegistryUrl
+			local constraint = semver.parseConstraint(depSpec.version)
+			local lockedVersion = semver.tryParse(recordedPkg.rev :: string)
+			if
+				recordedPkg.source ~= depSpec.source
+				or not registryUrlUtil.equals(recordedPkg.registry, registryUrl)
+				or lockedVersion == nil
+				or not semver.satisfies(lockedVersion, constraint)
+			then
 				return true
-			end
-		end
-
-		for alias, depSpec in depManifest.package.dependencies do
-			local ok, normalizedDepSpec = pcall(normalizePathDependency, depSpec, packageInstallPath, rootDirectory)
-			if not ok then
-				return true
-			end
-			depSpec = overrides[(normalizedDepSpec :: manifest.DependencySpec).name] or normalizedDepSpec
-
-			local recordedKey = pkg.dependencies[alias]
-			if recordedKey == nil then
-				continue
-			end
-			local recordedPkg = lock.packages[recordedKey]
-			if recordedPkg == nil then
-				return true
-			end
-			if recordedPkg.sourceKind ~= depSpec.sourceKind then
-				return true
-			end
-			if depSpec.sourceKind == "github" then
-				if recordedPkg.source ~= depSpec.source or recordedPkg.rev ~= depSpec.rev then
-					return true
-				end
-			elseif depSpec.sourceKind == "path" then
-				if recordedPkg.source ~= depSpec.source then
-					return true
-				end
 			end
 		end
 	end
 	return false
+end
+
+local function pathDepsAreStale(
+	lock: lockfile.Lockfile,
+	rootDirectory: string,
+	overrides: { [string]: manifest.DependencySpec },
+	rootRegistryUrl: string?,
+	rootLocalDevPackageKeys: { [string]: boolean }
+): (boolean, string?)
+	for key, pkg in lock.packages do
+		if pkg.sourceKind ~= "path" then
+			continue
+		end
+		-- installPath is the package's import root and can be below the directory
+		-- containing its manifest when the package declares content_root.
+		local packageDirectory = path.format(path.resolve(rootDirectory, pkg.source))
+		local depManifestPath = path.format(path.join(packageDirectory, "pkg.luau"))
+		if not fs.exists(depManifestPath) then
+			return true, `path dependency '{pkg.name}' has no manifest`
+		end
+		local ok, depManifest = pcall(manifest.parseFile, depManifestPath)
+		if not ok then
+			return true, `path dependency '{pkg.name}' has an invalid manifest`
+		end
+		if
+			aliasesAreStale(
+				lock,
+				pkg.dependencies,
+				depManifest.package.dependencies,
+				rootDirectory,
+				overrides,
+				rootRegistryUrl,
+				depManifest.registry
+			)
+		then
+			return true, `path dependency '{pkg.name}' dependencies have changed`
+		end
+		if
+			rootLocalDevPackageKeys[key]
+			and aliasesAreStale(
+				lock,
+				pkg.devDependencies or {},
+				depManifest.package.devDependencies,
+				rootDirectory,
+				overrides,
+				rootRegistryUrl,
+				depManifest.registry
+			)
+		then
+			return true, `path dependency '{pkg.name}' dev dependencies have changed`
+		end
+	end
+	return false, nil
 end
 
 local function tryReuseLockfile(
@@ -378,7 +641,18 @@ local function tryReuseLockfile(
 	end
 
 	if existingLock then
-		local satisfied, reason = lockfile.satisfiesManifest(existingLock, rootManifest, excludeDev)
+		local satisfied, reason = lockfile.satisfiesManifest(existingLock, rootManifest, rootDirectory, excludeDev)
+		if satisfied then
+			local pathsAreStale
+			pathsAreStale, reason = pathDepsAreStale(
+				existingLock,
+				rootDirectory,
+				rootManifest.overrides,
+				rootManifest.registry,
+				if excludeDev then {} else getMemberKeys(rootManifest, rootManifest.overrides)
+			)
+			satisfied = not pathsAreStale
+		end
 
 		if options and options.locked then
 			if not satisfied then
@@ -387,7 +661,7 @@ local function tryReuseLockfile(
 			return existingLock, nil
 		end
 
-		if satisfied and not pathDepsAreStale(existingLock, rootDirectory, rootManifest.overrides) then
+		if satisfied then
 			return existingLock, nil
 		end
 	end
@@ -403,7 +677,9 @@ local function tryReuseLockfile(
 				if previousOverrides and previousOverrides[pkg.name] then
 					continue
 				end
-				(lockedRegistryVersions :: { [string]: string })[pkg.name] = pkg.rev
+				local packageName = getRegistryPackageName(pkg.name, pkg.registry)
+				local _lockedVersions = lockedRegistryVersions :: { [string]: string }
+				_lockedVersions[packageName] = pkg.rev
 			end
 		end
 	end
@@ -415,155 +691,270 @@ local function collectRootDependency(
 	state: ResolutionState,
 	rootPackageName: string,
 	dependencyAlias: string,
-	dependencySpec: manifest.DependencySpec
+	dependencySpec: manifest.DependencySpec,
+	registryUrl: string?,
+	overrides: { [string]: manifest.DependencySpec },
+	isDev: boolean
 )
-	if dependencySpec.sourceKind == "registry" then
+	local effectiveSpec = overrides[dependencySpec.name] or dependencySpec
+
+	if effectiveSpec.sourceKind == "registry" then
+		local registryPackageName = registerRegistryPackage(
+			state.registrySources,
+			state.registryIdentitiesBySource,
+			state.registryUrlByPackage,
+			effectiveSpec.name,
+			registryUrl
+		)
 		state.registryRequirements[dependencyAlias] = {
-			name = dependencySpec.name,
-			constraint = semver.parseConstraint(dependencySpec.version),
+			name = registryPackageName,
+			constraint = semver.parseConstraint(effectiveSpec.version),
 			requiredBy = rootPackageName,
-			aliasedAs = if dependencyAlias ~= dependencySpec.name then dependencyAlias else nil,
+			aliasedAs = if dependencyAlias ~= effectiveSpec.name then dependencyAlias else nil,
 		}
 
-		state.registrySources[dependencySpec.name] = dependencySpec.source
-		table.insert(state.rootRegistryAliases, { alias = dependencyAlias, name = dependencySpec.name })
+		table.insert(state.rootRegistryAliases, { alias = dependencyAlias, name = registryPackageName, dev = isDev })
 		return
 	end
 
-	state.dependencies[dependencyAlias] = getKey(dependencySpec)
-	table.insert(state.queue, dependencySpec)
+	local rootDependencies = if isDev then state.devDependencies else state.dependencies
+	rootDependencies[dependencyAlias] = getKey(effectiveSpec)
+	table.insert(state.queue, effectiveSpec)
 end
 
-local function collectRootDependencies(rootManifest: manifest.ProjectManifest, excludeDev: boolean): ResolutionState
+local function collectRootDependencies(
+	rootManifest: manifest.ProjectManifest,
+	overrides: { [string]: manifest.DependencySpec },
+	excludeDev: boolean
+): ResolutionState
 	local state: ResolutionState = {
 		queue = {},
 		queueIndex = 1,
 		dependencies = {},
+		devDependencies = {},
 		packages = {},
 		registryRequirements = {},
 		registrySources = {},
+		registryIdentitiesBySource = {},
 		rootRegistryAliases = {},
 		unresolvedRegistryDependencies = {},
 		openDependencies = {},
+		unresolvedRegistryDevDependencies = {},
+		openDevDependencies = {},
+		registryUrlByPackage = {},
+		memberKeys = getMemberKeys(rootManifest, overrides),
 	}
 
 	for dependencyAlias, dependencySpec in rootManifest.package.dependencies do
-		collectRootDependency(state, rootManifest.package.name, dependencyAlias, dependencySpec)
+		collectRootDependency(
+			state,
+			rootManifest.package.name or "<virtual root>",
+			dependencyAlias,
+			dependencySpec,
+			rootManifest.registry,
+			overrides,
+			false
+		)
 	end
 
 	if not excludeDev then
 		for dependencyAlias, dependencySpec in rootManifest.package.devDependencies do
-			collectRootDependency(state, rootManifest.package.name, dependencyAlias, dependencySpec)
+			collectRootDependency(
+				state,
+				rootManifest.package.name or "<virtual root>",
+				dependencyAlias,
+				dependencySpec,
+				rootManifest.registry,
+				overrides,
+				true
+			)
 		end
 	end
 
 	return state
 end
 
-local function applyOverrides(
-	state: ResolutionState,
-	overrides: { [string]: manifest.DependencySpec },
-	rootDirectory: string
-): { [string]: semver.Requirement }
-	local overriddenPackages: { [string]: semver.Requirement } = {}
+local function queueSourceOverrides(state: ResolutionState, overrides: { [string]: manifest.DependencySpec })
+	local names: { string } = {}
+	for name, spec in overrides do
+		if spec.sourceKind ~= "registry" then
+			table.insert(names, name)
+		end
+	end
+	table.sort(names)
 
-	for overrideName, overrideSpec in overrides do
-		removeRequirementsForPackage(state.registryRequirements, overrideName)
+	for _, name in names do
+		table.insert(state.queue, overrides[name])
+	end
+end
 
-		if overrideSpec.sourceKind == "registry" then
-			local overrideReq = {
-				name = overrideName,
-				constraint = semver.parseConstraint(overrideSpec.version),
-				requiredBy = "override",
-			}
-			state.registryRequirements[`override:{overrideName}`] = overrideReq
-			overriddenPackages[overrideName] = overrideReq
+local function namespaceRegistryUniverse(
+	universe: semver.Universe,
+	registryUrl: string,
+	state: ResolutionState
+): semver.Universe
+	local namespaced: semver.Universe = {}
+	local visited: { [string]: boolean } = {}
 
-			if not state.registrySources[overrideName] then
-				state.registrySources[overrideName] = overrideSpec.source
+	local function namespacePackage(source: string)
+		local packageName = registerRegistryPackage(
+			state.registrySources,
+			state.registryIdentitiesBySource,
+			state.registryUrlByPackage,
+			source,
+			registryUrl
+		)
+		if visited[packageName] then
+			return
+		end
+		visited[packageName] = true
+
+		local versions = universe[source]
+		if versions == nil then
+			return
+		end
+
+		local transformed: { semver.PackageVersion } = {}
+		for _, version in versions do
+			local dependencies: { [string]: semver.Requirement } = {}
+			for alias, dependency in version.dependencies do
+				local dependencyName = registerRegistryPackage(
+					state.registrySources,
+					state.registryIdentitiesBySource,
+					state.registryUrlByPackage,
+					dependency.name,
+					registryUrl
+				)
+				dependencies[alias] = table.freeze({
+					name = dependencyName,
+					constraint = dependency.constraint,
+					requiredBy = dependency.requiredBy,
+					aliasedAs = dependency.aliasedAs,
+				})
 			end
-		else
-			local overrideKey = resolveSourcePackage(
-				overrideSpec,
-				rootDirectory,
-				state.packages,
-				state.openDependencies,
-				state.queue,
-				state.registryRequirements,
-				state.registrySources,
-				state.unresolvedRegistryDependencies
+
+			table.insert(
+				transformed,
+				table.freeze({
+					name = packageName,
+					version = version.version,
+					versionString = version.versionString,
+					dependencies = table.freeze(dependencies),
+				})
 			)
+		end
+		namespaced[packageName] = transformed
 
-			for pkgKey, unresolvedAliases in state.unresolvedRegistryDependencies do
-				for depAlias, registryName in unresolvedAliases do
-					if registryName == overrideName then
-						local packageDependencies = state.openDependencies[pkgKey]
-						if packageDependencies then
-							packageDependencies[depAlias] = overrideKey
-						end
-						unresolvedAliases[depAlias] = nil
-					end
-				end
-			end
-
-			-- Alias was removed from registryRequirements by the override; write override key directly.
-			for i = #state.rootRegistryAliases, 1, -1 do
-				local rootAlias = state.rootRegistryAliases[i]
-				if rootAlias.name == overrideName then
-					state.dependencies[rootAlias.alias] = overrideKey
-					table.remove(state.rootRegistryAliases, i)
-				end
+		for _, version in versions do
+			for _, dependency in version.dependencies do
+				namespacePackage(dependency.name)
 			end
 		end
 	end
 
-	return overriddenPackages
+	for source in universe do
+		namespacePackage(source)
+	end
+
+	return namespaced
 end
 
 local function resolveRegistryDependencies(
 	state: ResolutionState,
-	overriddenPackages: { [string]: semver.Requirement },
 	universe: semver.Universe?,
 	overrides: { [string]: manifest.DependencySpec },
 	lockedRegistryVersions: { [string]: string }?
 )
-	-- Build a modified universe that respects overrides.
-	local effectiveUniverse = universe
-	local sourceOverridedDeps: { [string]: { [string]: string } } = {}
-	if universe ~= nil and next(overrides) ~= nil then
-		effectiveUniverse, sourceOverridedDeps = buildEffectiveUniverse(universe, overrides)
-	end
-
 	-- Versioned dependency resolution: solve registry dependencies and stitch them into the package graph.
 	if next(state.registryRequirements) == nil then
 		return
 	end
 
-	assert(effectiveUniverse ~= nil, "Registry dependencies require a universe to be provided")
+	-- Build or fetch the universe.
+	local effectiveUniverse: semver.Universe
+	local sourceOverridedDeps: { [string]: { [string]: string } } = {}
+
+	if universe == nil then
+		local packagesByRegistryUrl: { [string]: { { name: string, source: string } } } = {}
+		local seen: { [string]: boolean } = {}
+
+		for _, req in state.registryRequirements do
+			if seen[req.name] then
+				continue
+			end
+			seen[req.name] = true
+
+			local url = state.registryUrlByPackage[req.name]
+			assert(
+				url ~= nil,
+				`No registry configured for package '{req.name}'. Add a 'registry' field to your pkg.luau.`
+			)
+
+			if not packagesByRegistryUrl[url] then
+				packagesByRegistryUrl[url] = {}
+			end
+			table.insert(packagesByRegistryUrl[url], {
+				name = state.registrySources[req.name] or req.name,
+				source = state.registrySources[req.name] or req.name,
+			})
+		end
+
+		effectiveUniverse = {}
+		for url, names in packagesByRegistryUrl do
+			local partial = registry.fetchUniverse(url, names)
+			local namespaced = namespaceRegistryUniverse(partial, url, state)
+			for name, versions in namespaced do
+				effectiveUniverse[name] = versions
+			end
+		end
+	else
+		effectiveUniverse = table.clone(universe)
+		local namespacedUrls: { [string]: boolean } = {}
+		for _, req in state.registryRequirements do
+			local url = state.registryUrlByPackage[req.name]
+			if url and not namespacedUrls[url] then
+				local namespaced = namespaceRegistryUniverse(universe, url, state)
+				for name, versions in namespaced do
+					effectiveUniverse[name] = versions
+				end
+				namespacedUrls[url] = true
+			end
+		end
+	end
+
+	-- Build a modified universe that respects overrides.
+	if next(overrides) ~= nil then
+		effectiveUniverse, sourceOverridedDeps =
+			buildEffectiveUniverse(effectiveUniverse, overrides, state.registrySources)
+	end
 
 	local resolution = semver.solve(effectiveUniverse, state.registryRequirements, lockedRegistryVersions)
 
-	-- Build a lookup from package name to resolved version(s) for slot-keyed results.
-	local versionsByPackageName = {}
-	for _, pkgVersion in resolution do
-		versionsByPackageName[pkgVersion.name] = pkgVersion
+	-- Look up the solver-selected version for a dependency's compatibility slot.
+	local function getResolvedVersion(requirement: semver.Requirement): semver.PackageVersion
+		local slotKey = semver.getSlotKey(requirement.name, requirement.constraint, effectiveUniverse)
+		local pkgVersion = resolution[slotKey]
+		assert(pkgVersion ~= nil, `Solver did not resolve registry dependency '{requirement.name}' in slot '{slotKey}'`)
+		return pkgVersion
 	end
 
 	for _, pkgVersion in resolution do
-		local name = pkgVersion.name
-		local key = `{name}@{pkgVersion.versionString}`
+		local registryPackageName = pkgVersion.name
+		local key = getRegistryLockKey(state, registryPackageName, pkgVersion.versionString)
+		local registryUrl = state.registryUrlByPackage[registryPackageName]
+		local storeKey = if registryUrl then store.qualifyRegistryKey(key, registryUrl) else key
 
 		local transitiveDependencies: { [string]: string } = {}
 		for alias, dependency in pkgVersion.dependencies do
-			local resolvedVersion = versionsByPackageName[dependency.name]
-			assert(resolvedVersion ~= nil, `Solver produced an incomplete resolution: missing '{dependency.name}'`)
+			local resolvedVersion = getResolvedVersion(dependency)
 
-			transitiveDependencies[alias] = `{dependency.name}@{resolvedVersion.versionString}`
+			transitiveDependencies[alias] = getRegistryLockKey(state, dependency.name, resolvedVersion.versionString)
 		end
 
 		-- Add back dependencies that were stripped for source overrides.
-		if sourceOverridedDeps[key] then
-			for alias, overriddenName in sourceOverridedDeps[key] do
+		local solverKey = `{registryPackageName}@{pkgVersion.versionString}`
+		if sourceOverridedDeps[solverKey] then
+			for alias, overriddenName in sourceOverridedDeps[solverKey] do
 				local overrideSpec = overrides[overriddenName]
 				if overrideSpec then
 					transitiveDependencies[alias] = getKey(overrideSpec)
@@ -572,48 +963,64 @@ local function resolveRegistryDependencies(
 		end
 
 		state.packages[key] = table.freeze({
-			name = name,
+			name = state.registrySources[registryPackageName] or registryPackageName,
 			rev = pkgVersion.versionString,
-			source = state.registrySources[name] or name,
+			source = state.registrySources[registryPackageName] or registryPackageName,
 			sourceKind = "registry" :: "registry",
-			installPath = store.toStorePath(key),
+			target = nil,
+			installPath = store.toStorePath(storeKey),
 			dependencies = table.freeze(transitiveDependencies),
+			devDependencies = nil,
+			registry = registryUrl,
 		})
 	end
 
 	-- Fill in pending registry dependency keys directly into the unversioned packages' dependency tables.
 	for pkgKey, unresolvedAliases in state.unresolvedRegistryDependencies do
 		local packageDependencies = state.openDependencies[pkgKey]
-		for dependencyAlias, registryName in unresolvedAliases do
-			local pkgVersion = versionsByPackageName[registryName]
-			assert(pkgVersion ~= nil, `Solver did not resolve transitive registry dependency '{registryName}'`)
-			packageDependencies[dependencyAlias] = `{registryName}@{pkgVersion.versionString}`
+		for dependencyAlias, requirement in unresolvedAliases do
+			local pkgVersion = getResolvedVersion(requirement)
+			packageDependencies[dependencyAlias] = getRegistryLockKey(state, requirement.name, pkgVersion.versionString)
+		end
+	end
+	for pkgKey, unresolvedAliases in state.unresolvedRegistryDevDependencies do
+		local packageDependencies = state.openDevDependencies[pkgKey]
+		for dependencyAlias, requirement in unresolvedAliases do
+			local pkgVersion = getResolvedVersion(requirement)
+			packageDependencies[dependencyAlias] = getRegistryLockKey(state, requirement.name, pkgVersion.versionString)
 		end
 	end
 
 	-- Write root-level registry dependency aliases now that versions are resolved.
 	for _, rootAlias in state.rootRegistryAliases do
-		local req = state.registryRequirements[rootAlias.alias] or overriddenPackages[rootAlias.name]
+		local req = state.registryRequirements[rootAlias.alias]
 		if req == nil then
 			continue
 		end
-		local pkgVersion = versionsByPackageName[req.name]
-		assert(pkgVersion ~= nil, `Solver did not resolve root dependency '{req.name}'`)
-		state.dependencies[rootAlias.alias] = `{req.name}@{pkgVersion.versionString}`
+		local pkgVersion = getResolvedVersion(req)
+		local rootDependencies = if rootAlias.dev then state.devDependencies else state.dependencies
+		rootDependencies[rootAlias.alias] = getRegistryLockKey(state, req.name, pkgVersion.versionString)
 	end
 end
 
 local function buildLockfile(
 	state: ResolutionState,
 	overrides: { [string]: manifest.DependencySpec },
-	lockfilePath: string
+	lockfilePath: string,
+	registryUrl: string?
 ): lockfile.Lockfile
 	for _, packageDependencies in state.openDependencies do
+		table.freeze(packageDependencies)
+	end
+	for _, packageDependencies in state.openDevDependencies do
 		table.freeze(packageDependencies)
 	end
 
 	table.freeze(state.packages)
 	table.freeze(state.dependencies)
+	local frozenDevDependencies: { [string]: string }? = if next(state.devDependencies)
+		then table.freeze(state.devDependencies)
+		else nil
 
 	local serializedOverrides = lockfile.serializeOverrides(overrides)
 	local frozenOverrides: { [string]: string }? = if next(serializedOverrides)
@@ -621,10 +1028,12 @@ local function buildLockfile(
 		else nil
 
 	local lock: lockfile.Lockfile = table.freeze({
-		version = 3,
+		version = 5,
 		packages = state.packages,
 		dependencies = state.dependencies,
+		devDependencies = frozenDevDependencies,
 		overrides = frozenOverrides,
+		registry = registryUrl,
 	})
 
 	fs.writeStringToFile(lockfilePath, `return {pp(lock)}\n`)
@@ -649,16 +1058,14 @@ local function resolve(rootDirectory: string, universe: semver.Universe?, option
 		return reusedLock
 	end
 
-	local state = collectRootDependencies(rootManifest, excludeDev)
-	processSourceQueue(state, rootDirectory)
-
 	local overrides = rootManifest.overrides
-	local overriddenPackages = applyOverrides(state, overrides, rootDirectory)
-	processSourceQueue(state, rootDirectory)
+	local state = collectRootDependencies(rootManifest, overrides, excludeDev)
+	queueSourceOverrides(state, overrides)
+	processSourceQueue(state, rootDirectory, overrides, rootManifest.registry, excludeDev)
 
-	resolveRegistryDependencies(state, overriddenPackages, universe, overrides, lockedRegistryVersions)
+	resolveRegistryDependencies(state, universe, overrides, lockedRegistryVersions)
 
-	return buildLockfile(state, overrides, lockfilePath)
+	return buildLockfile(state, overrides, lockfilePath, rootManifest.registry)
 end
 
 return {

@@ -1,4 +1,5 @@
 #include "lute/runtime.h"
+#include "lute/system_ca.h"
 #include "lute/userdatas.h"
 
 #include "Luau/VecDeque.h"
@@ -18,7 +19,6 @@
 #include <utility>
 #include <vector>
 
-#include "system_ca.h"
 #include "wscommon.h"
 
 namespace net::client
