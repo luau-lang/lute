@@ -3187,6 +3187,84 @@ print(y)
 		})
 	end)
 
+	suite:case("unusedVariableWhileLocalUsed", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function nextItem(): number?
+	return nil
+end
+while local v = nextItem() do
+	print(v)
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.unused_variable,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.unused_variable, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("unusedVariableWhileLocalUnused", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function nextItem(): number?
+	return nil
+end
+while local v = nextItem() do
+	print("found")
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.unused_variable,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.unused_variable, count = 1 },
+				{ expectedOutput = "violator.luau:4:13-14 ──", count = 1 },
+			},
+		})
+	end)
+
+	suite:case("unusedVariableWhileConstUsed", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function nextItem(): number?
+	return nil
+end
+while const v: number = nextItem() do
+	print(v)
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.unused_variable,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.unused_variable, count = 0 },
+			},
+		})
+	end)
+
+	suite:case("unusedVariableWhileLocalScopedToBody", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local v = 1
+local function step(n: number): number?
+	return if n < 3 then n + 1 else nil
+end
+while local v = step(v) do
+	print(v)
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.unused_variable,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.unused_variable, count = 0 },
+			},
+		})
+	end)
+
 	suite:case("throwsErrorWhenConfigHasInvalidGlobals", function(assert)
 		local err = lintTestHelper(assert, {
 			content = "",
@@ -5929,6 +6007,29 @@ local value = if local found = items[1] then found else 0
 		})
 	end)
 
+	suite:case("preferConstWhileLocal", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+while local line = reader:nextLine() do
+	print(line)
+end
+while const done = reader:nextLine() do
+	print(done)
+end
+while local rebound = reader:nextLine() do
+	rebound = nil
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.prefer_const,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.prefer_const, count = 1 },
+				{ expectedOutput = "violator.luau:1:7-12", count = 1 },
+			},
+		})
+	end)
+
 	suite:case("suspiciousReverseLoopOneAndZero", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -6073,6 +6174,9 @@ end
 if local y = 1 then
 	print(y)
 end
+while local z = next(t) do
+	print(z)
+end
 local n: number = 5
 local p, q = 1, 2
 local const = 42
@@ -6092,6 +6196,9 @@ const function g()
 end
 if const y = 1 then
 	print(y)
+end
+while const z = next(t) do
+	print(z)
 end
 const n: number = 5
 const p, q = 1, 2

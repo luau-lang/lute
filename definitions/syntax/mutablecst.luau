@@ -408,6 +408,9 @@ export type CstStatWhile = {
 	kind: "stat",
 	tag: "while",
 	whileKeyword: CstToken<"while">,
+	localKeyword: CstToken<"local" | "const">?,
+	conditionLocal: CstLocal?,
+	equals: CstToken<"=">?,
 	condition: CstExpr,
 	doKeyword: CstToken<"do">,
 	body: CstStatBlock,
@@ -679,8 +682,7 @@ export type CstTypeGroup = {
 }
 
 --- An optional type annotation node (e.g., `T?`).
-export type CstTypeOptional =
-	{ location: Span, kind: "type", tag: "optional", token: CstToken<"?"> }
+export type CstTypeOptional = { location: Span, kind: "type", tag: "optional", token: CstToken<"?"> }
 
 --- A union type annotation node (e.g., `A | B`).
 export type CstTypeUnion = {

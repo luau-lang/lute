@@ -407,6 +407,9 @@ export type CstStatWhile = {
 	read kind: "stat",
 	read tag: "while",
 	read whileKeyword: CstToken<"while">,
+	read localKeyword: CstToken<"local" | "const">?,
+	read conditionLocal: CstLocal?,
+	read equals: CstToken<"=">?,
 	read condition: CstExpr,
 	read doKeyword: CstToken<"do">,
 	read body: CstStatBlock,
@@ -678,8 +681,7 @@ export type CstTypeGroup = {
 }
 
 --- An optional type annotation node (e.g., `T?`).
-export type CstTypeOptional =
-	{ read location: Span, read kind: "type", read tag: "optional", read token: CstToken<"?"> }
+export type CstTypeOptional = { read location: Span, read kind: "type", read tag: "optional", read token: CstToken<"?"> }
 
 --- A union type annotation node (e.g., `A | B`).
 export type CstTypeUnion = {
