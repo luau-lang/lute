@@ -23,7 +23,8 @@ Read the repo's [`CONTRIBUTING.md`](../../../../CONTRIBUTING.md) first. It cover
 | Path | What it is |
 |---|---|
 | `lute/cli/commands/lint/rules/` | The bundled rules, one file each |
-| `lute/cli/commands/lint/lintCore.luau` | Loads rules and config, applies suppression comments and autofixes. `DEFAULT_RULES` lists the rules that run without config |
+| `lute/cli/commands/lint/bundledRules.luau` | Which bundled rules run by default, and which are turned on by name |
+| `lute/cli/commands/lint/lintCore.luau` | Loads rules and config, applies suppression comments and autofixes |
 | `lute/cli/commands/lint/init.luau` | Command-line arguments and `--help` |
 | `lute/cli/commands/lint/lint.luau`, `worker.luau` | Running files in parallel |
 | `lute/cli/commands/lint/printer.luau`, `lsp/` | Printed output and LSP-format (`--json`) output |
@@ -58,7 +59,7 @@ It's better for a rule to miss a real problem than to warn about correct code. A
 Adding a new rule needs to touch four different places in the codebase:
 
 1. **The rule:** `lute/cli/commands/lint/rules/<rule>.luau`.
-2. **The default list:** add the name to `DEFAULT_RULES` in `lintCore.luau`, but only if the rule should be on by default (see below).
+2. **The rule list:** add the name to `bundledRules.luau`, under `default` only if the rule should be on by default (see below), otherwise under `optional`. A test fails if a rule file is in neither list.
 3. **Tests:** in `tests/cli/lint.test.luau`, add the rule to `defaultRulesPaths` and its message to `LINT_RULE_MESSAGES`, then add its cases, or add snapshot cases.
 4. **Docs:** `docs/cli/lint/<rule>.md`. Start with a `# <rule>` heading and do not set a frontmatter `title`. Describe what it checks, add a "Why this is discouraged" section, document any options, and show example violations next to the code to write instead. `tests/cli/lint/rule_docs.test.luau` checks that every rule page has that heading and those two sections.
 
@@ -99,9 +100,9 @@ Each violation sets `lintname`, `location`, `message`, `severity`, `sourcepath` 
 
 A default rule runs on all code with no lute lint configs. It should only fire on code that is wrong, or almost always unintended.
 
-A rule that also fires on idiomatic Luau, such as reassigning a parameter (`reassigned_parameter`) or using `any` (`no_any`), can still ship in `rules/` with its docs. It just stays out of `DEFAULT_RULES`, and users turn it on with `-r` or `rulepaths`.
+A rule that also fires on idiomatic Luau, such as reassigning a parameter (`reassigned_parameter`) or using `any` (`no_any`), can still ship in `rules/` with its docs. It stays out of `default` in `bundledRules.luau` and goes in `optional` instead, and users turn it on by name with `-r` or `rulepaths`.
 
-If you're not sure, leave it out of `DEFAULT_RULES` and say why in the PR.
+If you're not sure, put it in `optional` and say why in the PR.
 
 #### 💡 Tips and tricks
 

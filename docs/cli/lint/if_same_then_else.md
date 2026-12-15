@@ -58,13 +58,13 @@ end
 
 ## Enabling the rule
 
-Pass the rule file with `-r`, or add its path to `rulepaths`:
+Pass its name with `-r if_same_then_else`, or add its name to `rulepaths`:
 
 ```luau
 return {
 	lute = {
 		lint = {
-			rulepaths = { "path/to/if_same_then_else.luau" },
+			rulepaths = { "if_same_then_else" },
 		},
 	},
 }

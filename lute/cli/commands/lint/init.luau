@@ -92,7 +92,7 @@ local function main(...: string)
 		{ help = "Write lint violation or JSON output to the specified file instead of stdout", aliases = { "o" } }
 	)
 	args:add("rules", "option", {
-		help = "Path to a single lint rule or a folder containing lint rules. If a folder is provided, any subfolders containing init.luau files will be treated as modules exporting lint rules, while all other .luau files will be treated as individual lint rules. If unspecified, the default lint rules are used",
+		help = "Path to a single lint rule or a folder containing lint rules, or the name of a bundled rule that is off by default. If a folder is provided, any subfolders containing init.luau files will be treated as modules exporting lint rules, while all other .luau files will be treated as individual lint rules. If unspecified, the default lint rules are used",
 		aliases = { "r" },
 	})
 	args:add(

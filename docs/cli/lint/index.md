@@ -25,7 +25,7 @@ Enable verbose output
 
 ### `-r, --rules [RULE]`
 
-Path to a single lint rule or a folder containing lint rules. If a folder is provided, any subfolders containing init.luau files will be treated as modules exporting lint rules, while all other .luau files will be treated as individual lint rules. If unspecified, the default lint rules are used.
+Path to a single lint rule or a folder containing lint rules, or the name of a bundled rule that is off by default (`if_same_then_else`, `no_any`, `prefer_const` or `reassigned_parameter`). If a folder is provided, any subfolders containing init.luau files will be treated as modules exporting lint rules, while all other .luau files will be treated as individual lint rules. If unspecified, the default lint rules are used.
 
 ### `-c, --config [CONFIG]`
 
@@ -175,6 +175,7 @@ Each `extends` entry is applied in order, followed by the config's own fields, a
 - `ruleconfigs` are merged per rule, so setting `severity` or `off` keeps earlier `options`. A later `options` table replaces the earlier one.
 - `globals` are deep-merged; arrays replace.
 - `rulepaths` in a config loaded from a path resolve against that config's directory. Otherwise they resolve against the directory of the config passed to lute lint.
+- A `rulepaths` entry, or `-r` value, that is the name of a bundled rule that is off by default turns that rule on, as long as no file or folder with that name exists. The rule loads from the `lute` executable, so it works with no lute source on disk.
 
 A config reached more than once, through `require` or the same resolved path, is applied once. A rule object listed by several configs is registered once, but two different rules with the same name are an error, since rule names key `ruleconfigs`, suppression comments and reported violations. If a config fails to load, extends itself, or contains unknown keys or invalid values, it will produce an error with the chain of configs it was produced from.
 

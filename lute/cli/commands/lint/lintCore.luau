@@ -1,3 +1,4 @@
+const bundledRules = require("./bundledRules")
 const compose = require("./compose")
 local configUtils = require("./configutils")
 local fs = require("@std/fs")
@@ -10,20 +11,6 @@ local suppression = require("./suppression")
 local syntax = require("@std/syntax")
 local tableext = require("@std/tableext")
 local types = require("@lint")
-
-local DEFAULT_RULES = {
-	"almost_swapped",
-	"constant_table_comparison",
-	"divide_by_zero",
-	"duplicate_keys",
-	"empty_if_block",
-	"empty_loop",
-	"global_function_in_scope",
-	"ifs_same_cond",
-	"parenthesized_conditions",
-	"suspicious_reverse_loop",
-	"unused_variable",
-}
 
 local function lintRuleError(rule: unknown): string?
 	if not rule then
@@ -121,17 +108,38 @@ local function loadLintRules(
 	return rules, ruleConfigs, ruleIgnores
 end
 
+local function requireBundledRule(ruleName: string): types.LintRule
+	local path = `./rules/{ruleName}`
+	local rule: types.LintRule = require(path) :: any -- Anycast to silence error from dynamic require
+	assert(lintRuleError(rule) == nil, `Invalid bundled lint rule: {path}`)
+	return rule
+end
+
+-- Loads the rule at `resolvedPath`, or the bundled rule `spec` names when nothing is at that path.
+local function loadRuleSpec(
+	spec: pathLib.Pathlike,
+	resolvedPath: string,
+	config: internalTypes.ComposedConfig,
+	rootLocation: string,
+	loadErrors: { string },
+	offRules: { [string]: types.LintRule }
+): ({ types.LintRule }, internalTypes.RuleConfigurations, internalTypes.RuleIgnores)
+	if typeof(spec) == "string" and bundledRules.isOptional(spec) and not fs.exists(resolvedPath) then
+		local rules, ruleConfigs, ruleIgnores = {}, {}, {}
+		registerRule(requireBundledRule(spec), config, rootLocation, rules, ruleConfigs, ruleIgnores, offRules)
+		return rules, ruleConfigs, ruleIgnores
+	end
+	return loadLintRules(resolvedPath, config, rootLocation, loadErrors, offRules)
+end
+
 local function loadDefaultRules(
 	config: internalTypes.ComposedConfig,
 	rootLocation: string,
 	offRules: { [string]: types.LintRule }
 ): ({ types.LintRule }, internalTypes.RuleConfigurations, internalTypes.RuleIgnores)
 	local rules, ruleConfigs, ruleIgnores = {}, {}, {}
-	for _, ruleName in DEFAULT_RULES do
-		local path = `./rules/{ruleName}`
-		local rule: types.LintRule = require(path) :: any -- Anycast to silence error from dynamic require
-		assert(lintRuleError(rule) == nil, `Invalid default lint rule: {path}`)
-		registerRule(rule, config, rootLocation, rules, ruleConfigs, ruleIgnores, offRules)
+	for _, ruleName in bundledRules.default do
+		registerRule(requireBundledRule(ruleName), config, rootLocation, rules, ruleConfigs, ruleIgnores, offRules)
 	end
 	return rules, ruleConfigs, ruleIgnores
 end
@@ -497,7 +505,7 @@ function lintCore.initialize(
 		for _, path in override.rulepaths or {} do
 			local resolvedPath = pathLib.resolve(rootLocation, path)
 			local loadedRules, loadedConfigs, loadedIgnoreData =
-				loadLintRules(pathLib.format(resolvedPath), lintConfig, rootLocation, loadErrors, offRules)
+				loadRuleSpec(path, pathLib.format(resolvedPath), lintConfig, rootLocation, loadErrors, offRules)
 			tableext.extend(overrideRules, loadedRules)
 			tableext.combine(overrideRuleConfigs, loadedConfigs)
 			tableext.combine(overrideRuleIgnores, loadedIgnoreData)
@@ -551,7 +559,7 @@ function lintCore.initialize(
 		end
 
 		local customRules, customConfigs, customIgnores =
-			loadLintRules(rulePath, lintConfig, rootLocation, loadErrors, offRules)
+			loadRuleSpec(rulePath, rulePath, lintConfig, rootLocation, loadErrors, offRules)
 		tableext.extend(lintRules, customRules)
 		tableext.combine(ruleConfigurations, customConfigs)
 		tableext.combine(ruleIgnoreData, customIgnores)
@@ -562,7 +570,7 @@ function lintCore.initialize(
 	for _, path in configuredRulePaths do
 		local resolvedPath = pathLib.resolve(rootLocation, path)
 		local loadedRules, loadedConfigs, loadedIgnoreData =
-			loadLintRules(pathLib.format(resolvedPath), lintConfig, rootLocation, loadErrors, offRules)
+			loadRuleSpec(path, pathLib.format(resolvedPath), lintConfig, rootLocation, loadErrors, offRules)
 		tableext.extend(lintRules, loadedRules)
 		tableext.combine(ruleConfigurations, loadedConfigs)
 		tableext.combine(ruleIgnoreData, loadedIgnoreData)

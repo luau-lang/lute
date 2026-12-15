@@ -1,4 +1,6 @@
+const bundledRules = require("./bundledRules")
 const configUtils = require("./configutils")
+const fs = require("@std/fs")
 const internalTypes = require("./internaltypes")
 const luau = require("@std/luau")
 const pathLib = require("@std/path")
@@ -183,7 +185,9 @@ function applyLayer(
 		const resolved = if fileDir ~= nil and not pathLib.isAbsolute(rulepath)
 			then pathLib.format(pathLib.resolve(fileDir, rulepath))
 			else rulepath
-		table.insert(composed.rulepaths, resolved)
+		-- A bundled rule's name stays a name unless a path by that name exists next to the config
+		const isBundledName = bundledRules.isOptional(rulepath) and not fs.exists(resolved)
+		table.insert(composed.rulepaths, if isBundledName then rulepath else resolved)
 	end
 
 	if layer.globals ~= nil then
