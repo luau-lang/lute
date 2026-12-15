@@ -99,7 +99,7 @@ Each violation sets `lintname`, `location`, `message`, `severity`, `sourcepath` 
 
 A default rule runs on all code with no lute lint configs. It should only fire on code that is wrong, or almost always unintended.
 
-A rule that also fires on idiomatic Luau, such as reassigning a parameter (`reassigned_parameter`) or using `any` (`no_any`), can still ship in `rules/` with its docs. It just stays out of `DEFAULT_RULES`, and users turn it on with `-r` or `rulepaths`.
+A rule that also fires on idiomatic Luau, such as reassigning a parameter (`reassigned_parameter`) or using `any` (`no_any`), can still ship in `rules/` with its docs. It just stays out of `DEFAULT_RULES`, and users turn it on by setting `off = false` in `ruleconfigs`.
 
 If you're not sure, leave it out of `DEFAULT_RULES` and say why in the PR.
 
