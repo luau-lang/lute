@@ -1,6 +1,6 @@
 # constant_table_comparison
 
-This lint rule checks for instances of attempting to compare to table literals.
+This lint rule checks for `==` and `~=` comparisons with a table literal, on either side.
 
 ## Why this is discouraged
 
@@ -8,7 +8,7 @@ This will never result in the expected behavior.
 In Luau, tables are stored and compared by *reference*, rather than by value.
 This means that when you compare two variables containing tables, Luau will compare whether the two variables point to the same table in memory, rather than recursively comparing their keys and values.
 When you compare to a table literal (i.e. `if x == { a = 3 } then ... end`), Luau will create a new table with a single entry (`a = 3`) in memory and check whether `x` references that table.
-Since the table is newly created (and there wasn't even the chance to reassign `x` to that table) this comparison will always evaluate to `false`.
+Since the table is newly created (and there wasn't even the chance to reassign `x` to that table) `==` is always `false` and `~=` is always `true`.
 
 ## Example violations
 
