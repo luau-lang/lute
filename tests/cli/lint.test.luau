@@ -5386,24 +5386,94 @@ end
 		assert.eq(result.exitcode, 1)
 		assert.strContains(result.stdout, "error[divide_by_zero]: custom divide", 1)
 		assert.strNotContains(result.stdout, LINT_RULE_MESSAGES.divide_by_zero)
-		assert.strNotContains(result.stderr, "warning:")
+		assert.strContains(
+			result.stderr,
+			"divide_by_zero.luau (rulepaths in .config.luau) replaces the bundled rule\n",
+			1
+		)
 	end)
 
-	suite:case("laterLayerReplacesCustomRuleAndDropsItsSettings", function(assert)
+	suite:case("overrideReplacingBundledRuleKeepsItsSettings", function(assert)
+		const result = lintProject({
+			[".config.luau"] = [[return { lute = { lint = {
+	ruleconfigs = { divide_by_zero = { severity = "error" } },
+	overrides = { { paths = { "**/legacy/**" }, rulepaths = { "./override-rules" } } },
+} } }]],
+			["override-rules/divide_by_zero.luau"] = reportingRule("divide_by_zero", "custom divide"),
+			["src/a.luau"] = "print(1 / 0)",
+			["src/legacy/b.luau"] = "print(1 / 0)",
+		})
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stdout, "error[divide_by_zero]: Dividing by zero", 1)
+		assert.strContains(result.stdout, "error[divide_by_zero]: custom divide", 1)
+		assert.strContains(
+			result.stderr,
+			"(rulepaths in .config.luau > overrides[1]) replaces the bundled rule in the files it applies to",
+			1
+		)
+	end)
+
+	suite:case("customRulesWithTheSameNameAcrossLayersError", function(assert)
 		const result = lintProject({
 			[".config.luau"] = [[return { lute = { lint = { extends = { "./preset" }, rulepaths = { "./rules" } } } }]],
-			["preset.luau"] = [[return { rulepaths = { "./preset-rules" }, ruleconfigs = { myRule = { severity = "error" } } }]],
+			["preset.luau"] = [[return { rulepaths = { "./preset-rules" } }]],
 			["preset-rules/myRule.luau"] = reportingRule("myRule", "from preset"),
 			["rules/myRule.luau"] = reportingRule("myRule", "from project"),
 			["src/a.luau"] = "print(1)",
 		}, { "--no-default-lints" })
 
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stdout, "warning[myRule]: from project", 1)
-		assert.strNotContains(result.stdout, "from preset")
-		assert.strContains(result.stderr, "warning: rule 'myRule' from ", 1)
-		assert.strContains(result.stderr, "rules/myRule.luau (rulepaths in .config.luau) replaces the one from ", 1)
-		assert.strContains(result.stderr, "preset-rules/myRule.luau (rulepaths in .config.luau > ./preset)", 1)
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stderr, "rule 'myRule' is defined by both ", 1)
+		assert.strContains(result.stderr, "preset-rules/myRule.luau (rulepaths in .config.luau > ./preset) and ", 1)
+		assert.strContains(result.stderr, "rules/myRule.luau (rulepaths in .config.luau)\n", 1)
+	end)
+
+	suite:case("customRulesWithTheSameNameInOneFolderError", function(assert)
+		const result = lintProject({
+			[".config.luau"] = [[return { lute = { lint = { rulepaths = { "./rules" } } } }]],
+			["rules/b.luau"] = reportingRule("myRule", "from b"),
+			["rules/a.luau"] = reportingRule("myRule", "from a"),
+			["src/a.luau"] = "print(1)",
+		}, { "--no-default-lints" })
+
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stderr, "a.luau (rulepaths in .config.luau) and ", 1)
+		assert.strContains(result.stderr, "b.luau (rulepaths in .config.luau)\n", 1)
+	end)
+
+	suite:case("overrideRuleWithTheSameNameAsTopLevelRuleErrors", function(assert)
+		const result = lintProject({
+			[".config.luau"] = [[return { lute = { lint = {
+	rulepaths = { "./rules" },
+	overrides = { { paths = { "**/legacy/**" }, rulepaths = { "./override-rules" } } },
+} } }]],
+			["rules/myRule.luau"] = reportingRule("myRule", "from project"),
+			["override-rules/myRule.luau"] = reportingRule("myRule", "from override"),
+			["src/a.luau"] = "print(1)",
+		}, { "--no-default-lints" })
+
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stderr, "rules/myRule.luau (rulepaths in .config.luau) and ", 1)
+		assert.strContains(result.stderr, "override-rules/myRule.luau (rulepaths in .config.luau > overrides[1])", 1)
+	end)
+
+	suite:case("siblingOverrideRulesWithTheSameNameError", function(assert)
+		const result = lintProject({
+			[".config.luau"] = [[return { lute = { lint = {
+	overrides = {
+		{ paths = { "**/legacy/**" }, rulepaths = { "./legacy-rules" } },
+		{ paths = { "**/core/**" }, rulepaths = { "./core-rules" } },
+	},
+} } }]],
+			["legacy-rules/myRule.luau"] = reportingRule("myRule", "from legacy"),
+			["core-rules/myRule.luau"] = reportingRule("myRule", "from core"),
+			["src/a.luau"] = "print(1)",
+		}, { "--no-default-lints" })
+
+		assert.eq(result.exitcode, 2)
+		assert.strContains(result.stderr, "legacy-rules/myRule.luau (rulepaths in .config.luau > overrides[1]) and ", 1)
+		assert.strContains(result.stderr, "core-rules/myRule.luau (rulepaths in .config.luau > overrides[2])", 1)
 	end)
 
 	suite:case("rulesFlagTakesPrecedenceOverConfigAndOverrides", function(assert)
@@ -5429,57 +5499,6 @@ end
 		assert.strContains(result.stderr, "myRule.luau (--rules) replaces the one from ", 2)
 	end)
 
-	suite:case("overrideReplacesRuleForItsFilesOnly", function(assert)
-		const result = lintProject({
-			[".config.luau"] = [[return { lute = { lint = {
-	rulepaths = { "./rules" },
-	ruleconfigs = { myRule = { severity = "error" } },
-	overrides = { { paths = { "**/legacy/**" }, rulepaths = { "./override-rules" } } },
-} } }]],
-			["rules/myRule.luau"] = reportingRule("myRule", "from project"),
-			["override-rules/myRule.luau"] = reportingRule("myRule", "from override"),
-			["src/a.luau"] = "print(1)",
-			["src/legacy/b.luau"] = "print(2)",
-		}, { "--no-default-lints" })
-
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stdout, "error[myRule]: from project", 1)
-		assert.strContains(result.stdout, "warning[myRule]: from override", 1)
-		assert.strContains(result.stderr, "(rulepaths in .config.luau > overrides[1]) replaces the one from ", 1)
-		assert.strContains(result.stderr, "in the files it applies to", 1)
-	end)
-
-	suite:case("overrideReplacingBundledRuleKeepsItsSettings", function(assert)
-		const result = lintProject({
-			[".config.luau"] = [[return { lute = { lint = {
-	ruleconfigs = { divide_by_zero = { severity = "error" } },
-	overrides = { { paths = { "**/legacy/**" }, rulepaths = { "./override-rules" } } },
-} } }]],
-			["override-rules/divide_by_zero.luau"] = reportingRule("divide_by_zero", "custom divide"),
-			["src/a.luau"] = "print(1 / 0)",
-			["src/legacy/b.luau"] = "print(1 / 0)",
-		})
-
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stdout, "error[divide_by_zero]: Dividing by zero", 1)
-		assert.strContains(result.stdout, "error[divide_by_zero]: custom divide", 1)
-		assert.strNotContains(result.stderr, "warning:")
-	end)
-
-	suite:case("rulepathsDirectoryLoadsInSortedOrder", function(assert)
-		const result = lintProject({
-			[".config.luau"] = [[return { lute = { lint = { rulepaths = { "./rules" } } } }]],
-			["rules/b.luau"] = reportingRule("myRule", "from b"),
-			["rules/a.luau"] = reportingRule("myRule", "from a"),
-			["src/a.luau"] = "print(1)",
-		}, { "--no-default-lints" })
-
-		assert.eq(result.exitcode, 1)
-		assert.strContains(result.stdout, "warning[myRule]: from b", 1)
-		assert.strNotContains(result.stdout, "from a")
-		assert.strContains(result.stderr, "b.luau (rulepaths in .config.luau) replaces the one from ", 1)
-	end)
-
 	suite:case("ruleFileReachedTwiceIsOneRule", function(assert)
 		const result = lintProject({
 			[".config.luau"] = [[return { lute = { lint = { extends = { "./preset" }, rulepaths = { "./rules" } } } }]],
@@ -5490,22 +5509,21 @@ end
 
 		assert.eq(result.exitcode, 1)
 		assert.strContains(result.stdout, "warning[myRule]: from project", 1)
-		assert.strNotContains(result.stderr, "warning:")
+		assert.eq(result.stderr, "")
 	end)
 
 	suite:case("ruleReplacementWarningsKeepJsonOutputValid", function(assert)
 		const result = lintProject({
 			[".config.luau"] = [[return { lute = { lint = { rulepaths = { "./rules" } } } }]],
-			["rules/b.luau"] = reportingRule("myRule", "from b"),
-			["rules/a.luau"] = reportingRule("myRule", "from a"),
-			["src/a.luau"] = "print(1)",
-		}, { "--no-default-lints", "-j" })
+			["rules/divide_by_zero.luau"] = reportingRule("divide_by_zero", "custom divide"),
+			["src/a.luau"] = "print(1 / 0)",
+		}, { "-j" })
 
 		assert.eq(result.exitcode, 0)
 		assert.never.throws(function()
 			json.deserialize(result.stdout)
 		end)
-		assert.strContains(result.stderr, "warning: rule 'myRule' from ", 1)
+		assert.strContains(result.stderr, "replaces the bundled rule", 1)
 	end)
 
 	suite:case("emptyLoopWhile", function(assert)

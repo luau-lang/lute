@@ -54,10 +54,6 @@ local function loadLintRule(path: string, loadErrors: { string }): types.LintRul
 	return loaded
 end
 
--- Rules bundled with lute that have been loaded. A custom rule that replaces one of these keeps the
--- ruleconfigs set for its name, unlike one that replaces another custom rule.
-const bundledRules: { [types.LintRule]: boolean } = {}
-
 local function registerRule(
 	rule: types.LintRule,
 	ruleConfigs: internalTypes.RuleConfigurations,
@@ -126,7 +122,6 @@ local function loadDefaultRule(ruleName: string): types.LintRule
 	local path = `./rules/{ruleName}`
 	local rule: types.LintRule = require(path) :: any -- Anycast to silence error from dynamic require
 	assert(lintRuleError(rule) == nil, `Invalid default lint rule: {path}`)
-	bundledRules[rule] = true
 	return rule
 end
 
@@ -139,7 +134,6 @@ local function loadOffByDefaultRule(ruleName: string): types.LintRule?
 		return require(`./rules/{ruleName}`) :: any -- Anycast to silence error from dynamic require
 	end)
 	if ok and lintRuleError(rule) == nil then
-		bundledRules[rule] = true
 		return rule
 	end
 	return nil
@@ -189,13 +183,12 @@ end
 
 local lintCore = {}
 
--- Loads the config at `configPath` and flattens everything it extends, returning it with a warning
--- for each rule that replaced a different rule with the same name
+-- Loads the config at `configPath` and flattens everything it extends
 function lintCore.loadConfig(
 	configPath: pathLib.Pathlike,
 	VERBOSE: boolean,
 	loadRules: internalTypes.RuleLoader
-): (internalTypes.ComposedConfig, { string })
+): internalTypes.ComposedConfig
 	if not fs.exists(configPath) then
 		return compose.compose({}, "config", nil, loadRules)
 	end
@@ -235,25 +228,20 @@ type FlatOverride = {
 	override: internalTypes.ComposedOverride,
 	-- paths of every enclosing override; the file must match one glob from each
 	within: { { string } },
-	-- every enclosing override, outermost first
-	enclosing: { internalTypes.ComposedOverride },
 }
 
 -- Lists each override followed by the overrides nested in it, so nested overrides merge after their parent
 local function flattenOverrides(
 	overrides: { internalTypes.ComposedOverride },
 	within: { { string } },
-	enclosing: { internalTypes.ComposedOverride },
 	flattened: { FlatOverride }
 )
 	for _, override in overrides do
-		table.insert(flattened, { override = override, within = within, enclosing = enclosing })
+		table.insert(flattened, { override = override, within = within })
 		if local inner = override.overrides then
 			local nestedWithin = table.clone(within)
 			table.insert(nestedWithin, override.paths)
-			local nestedEnclosing = table.clone(enclosing)
-			table.insert(nestedEnclosing, override)
-			flattenOverrides(inner, nestedWithin, nestedEnclosing, flattened)
+			flattenOverrides(inner, nestedWithin, flattened)
 		end
 	end
 end
@@ -342,18 +330,14 @@ function lintCore.mergeConfigs(
 		definitions = table.clone(base.definitions),
 	}
 
-	-- An override rule replaces a different rule with the same name for the override's files. Replacing
-	-- a custom rule also drops the settings it had, so only the override's own settings apply.
+	-- An override's custom rule replaces the bundled rule with the same name for the override's files.
+	-- Custom rules can't share a name, so the replaced rule is always a bundled one.
 	for _, rule in override.rules do
 		const replaced = clonedBase.definitions[rule.name]
 		if replaced ~= rule then
 			if replaced ~= nil then
 				if const index = table.find(clonedBase.rules, replaced) then
 					table.remove(clonedBase.rules, index)
-				end
-				if not bundledRules[replaced] then
-					clonedBase.ruleConfigs[rule.name] = nil
-					clonedBase.ruleIgnores[rule.name] = nil
 				end
 			end
 			clonedBase.definitions[rule.name] = rule
@@ -512,9 +496,10 @@ function lintCore.initialize(
 
 	local loadErrors: { string } = {}
 	const loadRules = ruleLoader(loadErrors)
-	const lintConfig, warnings = lintCore.loadConfig(configPath, VERBOSE, loadRules)
+	const lintConfig = lintCore.loadConfig(configPath, VERBOSE, loadRules)
+	const warnings: { string } = {}
 
-	-- --rules is the last layer: its rules replace any rule with the same name, in overrides too
+	-- --rules takes precedence over the config: its rules replace any rule with the same name, in overrides too
 	if rulePath then
 		if VERBOSE then
 			print(`Loading lint rule(s) from '{rulePath}'`)
@@ -545,9 +530,7 @@ function lintCore.initialize(
 	else
 		for _, ruleName in DEFAULT_RULES do
 			if const custom = lintConfig.ruleSources[ruleName] then
-				if VERBOSE then
-					print(`Rule '{ruleName}' from {custom.source} replaces the bundled rule`)
-				end
+				table.insert(warnings, `rule '{ruleName}' from {custom.source} replaces the bundled rule`)
 			else
 				registerRule(loadDefaultRule(ruleName), ruleConfigurations, lintRules, definitions, offRules)
 			end
@@ -568,7 +551,29 @@ function lintCore.initialize(
 	local globalIgnores = if lintConfig.ignores ~= nil then lintConfig.ignores else {}
 	local globalIgnoreData = parseIgnores.parseIgnoreContents(rootLocation, globalIgnores)
 	local overrides: { FlatOverride } = {}
-	flattenOverrides(lintConfig.overrides or {}, {}, {}, overrides)
+	flattenOverrides(lintConfig.overrides or {}, {}, overrides)
+
+	-- Overrides compose separately from the top level, so names are checked across all of them here:
+	-- a file can match several overrides, so two custom rules can't share a name anywhere in the config
+	const customSources = table.clone(lintConfig.ruleSources)
+	for _, entry in overrides do
+		for ruleName, declared in entry.override.ruleSources do
+			if const existing = customSources[ruleName] then
+				if existing.rule ~= declared.rule then
+					error(`rule '{ruleName}' is defined by both {existing.source} and {declared.source}`, 0)
+				end
+			else
+				customSources[ruleName] = declared
+				if definitions[ruleName] ~= nil then
+					table.insert(
+						warnings,
+						`rule '{ruleName}' from {declared.source} replaces the bundled rule in the files it applies to`
+					)
+				end
+			end
+		end
+	end
+
 	local resolvedOverrides: { internalTypes.ResolvedOverride } = {}
 	for _, entry in overrides do
 		local override = entry.override
@@ -591,41 +596,17 @@ function lintCore.initialize(
 			)
 		end
 
-		-- The closest enclosing override's rule with this name, which this override's rule replaces in its files
-		const function enclosingSource(ruleName: string): { rule: types.LintRule, source: string }?
-			for index = #entry.enclosing, 1, -1 do
-				if const declared = entry.enclosing[index].ruleSources[ruleName] then
-					return declared
-				end
-			end
-			return nil
-		end
-		for _, rule in override.rules do
-			const replaced = enclosingSource(rule.name) or lintConfig.ruleSources[rule.name]
-			if replaced ~= nil and replaced.rule ~= rule then
-				table.insert(
-					warnings,
-					`rule '{rule.name}' from {override.ruleSources[rule.name].source} replaces the one from {replaced.source} in the files it applies to`
-				)
-			elseif replaced == nil and VERBOSE and definitions[rule.name] ~= nil then
-				print(
-					`Rule '{rule.name}' from {override.ruleSources[rule.name].source} replaces the bundled rule in the files it applies to`
-				)
-			end
-		end
-
 		for ruleName, ruleConfig in override.ruleconfigs do
 			overrideRuleConfigs[ruleName] = ruleConfig
 			if const ignores = ruleConfig.ignores then
 				overrideRuleIgnores[ruleName] = parseIgnores.parseIgnoreContents(rootLocation, ignores)
 			end
 			-- `off = false` turns back on a rule that's off at the top level, or a bundled rule that's off by default
-			if
-				ruleConfig.off == false
-				and override.ruleSources[ruleName] == nil
-				and enclosingSource(ruleName) == nil
-			then
-				const rule = if definitions[ruleName] ~= nil then offRules[ruleName] else loadOffByDefaultRule(ruleName)
+			if ruleConfig.off == false and override.ruleSources[ruleName] == nil then
+				const rule = if definitions[ruleName] ~= nil
+					then offRules[ruleName]
+					elseif customSources[ruleName] == nil then loadOffByDefaultRule(ruleName)
+					else nil
 				if rule ~= nil and not table.find(overrideRules, rule) then
 					table.insert(overrideRules, rule)
 				end

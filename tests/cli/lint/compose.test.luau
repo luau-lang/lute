@@ -122,67 +122,44 @@ test.suite("LintCompose", function(suite)
 		assert.eq(nested[1].ruleconfigs.noFoo, { severity = "info" })
 	end)
 
-	suite:case("laterLayerReplacesRuleWithTheSameName", function(assert)
-		const composed, warnings = compose.compose({
-			extends = { recommended },
-			rules = { namedRule("noBar") },
-			ruleconfigs = { noBar = { severity = "info" } },
-		}, "config", nil)
-
-		assert.eq(ruleNames(composed.rules), { "noFoo", "noBar" })
-		assert.eq(composed.ruleSources.noBar.source, "config")
-		-- the preset's settings were for its own noBar, so only the replacing layer's apply
-		assert.eq(composed.ruleconfigs.noBar, { severity = "info" })
-		assert.eq(composed.ruleconfigs.noFoo, { severity = "error" })
-		assert.eq(warnings, { "rule 'noBar' from config replaces the one from config > team/recommended" })
+	suite:case("rejectsDifferentRulesWithTheSameName", function(assert)
+		assert.throwsWith("rule 'noFoo' is defined by both config > team/recommended and config", function()
+			compose.compose({ extends = { recommended }, rules = { namedRule("noFoo") } }, "config", nil)
+		end)
 	end)
 
-	suite:case("laterExtendsEntryReplacesEarlierOne", function(assert)
-		const _, warnings = compose.compose({
-			extends = {
-				{ name = "first", rules = { namedRule("noBaz") } },
-				{ name = "second", rules = { namedRule("noBaz") } },
-			},
-		}, "config", nil)
+	suite:case("namesTheRuleFileInRulepathsCollisions", function(assert)
+		const function loadRules(rulepath: string)
+			return { { rule = namedRule("noBaz"), file = `{rulepath}/noBaz.luau` } }
+		end
 
-		assert.eq(warnings, { "rule 'noBaz' from config > second replaces the one from config > first" })
-	end)
-
-	suite:case("rulesReplaceRulepathsInTheSameLayer", function(assert)
-		const fromRulepaths = namedRule("noBaz")
-		const fromRules = namedRule("noBaz")
-
-		const composed, warnings = compose.compose(
-			{ rulepaths = { "/rules" }, rules = { fromRules } },
-			"config",
-			nil,
+		assert.throwsWith(
+			"rule 'noBaz' is defined by both /a/noBaz.luau (rulepaths in config > team/a) and /b/noBaz.luau (rulepaths in config)",
 			function()
-				return { { rule = fromRulepaths, file = "/rules/noBaz.luau" } }
+				compose.compose(
+					{ extends = { { name = "team/a", rulepaths = { "/a" } } }, rulepaths = { "/b" } },
+					"config",
+					nil,
+					loadRules
+				)
 			end
-		)
-
-		assert.eq(composed.ruleSources.noBaz.rule == fromRules, true)
-		assert.eq(
-			warnings,
-			{ "rule 'noBaz' from config replaces the one from /rules/noBaz.luau (rulepaths in config)" }
 		)
 	end)
 
 	suite:case("sameRuleReachedTwiceKeepsItsSettings", function(assert)
 		const shared = namedRule("noBaz")
 
-		const composed, warnings = compose.compose({
+		const composed = compose.compose({
 			extends = { { rules = { shared }, ruleconfigs = { noBaz = { severity = "error" } } } },
 			rules = { shared },
 		}, "config", nil)
 
 		assert.eq(#composed.rules, 1)
 		assert.eq(composed.ruleconfigs.noBaz, { severity = "error" })
-		assert.eq(warnings, {})
 	end)
 
 	suite:case("finalRuleReplacesRulesInOverridesToo", function(assert)
-		const composed, warnings = compose.compose({
+		const composed = compose.compose({
 			extends = { recommended },
 			overrides = {
 				{
@@ -193,6 +170,7 @@ test.suite("LintCompose", function(suite)
 				{ paths = { "**/b/*.luau" }, ruleconfigs = { noBar = { severity = "error" } } },
 			},
 		}, "config", nil)
+		const warnings = {}
 
 		compose.addFinalRule(composed, namedRule("noBar"), "noBar.luau (--rules)", warnings)
 
@@ -209,10 +187,11 @@ test.suite("LintCompose", function(suite)
 	end)
 
 	suite:case("finalRuleKeepsSettingsWhenItReplacesNothing", function(assert)
-		const composed, warnings = compose.compose({
+		const composed = compose.compose({
 			ruleconfigs = { noBaz = { severity = "error" } },
 			overrides = { { paths = { "**/a/*.luau" }, ruleconfigs = { noBaz = { off = true } } } },
 		}, "config", nil)
+		const warnings = {}
 
 		compose.addFinalRule(composed, namedRule("noBaz"), "noBaz.luau (--rules)", warnings)
 
