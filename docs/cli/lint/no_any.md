@@ -34,4 +34,4 @@ type Callback = (unknown) -> unknown
 
 ## Autofix
 
-`--auto-fix` replaces each `any` with `unknown`. Code that uses the value without checking its type then gets type errors, such as `Type 'unknown' does not have key 'field'`. Narrow the value with `typeof` or a cast, as in the example above.
+`--auto-fix` replaces each `any` with `unknown`. Code that uses the value without checking its type might then report type errors, such as `Type 'unknown' does not have key 'field'`. Narrow the value with `typeof` or a cast, as in the example above.
