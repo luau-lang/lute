@@ -27,6 +27,8 @@ Enable verbose output
 
 Path to a single lint rule or a folder containing lint rules. If a folder is provided, any subfolders containing init.luau files will be treated as modules exporting lint rules, while all other .luau files will be treated as individual lint rules. If unspecified, the default lint rules are used.
 
+Rules passed with `--rules` take precedence over every rule in the lint config, including rules in overrides (see [Rule Name Collisions](#rule-name-collisions)).
+
 ### `-c, --config [CONFIG]`
 
 Path to file containing lute lint configuration table. If unspecified, lute lint will look for a `.config.luau` file in the working directory from which it is invoked.
@@ -171,12 +173,13 @@ return {
 
 Each `extends` entry is applied in order, followed by the config's own fields, and later layers win. An entry's own `extends` are applied before the entry itself: if a config extends `presetA` and then `presetB`, and `presetA` extends `presetC`, they're applied in the order `presetC`, `presetA`, `presetB`, then the config itself.
 
-- `rules`, `ignores`, rule-specific `ignores`, `rulepaths` and `overrides` are appended. An override entry may itself use `extends`, and overrides from a preset it extends are scoped to it (see [Config Overrides](#config-overrides)).
+- Rules from `rules` and `rulepaths` are added, and a rule replaces an earlier rule with the same name (see [Rule Name Collisions](#rule-name-collisions)).
+- `ignores`, rule-specific `ignores` and `overrides` are appended. An override entry may itself use `extends`, and overrides from a preset it extends are scoped to it (see [Config Overrides](#config-overrides)).
 - `ruleconfigs` are merged per rule, so setting `severity` or `off` keeps earlier `options`. A later `options` table replaces the earlier one.
 - `globals` are deep-merged; arrays replace.
 - `rulepaths` in a config loaded from a path resolve against that config's directory. Otherwise they resolve against the directory of the config passed to lute lint.
 
-A config reached more than once, through `require` or the same resolved path, is applied once. A rule object listed by several configs is registered once, but two different rules with the same name are an error, since rule names key `ruleconfigs`, suppression comments and reported violations. If a config fails to load, extends itself, or contains unknown keys or invalid values, it will produce an error with the chain of configs it was produced from.
+A config reached more than once, through `require` or the same resolved path, is applied once. If a config fails to load, extends itself, or contains unknown keys or invalid values, it will produce an error with the chain of configs it was produced from.
 
 #### Config Overrides
 
@@ -190,7 +193,8 @@ Prefer a flat list of overrides where you can. With nesting, working out which s
 
 Merge behavior:
 
-- `ignores`, rule-specific `ignores`, and `rulepaths` are appended.
+- Rules from `rules` and `rulepaths` are added, and a rule replaces the rule with the same name for the override's files (see [Rule Name Collisions](#rule-name-collisions)).
+- `ignores` and rule-specific `ignores` are appended.
 - `globals` are shallow-merged, with later values replacing earlier values for the same key.
 - `ruleconfigs` are merged one level per rule. For example, an override can add `severity = "error"` to a rule while preserving that rule's existing `options`.
 
@@ -227,6 +231,21 @@ return {
     },
 }
 ```
+
+#### Rule Name Collisions
+
+Rule names key `ruleconfigs`, suppression comments and reported violations, so only one rule runs per name. When two different rules share a name, the rule from the later layer replaces the earlier one:
+
+- A rule from `rules`, `rulepaths` or `--rules` replaces the bundled rule with the same name. Run with `--verbose` to see which bundled rules were replaced.
+- Custom rules follow the order configs are composed in (see [Composing Configs](#composing-configs)). Within one config, rules from `rulepaths` come first, in the order listed, with the files in a folder in sorted path order, followed by rules from `rules`.
+- A rule in an override replaces the rule with the same name for the files the override applies to.
+- Rules passed with `--rules` come last, so they replace any rule with the same name in the config, including in overrides.
+
+Whenever one custom rule replaces another, lute lint writes a warning to stderr naming both. The same rule reached more than once, through `require` or the same rule file, isn't a collision.
+
+When one custom rule replaces another, the `ruleconfigs` that earlier layers set for that name are dropped, since they were written for the replaced rule. The replacing layer's `ruleconfigs`, and those of later layers, still apply. For example, if a preset sets `severity = "error"` for its `noFoo` and the project loads a different `noFoo` from its `rulepaths`, the project's `noFoo` runs with its own default severity unless the project configures it. So a rule passed with `--rules` that replaces a config's rule ignores the config's `ruleconfigs` for that name, overrides included.
+
+A custom rule that replaces a bundled rule keeps the `ruleconfigs` set for its name.
 
 ### `-j, --json`
 

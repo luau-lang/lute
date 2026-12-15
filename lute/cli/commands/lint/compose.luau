@@ -7,6 +7,7 @@ const types = require("@lint")
 
 type LintConfig = internalTypes.LintConfig
 type RuleConfig = internalTypes.RuleConfig
+type RuleLoader = internalTypes.RuleLoader
 type ComposedConfig = internalTypes.ComposedConfig
 type ComposedOverride = internalTypes.ComposedOverride
 
@@ -20,6 +21,9 @@ type State = {
 	visiting: { [unknown]: boolean },
 	-- Configs loaded from extends paths, keyed by resolved path
 	loaded: { [string]: unknown },
+	loadRules: RuleLoader,
+	-- One message per rule that replaced a different rule with the same name
+	warnings: { string },
 }
 
 type ApplyLayer = (
@@ -89,7 +93,6 @@ const function newComposed(): ComposedConfig
 	return {
 		ignores = {},
 		globals = {},
-		rulepaths = {},
 		ruleconfigs = {},
 		rules = {},
 		overrides = {},
@@ -97,18 +100,62 @@ const function newComposed(): ComposedConfig
 	}
 end
 
--- Adds a rule unless the same rule object is already present. Different rules
--- that share a name are an error, since rule names key ruleconfigs,
--- suppression comments and reported violations.
-function compose.addRule(composed: ComposedConfig, rule: types.LintRule, source: string)
+const function warnReplaced(warnings: { string }, ruleName: string, source: string, replaced: string)
+	table.insert(warnings, `rule '{ruleName}' from {source} replaces the one from {replaced}`)
+end
+
+-- Adds a rule unless the same rule object is already present. A different rule with the same name
+-- replaces the earlier one, along with the ruleconfigs set for it so far, since those were written
+-- for the replaced implementation.
+function compose.addRule(composed: ComposedConfig, rule: types.LintRule, source: string, warnings: { string })
 	if const declared = composed.ruleSources[rule.name] then
-		if declared.rule ~= rule then
-			error(`rule '{rule.name}' is defined by both {declared.source} and {source}`, 0)
+		if declared.rule == rule then
+			return
 		end
-		return
+		const index = table.find(composed.rules, declared.rule)
+		assert(index, "every rule in ruleSources is in rules")
+		table.remove(composed.rules, index)
+		composed.ruleconfigs[rule.name] = nil
+		warnReplaced(warnings, rule.name, source, declared.source)
 	end
 	table.insert(composed.rules, rule)
 	composed.ruleSources[rule.name] = { rule = rule, source = source }
+end
+
+-- Removes `rule`'s name from `overrides`, along with the ruleconfigs for it once a different rule
+-- with that name has been replaced, here or in an enclosing layer
+const function replaceInOverrides(
+	overrides: { ComposedOverride },
+	rule: types.LintRule,
+	source: string,
+	warnings: { string },
+	replacedAbove: boolean
+)
+	for _, override in overrides do
+		local replaced = replacedAbove
+		if const declared = override.ruleSources[rule.name] then
+			const index = table.find(override.rules, declared.rule)
+			assert(index, "every rule in ruleSources is in rules")
+			table.remove(override.rules, index)
+			override.ruleSources[rule.name] = nil
+			if declared.rule ~= rule then
+				warnReplaced(warnings, rule.name, source, declared.source)
+				replaced = true
+			end
+		end
+		if replaced then
+			override.ruleconfigs[rule.name] = nil
+		end
+		replaceInOverrides(override.overrides, rule, source, warnings, replaced)
+	end
+end
+
+-- Adds a rule that takes precedence over every layer of `composed`, overrides included. It replaces
+-- any different rule with the same name, along with the ruleconfigs set for that one.
+function compose.addFinalRule(composed: ComposedConfig, rule: types.LintRule, source: string, warnings: { string })
+	const declared = composed.ruleSources[rule.name]
+	compose.addRule(composed, rule, source, warnings)
+	replaceInOverrides(composed.overrides, rule, source, warnings, declared ~= nil and declared.rule ~= rule)
 end
 
 -- Mutually recursive: a layer composes its overrides, and an override is composed by applying it as a layer
@@ -121,14 +168,19 @@ local composeOverride: ComposeOverride
 function composeOverride(override: unknown, trail: { string }, file: string?, state: State): ComposedOverride
 	const composed = newComposed()
 	-- Overrides compose independently of the top-level layers
-	const overrideState: State = { applied = {}, visiting = {}, loaded = state.loaded }
+	const overrideState: State = {
+		applied = {},
+		visiting = {},
+		loaded = state.loaded,
+		loadRules = state.loadRules,
+		warnings = state.warnings,
+	}
 	applyLayer(override, trail, file, composed, overrideState, true)
 	return {
 		-- validation requires paths in an override
 		paths = (override :: Layer).paths :: { string },
 		ignores = composed.ignores,
 		globals = composed.globals,
-		rulepaths = composed.rulepaths,
 		ruleconfigs = composed.ruleconfigs,
 		rules = composed.rules,
 		overrides = composed.overrides,
@@ -177,28 +229,31 @@ function applyLayer(
 		tableext.extend(composed.ignores, layer.ignores)
 	end
 
-	-- rulepaths in configs loaded from a known file resolve against that file
+	if layer.globals ~= nil then
+		tableext.deepCombine(composed.globals, layer.globals)
+	end
+
+	-- Rules are added before this layer's ruleconfigs, so a rule this layer replaces drops only
+	-- the settings earlier layers gave it. rulepaths in configs loaded from a known file resolve
+	-- against that file.
+	const source = trailString(trail)
 	const fileDir = if file ~= nil then pathLib.dirname(file) else nil
 	for _, rulepath in layer.rulepaths or {} do
 		const resolved = if fileDir ~= nil and not pathLib.isAbsolute(rulepath)
 			then pathLib.format(pathLib.resolve(fileDir, rulepath))
 			else rulepath
-		table.insert(composed.rulepaths, resolved)
+		for _, loaded in state.loadRules(resolved) do
+			compose.addRule(composed, loaded.rule, `{loaded.file} (rulepaths in {source})`, state.warnings)
+		end
 	end
-
-	if layer.globals ~= nil then
-		tableext.deepCombine(composed.globals, layer.globals)
+	for _, rule in layer.rules or {} do
+		compose.addRule(composed, rule, source, state.warnings)
 	end
 
 	for ruleName, ruleConfig in layer.ruleconfigs or {} do
 		const merged: RuleConfig = composed.ruleconfigs[ruleName] or {}
 		mergeRuleConfig(merged, ruleConfig)
 		composed.ruleconfigs[ruleName] = merged
-	end
-
-	const source = trailString(trail)
-	for _, rule in layer.rules or {} do
-		compose.addRule(composed, rule, source)
 	end
 
 	for index, override in layer.overrides or {} do
@@ -211,16 +266,32 @@ function applyLayer(
 	state.applied[layer] = true
 end
 
--- Flattens a lint config and everything it extends into a single config.
--- `file` is the path the config was loaded from, used to resolve extends paths.
-function compose.compose(config: LintConfig, label: string, file: string?): ComposedConfig
+const function noRuleLoader(path: string): { { rule: types.LintRule, file: string } }
+	error(`cannot load rulepaths entry '{path}' without a rule loader`, 0)
+end
+
+-- Flattens a lint config and everything it extends into a single config, along with a warning for
+-- each rule that replaced a different rule with the same name. `file` is the path the config was
+-- loaded from, used to resolve extends paths and rulepaths; `loadRules` loads each rulepaths entry.
+function compose.compose(
+	config: LintConfig,
+	label: string,
+	file: string?,
+	loadRules: RuleLoader?
+): (ComposedConfig, { string })
 	const composed = newComposed()
-	const state: State = { applied = {}, visiting = {}, loaded = {} }
+	const state: State = {
+		applied = {},
+		visiting = {},
+		loaded = {},
+		loadRules = loadRules or noRuleLoader,
+		warnings = {},
+	}
 	if file ~= nil then
 		state.loaded[file] = config
 	end
 	applyLayer(config, { layerLabel(config, label) }, file, composed, state, false)
-	return composed
+	return composed, state.warnings
 end
 
 return table.freeze(compose)

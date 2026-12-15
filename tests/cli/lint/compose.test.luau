@@ -3,6 +3,7 @@ const internalTypes = require("@commands/lint/internaltypes")
 const path = require("@std/path")
 const process = require("@std/process")
 const test = require("@std/test")
+const types = require("@std/commands/lint/types")
 
 type LintConfig = internalTypes.LintConfig
 
@@ -24,6 +25,15 @@ const function ruleNames(rules: { read { read name: string } }): { string }
 		table.insert(names, rule.name)
 	end
 	return names
+end
+
+const function namedRule(name: string): types.LintRule
+	return {
+		name = name,
+		lint = function(): { types.LintViolation }
+			return {}
+		end,
+	}
 end
 
 test.suite("LintCompose", function(suite)
@@ -79,10 +89,14 @@ test.suite("LintCompose", function(suite)
 
 	suite:case("resolvesPathPresetRulepathsAgainstPreset", function(assert)
 		const file = path.format(path.join(fixture, "local-preset.config.luau"))
+		const loadedPaths = {}
 
-		const composed = compose.compose({ extends = { "./teamlints/local" } }, "local-preset.config.luau", file)
+		compose.compose({ extends = { "./teamlints/local" } }, "local-preset.config.luau", file, function(rulepath)
+			table.insert(loadedPaths, rulepath)
+			return {}
+		end)
 
-		assert.eq(composed.rulepaths, { path.format(path.join(fixture, "teamlints", "rules", "noBar.luau")) })
+		assert.eq(loadedPaths, { path.format(path.join(fixture, "teamlints", "rules", "noBar.luau")) })
 	end)
 
 	suite:case("composesOverridesSeparatelyFromTopLevel", function(assert)
@@ -108,18 +122,103 @@ test.suite("LintCompose", function(suite)
 		assert.eq(nested[1].ruleconfigs.noFoo, { severity = "info" })
 	end)
 
-	suite:case("rejectsDifferentRulesWithTheSameName", function(assert)
-		assert.throwsWith("rule 'noFoo' is defined by both config > team/recommended and config", function()
-			compose.compose({
-				extends = { recommended },
-				rules = { {
-					name = "noFoo",
-					lint = function()
-						return {}
-					end,
-				} },
-			}, "config", nil)
-		end)
+	suite:case("laterLayerReplacesRuleWithTheSameName", function(assert)
+		const composed, warnings = compose.compose({
+			extends = { recommended },
+			rules = { namedRule("noBar") },
+			ruleconfigs = { noBar = { severity = "info" } },
+		}, "config", nil)
+
+		assert.eq(ruleNames(composed.rules), { "noFoo", "noBar" })
+		assert.eq(composed.ruleSources.noBar.source, "config")
+		-- the preset's settings were for its own noBar, so only the replacing layer's apply
+		assert.eq(composed.ruleconfigs.noBar, { severity = "info" })
+		assert.eq(composed.ruleconfigs.noFoo, { severity = "error" })
+		assert.eq(warnings, { "rule 'noBar' from config replaces the one from config > team/recommended" })
+	end)
+
+	suite:case("laterExtendsEntryReplacesEarlierOne", function(assert)
+		const _, warnings = compose.compose({
+			extends = {
+				{ name = "first", rules = { namedRule("noBaz") } },
+				{ name = "second", rules = { namedRule("noBaz") } },
+			},
+		}, "config", nil)
+
+		assert.eq(warnings, { "rule 'noBaz' from config > second replaces the one from config > first" })
+	end)
+
+	suite:case("rulesReplaceRulepathsInTheSameLayer", function(assert)
+		const fromRulepaths = namedRule("noBaz")
+		const fromRules = namedRule("noBaz")
+
+		const composed, warnings = compose.compose(
+			{ rulepaths = { "/rules" }, rules = { fromRules } },
+			"config",
+			nil,
+			function()
+				return { { rule = fromRulepaths, file = "/rules/noBaz.luau" } }
+			end
+		)
+
+		assert.eq(composed.ruleSources.noBaz.rule == fromRules, true)
+		assert.eq(
+			warnings,
+			{ "rule 'noBaz' from config replaces the one from /rules/noBaz.luau (rulepaths in config)" }
+		)
+	end)
+
+	suite:case("sameRuleReachedTwiceKeepsItsSettings", function(assert)
+		const shared = namedRule("noBaz")
+
+		const composed, warnings = compose.compose({
+			extends = { { rules = { shared }, ruleconfigs = { noBaz = { severity = "error" } } } },
+			rules = { shared },
+		}, "config", nil)
+
+		assert.eq(#composed.rules, 1)
+		assert.eq(composed.ruleconfigs.noBaz, { severity = "error" })
+		assert.eq(warnings, {})
+	end)
+
+	suite:case("finalRuleReplacesRulesInOverridesToo", function(assert)
+		const composed, warnings = compose.compose({
+			extends = { recommended },
+			overrides = {
+				{
+					paths = { "**/a/*.luau" },
+					rules = { namedRule("noBar") },
+					ruleconfigs = { noBar = { off = false } },
+				},
+				{ paths = { "**/b/*.luau" }, ruleconfigs = { noBar = { severity = "error" } } },
+			},
+		}, "config", nil)
+
+		compose.addFinalRule(composed, namedRule("noBar"), "noBar.luau (--rules)", warnings)
+
+		assert.eq(composed.ruleSources.noBar.source, "noBar.luau (--rules)")
+		assert.eq(composed.ruleconfigs.noBar, nil)
+		assert.eq(#composed.overrides[1].rules, 0)
+		assert.eq(composed.overrides[1].ruleconfigs.noBar, nil)
+		-- written for the preset's noBar, which was replaced
+		assert.eq(composed.overrides[2].ruleconfigs.noBar, nil)
+		assert.eq(warnings, {
+			"rule 'noBar' from noBar.luau (--rules) replaces the one from config > team/recommended",
+			"rule 'noBar' from noBar.luau (--rules) replaces the one from config > overrides[1]",
+		})
+	end)
+
+	suite:case("finalRuleKeepsSettingsWhenItReplacesNothing", function(assert)
+		const composed, warnings = compose.compose({
+			ruleconfigs = { noBaz = { severity = "error" } },
+			overrides = { { paths = { "**/a/*.luau" }, ruleconfigs = { noBaz = { off = true } } } },
+		}, "config", nil)
+
+		compose.addFinalRule(composed, namedRule("noBaz"), "noBaz.luau (--rules)", warnings)
+
+		assert.eq(composed.ruleconfigs.noBaz, { severity = "error" })
+		assert.eq(composed.overrides[1].ruleconfigs.noBaz, { off = true })
+		assert.eq(warnings, {})
 	end)
 
 	suite:case("namesTheChainInErrors", function(assert)
