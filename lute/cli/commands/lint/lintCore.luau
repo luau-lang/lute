@@ -136,6 +136,20 @@ local function loadDefaultRules(
 	return rules, ruleConfigs, ruleIgnores
 end
 
+-- A rule in `rules/` that isn't in DEFAULT_RULES ships off, so a config turns it on with `off = false`
+local function loadOffByDefaultRule(ruleName: string): types.LintRule?
+	if not ruleName:match("^[%w_]+$") then
+		return nil
+	end
+	local ok, rule = pcall(function()
+		return require(`./rules/{ruleName}`) :: any -- Anycast to silence error from dynamic require
+	end)
+	if ok and lintRuleError(rule) == nil then
+		return rule
+	end
+	return nil
+end
+
 type fix = internalTypes.fix
 
 local function applySuggestedFixes(source: string, fixes: { fix }): string
@@ -581,6 +595,14 @@ function lintCore.initialize(
 			)
 		end
 		registerRule(rule, lintConfig, rootLocation, lintRules, ruleConfigurations, ruleIgnoreData, offRules)
+		loadedRuleNames[rule.name] = true
+	end
+	for ruleName, ruleConfig in lintConfig.ruleconfigs or {} do
+		if ruleConfig.off == false and not loadedRuleNames[ruleName] then
+			if const rule = loadOffByDefaultRule(ruleName) then
+				registerRule(rule, lintConfig, rootLocation, lintRules, ruleConfigurations, ruleIgnoreData, offRules)
+			end
+		end
 	end
 
 	-- an override setting `off = false` turns a rule that's off at the top level back on for its files
@@ -591,7 +613,7 @@ function lintCore.initialize(
 	for index, entry in overrides do
 		const overrideRules = resolvedOverrides[index].rules
 		for ruleName, ruleConfig in entry.override.ruleconfigs do
-			if const rule = offRules[ruleName] then
+			if const rule = offRules[ruleName] or loadOffByDefaultRule(ruleName) then
 				if
 					ruleConfig.off == false
 					and not activeRuleNames[ruleName]
