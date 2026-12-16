@@ -1,7 +1,8 @@
 #include "lute/packagerun.h"
 
 #include "lute/common.h"
-#include "lute/userlandvfs.h"
+#include "lute/packagevfs.h"
+#include "lute/result.h"
 #include "lute/uvutils.h"
 
 #include "Luau/FileUtils.h"
@@ -48,7 +49,7 @@ std::optional<std::string> getAbsolutePathToNearestLockfile(std::string entryFil
     std::optional<std::string> currentPath = getParentPath(entryFile);
     while (currentPath)
     {
-        std::string lockfilePath = joinPaths(*currentPath, "loom.lock.luau");
+        std::string lockfilePath = joinPaths(*currentPath, "pkg.lock.luau");
         if (isFile(lockfilePath))
             return lockfilePath;
 
@@ -73,55 +74,60 @@ static std::string toLower(std::string_view str)
     return result;
 }
 
-// TODO: lockfile must specify entry file location; for now, we try out a few
-// likely candidates.
-static std::string getEntryPoint(const std::string& packageRoot)
+// Reads an alias -> lockfile key map, ignoring a missing field.
+static void readAliasMap(const Luau::ConfigTable& table, const char* field, std::unordered_map<std::string, std::string>& aliases)
 {
-    const std::vector<std::string> candidateEntryPoints = {
-        "src/init.luau",
-        "src/init.lua",
-        "init.luau",
-        "init.lua",
-    };
+    if (!table.contains(field))
+        return;
 
-    for (const std::string& candidate : candidateEntryPoints)
+    const Luau::ConfigTable* map = table.find(field)->get_if<Luau::ConfigTable>();
+    if (!map)
+        return;
+
+    for (const auto& [k, v] : *map)
     {
-        std::string candidatePath = joinPaths(packageRoot, candidate);
-        if (isFile(candidatePath))
-            return candidatePath;
+        const std::string* alias = k.get_if<std::string>();
+        const std::string* depKey = v.get_if<std::string>();
+        if (alias && depKey)
+            aliases[*alias] = *depKey;
     }
-
-    // Fallback to a default even if it doesn't exist
-    return joinPaths(packageRoot, "src/init.luau");
 }
 
-std::pair<std::vector<Package::Identifier>, std::vector<std::pair<Package::Identifier, Package::Info>>> getDependenciesFromLockfile(
-    const std::string& lockfilePath
-)
+Lute::Result<LockfileDependencies> getDependenciesFromLockfile(const std::string& lockfilePath)
 {
+    using Result = Lute::Result<LockfileDependencies>;
+
     LUTE_ASSERT(isFile(lockfilePath));
 
     std::optional<std::string> contents = readFile(lockfilePath);
     if (!contents)
-        return {};
+        return Result::failure("failed to read lockfile");
 
-    std::optional<Luau::ConfigTable> configOpt = Luau::extractConfig(*contents, {});
+    std::string parseError;
+    std::optional<Luau::ConfigTable> configOpt = Luau::extractConfig(*contents, {}, &parseError);
     if (!configOpt)
-        return {};
+        return Result::failure(std::move(parseError));
 
     Luau::ConfigTable config = std::move(*configOpt);
 
-    if (!config.contains("packages") || !config.contains("dependencies"))
-        return {};
+    if (!config.contains("packages"))
+        return Result::failure("missing required field 'packages'");
+    if (!config.contains("dependencies"))
+        return Result::failure("missing required field 'dependencies'");
 
     Luau::ConfigTable* packagesTable = config["packages"].get_if<Luau::ConfigTable>();
-    Luau::ConfigTable* depsTable = config["dependencies"].get_if<Luau::ConfigTable>();
-    if (!packagesTable || !depsTable)
-        return {};
+    if (!packagesTable)
+        return Result::failure("field 'packages' must be a table");
+    if (!config["dependencies"].get_if<Luau::ConfigTable>())
+        return Result::failure("field 'dependencies' must be a table");
+
+    std::unordered_map<std::string, std::string> rootAliases;
+    readAliasMap(config, "dependencies", rootAliases);
+    readAliasMap(config, "devDependencies", rootAliases);
 
     std::optional<std::string> lockfileParentDir = getParentPath(lockfilePath);
     if (!lockfileParentDir)
-        return {};
+        return Result::failure("failed to determine lockfile directory");
 
     // First pass: parse all package entries
     std::unordered_map<std::string, Package::Identifier> keyToIdentifier;
@@ -132,21 +138,24 @@ std::pair<std::vector<Package::Identifier>, std::vector<std::pair<Package::Ident
     {
         const std::string* packageKey = k.get_if<std::string>();
         if (!packageKey)
-            return {};
+            return Result::failure("keys in 'packages' must be strings");
 
         const Luau::ConfigTable* entry = v.get_if<Luau::ConfigTable>();
-        if (!entry || !entry->contains("name"))
-            return {};
+        if (!entry)
+            return Result::failure("package '" + *packageKey + "' must be a table");
+        if (!entry->contains("name"))
+            return Result::failure("package '" + *packageKey + "' is missing required field 'name'");
 
         const std::string* name = (*entry).find("name")->get_if<std::string>();
         if (!name)
-            return {};
+            return Result::failure("field 'name' of package '" + *packageKey + "' must be a string");
 
         const std::string* rev = entry->contains("rev") ? (*entry).find("rev")->get_if<std::string>() : nullptr;
 
         Package::Identifier id;
         id.name = toLower(*name);
         id.version = rev ? *rev : "";
+        id.lockfileKey = *packageKey;
         keyToIdentifier[*packageKey] = id;
 
         Package::Info info;
@@ -157,7 +166,7 @@ std::pair<std::vector<Package::Identifier>, std::vector<std::pair<Package::Ident
             {
                 std::optional<std::string> expanded = expandStorePath(*installPath);
                 if (!expanded)
-                    return {};
+                    return Result::failure("failed to determine home directory to expand installPath of package '" + *packageKey + "'");
                 if (isAbsolutePath(*expanded))
                     info.rootDirectory = normalizePath(*expanded);
                 else
@@ -171,25 +180,13 @@ std::pair<std::vector<Package::Identifier>, std::vector<std::pair<Package::Ident
             info.rootDirectory = joinPaths(*lockfileParentDir, "Packages/" + *packageKey);
         }
 
-        info.entryFile = getEntryPoint(info.rootDirectory);
         keyToInfo[*packageKey] = std::move(info);
 
-        if (entry->contains("dependencies"))
-        {
-            const Luau::ConfigTable* entryDeps = (*entry).find("dependencies")->get_if<Luau::ConfigTable>();
-            if (entryDeps)
-            {
-                std::unordered_map<std::string, std::string> aliases;
-                for (const auto& [dk, dv] : *entryDeps)
-                {
-                    const std::string* alias = dk.get_if<std::string>();
-                    const std::string* depKey = dv.get_if<std::string>();
-                    if (alias && depKey)
-                        aliases[*alias] = *depKey;
-                }
-                keyToDepAliases[*packageKey] = std::move(aliases);
-            }
-        }
+        std::unordered_map<std::string, std::string> aliases;
+        readAliasMap(*entry, "dependencies", aliases);
+        readAliasMap(*entry, "devDependencies", aliases);
+        if (!aliases.empty() || entry->contains("dependencies"))
+            keyToDepAliases[*packageKey] = std::move(aliases);
     }
 
     // Second pass: resolve dependency aliases to Identifiers.
@@ -208,22 +205,26 @@ std::pair<std::vector<Package::Identifier>, std::vector<std::pair<Package::Ident
                     Package::Identifier aliasedId;
                     aliasedId.name = toLower(alias);
                     aliasedId.version = idIt->second.version;
+                    aliasedId.lockfileKey = idIt->second.lockfileKey;
                     info.dependencies.push_back(std::move(aliasedId));
                 }
             }
         }
     }
 
-    // Build direct dependencies from dependencies table (alias -> key map)
+    // Build direct dependencies from both root alias maps.
     std::vector<Package::Identifier> directDependencies;
-    for (const auto& [ak, av] : *depsTable)
+    for (const auto& [alias, depKey] : rootAliases)
     {
-        const std::string* depKey = av.get_if<std::string>();
-        if (!depKey)
-            continue;
-        auto it = keyToIdentifier.find(*depKey);
+        auto it = keyToIdentifier.find(depKey);
         if (it != keyToIdentifier.end())
-            directDependencies.push_back(it->second);
+        {
+            Package::Identifier aliasedId;
+            aliasedId.name = toLower(alias);
+            aliasedId.version = it->second.version;
+            aliasedId.lockfileKey = it->second.lockfileKey;
+            directDependencies.push_back(std::move(aliasedId));
+        }
     }
 
     // Build all dependencies. Each package is registered under its canonical
@@ -235,6 +236,23 @@ std::pair<std::vector<Package::Identifier>, std::vector<std::pair<Package::Ident
         auto infoIt = keyToInfo.find(key);
         if (infoIt != keyToInfo.end())
             allDependencies.emplace_back(id, infoIt->second);
+    }
+
+    // directDependencies controls root-level permissions, while allDependencies
+    // maps root aliases to their package source.
+    for (const auto& [alias, depKey] : rootAliases)
+    {
+        std::string lowerAlias = toLower(alias);
+        auto idIt = keyToIdentifier.find(depKey);
+        auto infoIt = keyToInfo.find(depKey);
+        if (idIt != keyToIdentifier.end() && infoIt != keyToInfo.end() && lowerAlias != idIt->second.name)
+        {
+            Package::Identifier aliasId;
+            aliasId.name = std::move(lowerAlias);
+            aliasId.version = idIt->second.version;
+            aliasId.lockfileKey = idIt->second.lockfileKey;
+            allDependencies.emplace_back(std::move(aliasId), infoIt->second);
+        }
     }
 
     // Register alias entries: for each alias in every package's dependency
@@ -252,10 +270,11 @@ std::pair<std::vector<Package::Identifier>, std::vector<std::pair<Package::Ident
                 Package::Identifier aliasId;
                 aliasId.name = lowerAlias;
                 aliasId.version = idIt->second.version;
+                aliasId.lockfileKey = idIt->second.lockfileKey;
                 allDependencies.emplace_back(std::move(aliasId), infoIt->second);
             }
         }
     }
 
-    return {std::move(directDependencies), std::move(allDependencies)};
+    return Result::success({std::move(directDependencies), std::move(allDependencies)});
 }

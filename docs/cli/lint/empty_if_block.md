@@ -1,6 +1,3 @@
----
-title: empty_if_block
----
 # empty_if_block
 
 This lint rule checks for empty blocks in `if`, `elseif`, and `else` statements.

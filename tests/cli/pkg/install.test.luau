@@ -3,21 +3,66 @@ local path = require("@std/path")
 local process = require("@std/process")
 local system = require("@std/system")
 local test = require("@std/test")
+local server = require("@lute/net/server")
+local store = require("@commands/pkg/loom-core/src/store")
 
 local temporaryDirectory = system.tmpdir()
 local workingDirectory = path.join(temporaryDirectory, "lute-pkg")
 local lutePath = path.format(process.execPath())
 
-local function writeConfig(dir: path.Path, name: string, deps: string)
+local function writeConfig(dir: path.Path, name: string, deps: string, registryUrl: string?, devDeps: string?)
+	local registrySection = if registryUrl then `\n\tregistry = "{registryUrl}",` else ""
+	local devDependenciesSection = if devDeps then `\n\t\tdevDependencies = \{{devDeps}\n\t\t},` else ""
 	fs.writeStringToFile(
-		path.join(dir, "loom.config.luau"),
-		`return \{\n\tpackage = \{\n\t\tname = "{name}",\n\t\tversion = "0.0.0",\n\t\tdependencies = \{{deps}\n\t\t},\n\t},\n}\n`
+		path.join(dir, "pkg.luau"),
+		`return \{\n\tpackage = \{\n\t\tname = "{name}",\n\t\tversion = "0.0.0",\n\t\tdependencies = \{{deps}\n\t\t},{devDependenciesSection}\n\t},{registrySection}\n}\n`
 	)
 end
 
-local function run(cwd: path.Path): { exitcode: number, stdout: string, stderr: string }
-	return process.run({ lutePath, "pkg", "install" }, { cwd = path.format(cwd) })
+local function run(cwd: path.Path, args: { string }?): { exitcode: number, stdout: string, stderr: string }
+	local command = { lutePath, "pkg", "install" }
+	for _, arg in args or {} do
+		table.insert(command, arg)
+	end
+	return process.run(command, { cwd = path.format(cwd) })
 end
+
+local function runWithEnv(
+	cwd: path.Path,
+	env: { [string]: string }
+): { exitcode: number, stdout: string, stderr: string }
+	return process.run({ lutePath, "pkg", "install" }, { cwd = path.format(cwd), env = env })
+end
+
+local function decodeBase64(encoded: string): string
+	local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	local output = {}
+	local value = 0
+	local bits = 0
+
+	for index = 1, #encoded do
+		local character = string.sub(encoded, index, index)
+		if character == "=" then
+			break
+		end
+
+		local alphabetIndex = string.find(alphabet, character, 1, true)
+		assert(alphabetIndex ~= nil, `Invalid base64 character: {character}`)
+		value = bit32.bor(bit32.lshift(value, 6), alphabetIndex - 1)
+		bits += 6
+
+		while bits >= 8 do
+			bits -= 8
+			table.insert(output, string.char(bit32.band(bit32.rshift(value, bits), 0xff)))
+		end
+	end
+
+	return table.concat(output)
+end
+
+local archive = decodeBase64(
+	"UEsDBAoAAAAAAEGBNV0AAAAAAAAAAAAAAAAEABwAc3JjL1VUCQADSrmxakq5sWp1eAsAAQT1AQAABBQAAABQSwMECgAAAAAAQYE1XQAAAAAAAAAAAAAAAA0AHABzcmMvaW5pdC5sdWF1VVQJAANKubFqSrmxanV4CwABBPUBAAAEFAAAAFBLAQIeAwoAAAAAAEGBNV0AAAAAAAAAAAAAAAAEABgAAAAAAAAAEADtQQAAAABzcmMvVVQFAANKubFqdXgLAAEE9QEAAAQUAAAAUEsBAh4DCgAAAAAAQYE1XQAAAAAAAAAAAAAAAA0AGAAAAAAAAAAAAKSBPgAAAHNyYy9pbml0Lmx1YXVVVAUAA0q5sWp1eAsAAQT1AQAABBQAAABQSwUGAAAAAAIAAgCdAAAAhQAAAAAA"
+)
 
 test.suite("LutePkgInstall", function(suite)
 	suite:beforeEach(function()
@@ -48,7 +93,7 @@ test.suite("LutePkgInstall", function(suite)
 
 		run(workingDirectory)
 
-		assert.that(fs.exists(path.join(workingDirectory, "loom.lock.luau")))
+		assert.that(fs.exists(path.join(workingDirectory, "pkg.lock.luau")))
 	end)
 
 	suite:case("installsSinglePathDependency", function(assert)
@@ -137,7 +182,7 @@ test.suite("LutePkgInstall", function(suite)
 		assert.strContains(result.stdout, "Resolved 1 package(s).")
 		assert.strContains(result.stdout, "a (path, 1 dep(s))")
 
-		local lockfile = fs.readFileToString(path.join(workingDirectory, "loom.lock.luau"))
+		local lockfile = fs.readFileToString(path.join(workingDirectory, "pkg.lock.luau"))
 		assert.strContains(lockfile, '"a"')
 		assert.strContains(lockfile, '"b"')
 	end)
@@ -159,8 +204,8 @@ test.suite("LutePkgInstall", function(suite)
 
 		run(workingDirectory)
 
-		local lockfile = fs.readFileToString(path.join(workingDirectory, "loom.lock.luau"))
-		assert.strContains(lockfile, "version = 3")
+		local lockfile = fs.readFileToString(path.join(workingDirectory, "pkg.lock.luau"))
+		assert.strContains(lockfile, "version = 5")
 		assert.strContains(lockfile, '"path"')
 		assert.strContains(lockfile, "installPath")
 	end)
@@ -203,5 +248,172 @@ test.suite("LutePkgInstall", function(suite)
 
 		assert.eq(r1.exitcode, 0)
 		assert.eq(r2.exitcode, 0)
+	end)
+
+	suite:case("excludeDevFlagSkipsRootDevDependencies", function(assert)
+		local devDir = path.join(workingDirectory, "dev")
+		fs.createDirectory(devDir)
+		writeConfig(devDir, "dev", "")
+		writeConfig(
+			workingDirectory,
+			"root",
+			"",
+			nil,
+			[[
+
+			dev = {
+				sourceKind = "path",
+				source = "./dev",
+			},]]
+		)
+
+		local result = run(workingDirectory, { "--exclude-dev" })
+
+		assert.eq(result.exitcode, 0)
+		assert.strContains(result.stdout, "Resolved 0 package(s).")
+	end)
+
+	suite:case("lockedFlagRejectsAStaleLockfile", function(assert)
+		writeConfig(workingDirectory, "root", "")
+		assert.eq(run(workingDirectory).exitcode, 0)
+
+		local libDir = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDir)
+		writeConfig(libDir, "lib", "")
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},]]
+		)
+
+		local result = run(workingDirectory, { "--locked" })
+
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "--locked: lockfile does not satisfy manifest (new dependency: lib)")
+	end)
+
+	suite:case("restoresMissingGitHubArtifactFromReusedLockfile", function(assert)
+		local source = "https://github.com"
+		local rev = "missing-artifact"
+		local key = `github@{rev}`
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			github = {
+				sourceKind = "github",
+				source = "https://github.com",
+				rev = "missing-artifact",
+			},]]
+		)
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.lock.luau"),
+			table.concat({
+				"return {\n",
+				"\tversion = 5,\n",
+				"\tpackages = {\n",
+				`\t\t["{key}"] = \{\n`,
+				'\t\t\tname = "github",\n',
+				`\t\t\trev = "{rev}",\n`,
+				`\t\t\tsource = "{source}",\n`,
+				'\t\t\tsourceKind = "github",\n',
+				`\t\t\tinstallPath = "{store.getGitHubInstallPath(source, rev, nil)}",\n`,
+				"\t\t\tdependencies = {},\n",
+				"\t\t},\n",
+				"\t},\n",
+				"\tdependencies = {\n",
+				`\t\tgithub = "{key}",\n`,
+				"\t},\n",
+				"}\n",
+			})
+		)
+
+		local homeDirectory = path.join(workingDirectory, "home")
+		fs.createDirectory(homeDirectory)
+		local env = setmetatable({
+			HOME = path.format(homeDirectory),
+			USERPROFILE = path.format(homeDirectory),
+		}, { __index = process.env })
+
+		-- This source is deliberately not a valid GitHub repository URL. A successful
+		-- install would mean the reused-lockfile path skipped restoring the GitHub artifact.
+		local result = runWithEnv(workingDirectory, env)
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "Unsupported GitHub source URL")
+	end)
+
+	suite:case("installsRegistryArchiveIntoQualifiedStoreAndSkipsExistingPackage", function(assert)
+		local indexRequests = 0
+		local contentUrlRequests = 0
+		local archiveRequests = 0
+		local instance: any
+		instance = server.serve({
+			port = 0,
+			handler = function(req: server.ReceivedRequest): server.ServerResponse
+				if req.path == "/api/v1/package-index/citrus" then
+					indexRequests += 1
+					return {
+						status = 200,
+						body = '[{"name":"citrus","version":"1.0.0","yanked":false,"dependencies":[]}]',
+					}
+				elseif req.path == "/api/v1/package-content-url/citrus/1.0.0" then
+					contentUrlRequests += 1
+					return {
+						status = 200,
+						body = `\{"contentUrl":"http://{instance.hostname}:{instance.port}/archive"\}`,
+					}
+				elseif req.path == "/archive" then
+					archiveRequests += 1
+					return { status = 200, body = archive }
+				end
+
+				return { status = 404, body = "not found" }
+			end,
+		})
+
+		local registryUrl = `http://{instance.hostname}:{instance.port}`
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			registryUrl
+		)
+
+		local homeDirectory = path.join(workingDirectory, "home")
+		fs.createDirectory(homeDirectory)
+		local env = setmetatable({
+			HOME = path.format(homeDirectory),
+			USERPROFILE = path.format(homeDirectory),
+		}, { __index = process.env })
+
+		local first = runWithEnv(workingDirectory, env)
+		assert.eq(first.exitcode, 0)
+
+		local storeKey = store.qualifyRegistryKey("citrus@1.0.0", registryUrl)
+		local installedFile = path.join(homeDirectory, ".loom", "store", storeKey, "src", "init.luau")
+		assert.that(fs.exists(installedFile))
+		assert.eq(indexRequests, 1)
+		assert.eq(contentUrlRequests, 1)
+		assert.eq(archiveRequests, 1)
+
+		local second = runWithEnv(workingDirectory, env)
+		assert.eq(second.exitcode, 0)
+		assert.eq(indexRequests, 1)
+		assert.eq(contentUrlRequests, 1)
+		assert.eq(archiveRequests, 1)
+
+		instance.close()
 	end)
 end)

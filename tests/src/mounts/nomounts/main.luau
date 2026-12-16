@@ -1,0 +1,1 @@
+assert(require("@outer") == "outer")

@@ -1,6 +1,6 @@
 # reassigned_parameter
 
-This lint rule checks for reassignment of function parameters.
+This lint rule checks for reassignment of function parameters. It is off by default.
 
 ## Why this is discouraged
 
@@ -15,4 +15,30 @@ local function _(x)
 	x = 2
 	x += 3
 end
+```
+
+You should instead store the new value in a local of its own:
+
+```luau
+local function _(x)
+	local y = 2
+	y += 3
+	return x + y
+end
+```
+
+## Enabling the rule
+
+Set `off = false` for `reassigned_parameter` in `ruleconfigs`:
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				reassigned_parameter = { off = false },
+			},
+		},
+	},
+}
 ```

@@ -243,14 +243,6 @@ test.suite("parseExpr", function(suite)
 		assert.eq((floatExpr :: syntax.CstExprConstantNumber).value, 3.14)
 	end)
 
-	suite:case("parseExprInteger", function(assert)
-		local numberExpr = parser.parseExpr("42i")
-		assert.eq(numberExpr.tag, "integer")
-		assert.eq(numberExpr.kind, "expr")
-		assert.eq((numberExpr :: syntax.CstExprConstantInteger).token.text, "42i")
-		assert.eq((numberExpr :: syntax.CstExprConstantInteger).value, 42)
-	end)
-
 	suite:case("parseExprString", function(assert)
 		local singleQuoteExpr = parser.parseExpr("'hello'")
 		assert.eq(singleQuoteExpr.tag, "string")
@@ -578,6 +570,24 @@ foo = bar,
 		assert.eq(tableExpr.entries[3].location.endLine, 4)
 		assert.eq(tableExpr.entries[3].location.endColumn, 10)
 	end)
+
+	suite:case("typeTableItemSerializedWithLocationField", function(assert)
+		local block = parser.parseBlock([[
+type T = {
+a: number,
+["b"]: string;
+read c: boolean,
+read [string]: any
+}
+		]])
+		local typeAlias = block.statements[1] :: syntax.CstStatTypeAlias
+		local tableType = typeAlias.type :: syntax.CstTypeTable
+		assert.eq(#tableType.entries, 4)
+		assertEqualsLocation(assert, tableType.entries[1].location, 2, 1, 2, 10)
+		assertEqualsLocation(assert, tableType.entries[2].location, 3, 1, 3, 14)
+		assertEqualsLocation(assert, tableType.entries[3].location, 4, 1, 4, 16)
+		assertEqualsLocation(assert, tableType.entries[4].location, 5, 1, 5, 19)
+	end)
 end)
 
 local function checkIsBlock(node: any, assert: testTypes.Asserts)
@@ -647,6 +657,76 @@ test.suite("parse", function(suite)
 		assert.eq(simpleIfStat.elseKeyword, nil)
 		assert.eq(simpleIfStat.elseBlock, nil)
 		assert.eq(simpleIfStat.endKeyword.text, "end")
+
+		-- A plain `if` leaves the `if local` binding fields unset.
+		assert.eq(simpleIfStat.localKeyword, nil)
+		assert.eq(simpleIfStat.conditionLocal, nil)
+		assert.eq(simpleIfStat.equals, nil)
+
+		-- `if local` populates the binding fields.
+		local localBlock = parser.parseBlock("if local handler = dispatch[c] then handler() end")
+		local localIfStat = localBlock.statements[1] :: syntax.CstStatIf
+		assert.neq(localIfStat.localKeyword, nil)
+		assert.eq((localIfStat.localKeyword :: syntax.CstToken<"local" | "const">).text, "local")
+		assert.neq(localIfStat.conditionLocal, nil)
+		assert.eq((localIfStat.conditionLocal :: syntax.CstLocal).name.text, "handler")
+		assert.neq(localIfStat.equals, nil)
+		assert.eq((localIfStat.equals :: syntax.CstToken<"=">).text, "=")
+		-- `condition` holds the binding's initializer.
+		assert.eq(localIfStat.condition.tag, "index")
+
+		-- `if const` reports the keyword text as `const`.
+		local constBlock = parser.parseBlock("if const handler = dispatch[c] then handler() end")
+		local constIfStat = constBlock.statements[1] :: syntax.CstStatIf
+		assert.eq((constIfStat.localKeyword :: syntax.CstToken<"local" | "const">).text, "const")
+
+		-- `elseif local` populates the same fields on the elseif clause.
+		local elseifBlock = parser.parseBlock("if c then f() elseif local handler = dispatch[c] then handler() end")
+		local elseifIfStat = elseifBlock.statements[1] :: syntax.CstStatIf
+		assert.eq(#elseifIfStat.elseifs, 1)
+		local localElseIf = elseifIfStat.elseifs[1]
+		assert.neq(localElseIf.localKeyword, nil)
+		assert.eq((localElseIf.localKeyword :: syntax.CstToken<"local" | "const">).text, "local")
+		assert.neq(localElseIf.conditionLocal, nil)
+		assert.eq((localElseIf.conditionLocal :: syntax.CstLocal).name.text, "handler")
+		assert.neq(localElseIf.equals, nil)
+	end)
+
+	suite:case("parseExprIfElse", function(assert)
+		local expr = parser.parseExpr("if local v = t.x then v else 0") :: syntax.CstExprIfElse
+		assert.eq(expr.kind, "expr")
+		assert.eq(expr.tag, "conditional")
+		assert.eq(expr.ifKeyword.text, "if")
+		assert.neq(expr.localKeyword, nil)
+		assert.eq((expr.localKeyword :: syntax.CstToken<"local" | "const">).text, "local")
+		assert.neq(expr.conditionLocal, nil)
+		assert.eq((expr.conditionLocal :: syntax.CstLocal).name.text, "v")
+		assert.neq(expr.equals, nil)
+		assert.eq((expr.equals :: syntax.CstToken<"=">).text, "=")
+		-- `condition` holds the binding's initializer.
+		assert.eq(expr.condition.tag, "indexname")
+		assert.eq(expr.thenKeyword.text, "then")
+
+		-- `if const` reports the keyword text as `const`.
+		local constExpr = parser.parseExpr("if const v = t.x then v else 0") :: syntax.CstExprIfElse
+		assert.eq((constExpr.localKeyword :: syntax.CstToken<"local" | "const">).text, "const")
+
+		-- `elseif local` populates the same fields on the elseif clause.
+		local elseifExpr = parser.parseExpr("if c then 1 elseif local v = t.x then v else 0") :: syntax.CstExprIfElse
+		assert.eq(#elseifExpr.elseifs, 1)
+		local elseIf = elseifExpr.elseifs[1]
+		assert.eq(elseIf.elseIfKeyword.text, "elseif")
+		assert.neq(elseIf.localKeyword, nil)
+		assert.eq((elseIf.localKeyword :: syntax.CstToken<"local" | "const">).text, "local")
+		assert.neq(elseIf.conditionLocal, nil)
+		assert.eq((elseIf.conditionLocal :: syntax.CstLocal).name.text, "v")
+		assert.neq(elseIf.equals, nil)
+
+		-- A plain if-else expression leaves the binding fields unset.
+		local plainExpr = parser.parseExpr("if c then 1 else 0") :: syntax.CstExprIfElse
+		assert.eq(plainExpr.localKeyword, nil)
+		assert.eq(plainExpr.conditionLocal, nil)
+		assert.eq(plainExpr.equals, nil)
 	end)
 
 	suite:case("parseStatWhile", function(assert)
@@ -662,6 +742,29 @@ test.suite("parse", function(suite)
 		checkIsBlock(whileStat.body, assert)
 		assert.eq(#whileStat.body.statements, 2)
 		assert.eq(whileStat.endKeyword.text, "end")
+
+		assert.eq(whileStat.localKeyword, nil)
+		assert.eq(whileStat.conditionLocal, nil)
+		assert.eq(whileStat.equals, nil)
+
+		-- `while local` populates the binding fields.
+		block = parser.parseBlock("while local line: string? = reader:nextLine() do print(line) end")
+		local localWhileStat = block.statements[1] :: syntax.CstStatWhile
+		assert.neq(localWhileStat.localKeyword, nil)
+		assert.eq((localWhileStat.localKeyword :: syntax.CstToken<"local" | "const">).text, "local")
+		assert.neq(localWhileStat.conditionLocal, nil)
+		local conditionLocal = localWhileStat.conditionLocal :: syntax.CstLocal
+		assert.eq(conditionLocal.name.text, "line")
+		assert.neq(conditionLocal.colon, nil)
+		assert.neq(conditionLocal.annotation, nil)
+		assert.neq(localWhileStat.equals, nil)
+		assert.eq((localWhileStat.equals :: syntax.CstToken<"=">).text, "=")
+		assert.eq(localWhileStat.condition.tag, "call")
+
+		block = parser.parseBlock("while const line = reader:nextLine() do print(line) end")
+		local constWhileStat = block.statements[1] :: syntax.CstStatWhile
+		assert.eq((constWhileStat.localKeyword :: syntax.CstToken<"local" | "const">).text, "const")
+		assert.eq((constWhileStat.conditionLocal :: syntax.CstLocal).name.text, "line")
 
 		block = parser.parseBlock("while true do break end")
 		checkIsBlock(block, assert)
@@ -726,6 +829,8 @@ test.suite("parse", function(suite)
 
 		local l = block.statements[1] :: syntax.CstStatLocal
 		assert.eq(l.tag, "local")
+		assert.eq(l.isExported, false)
+		assert.eq(l.exportKeyword, nil)
 		assert.eq(l.localKeyword.text, "local")
 		assert.eq(#l.variables, 2)
 		assert.eq(l.variables[1].name.text, "b")
@@ -755,6 +860,161 @@ test.suite("parse", function(suite)
 		assert.eq(l.variables.separators[1], nil)
 		assert.eq(l.equals, nil)
 		assert.eq(#l.values, 0)
+	end)
+
+	suite:case("export_local", function(assert)
+		local source = "export local x"
+		local block = parser.parseBlock(source)
+		checkIsBlock(block, assert)
+		assert.eq(#block.statements, 1)
+
+		local declaration = block.statements[1] :: syntax.CstStatLocal
+		assert.eq(declaration.kind, "stat")
+		assert.eq(declaration.tag, "local")
+		assert.eq(declaration.isExported, true)
+		assert.neq(declaration.exportKeyword, nil)
+		local exportToken = declaration.exportKeyword :: syntax.CstToken<"export">
+		assert.eq(exportToken.text, "export")
+		assertEqualsLocation(assert, exportToken.location, 1, 1, 1, 7)
+		assert.eq(declaration.localKeyword.text, "local")
+		assertEqualsLocation(assert, declaration.localKeyword.location, 1, 8, 1, 13)
+		assert.eq(#declaration.variables, 1)
+		assert.eq(declaration.variables[1].name.text, "x")
+		assert.eq(declaration.variables.separators[1], nil)
+		assert.eq(declaration.equals, nil)
+		assert.eq(#declaration.values, 0)
+		assert.eq(printer.printNode(declaration), source)
+	end)
+
+	suite:case("export_local_whitespace", function(assert)
+		local source = " \t export local x \t\n"
+		local result = parser.parse(source)
+		assert.eq(#result.root.statements, 1)
+
+		local declaration = result.root.statements[1] :: syntax.CstStatLocal
+		assert.eq(declaration.tag, "local")
+		assert.eq(declaration.isExported, true)
+		assert.neq(declaration.exportKeyword, nil)
+		local exportToken = declaration.exportKeyword :: syntax.CstToken<"export">
+		assert.eq(exportToken.text, "export")
+		assertEqualsLocation(assert, exportToken.location, 1, 4, 1, 10)
+		assert.eq(#exportToken.leadingTrivia, 1)
+		assert.eq(exportToken.leadingTrivia[1].tag, "whitespace")
+		assert.eq(exportToken.leadingTrivia[1].text, " \t ")
+		assertEqualsLocation(assert, exportToken.leadingTrivia[1].location, 1, 1, 1, 4)
+
+		assert.eq(declaration.localKeyword.text, "local")
+		assertEqualsLocation(assert, declaration.localKeyword.location, 1, 11, 1, 16)
+		assert.eq(#declaration.variables, 1)
+		local nameToken = declaration.variables[1].name
+		assert.eq(nameToken.text, "x")
+		assert.eq(#nameToken.trailingTrivia, 1)
+		assert.eq(nameToken.trailingTrivia[1].tag, "whitespace")
+		assert.eq(nameToken.trailingTrivia[1].text, " \t\n")
+		assertEqualsLocation(assert, nameToken.trailingTrivia[1].location, 1, 18, 2, 1)
+		assert.eq(printer.printFile(result), source)
+	end)
+
+	suite:case("export_local_multiple", function(assert)
+		local source = "export local x,y,z"
+		local block = parser.parseBlock(source)
+		checkIsBlock(block, assert)
+		assert.eq(#block.statements, 1)
+
+		local declaration = block.statements[1] :: syntax.CstStatLocal
+		assert.eq(declaration.kind, "stat")
+		assert.eq(declaration.tag, "local")
+		assert.eq(declaration.isExported, true)
+		assert.neq(declaration.exportKeyword, nil)
+		local exportToken = declaration.exportKeyword :: syntax.CstToken<"export">
+		assert.eq(exportToken.text, "export")
+		assertEqualsLocation(assert, exportToken.location, 1, 1, 1, 7)
+		assert.eq(declaration.localKeyword.text, "local")
+		assertEqualsLocation(assert, declaration.localKeyword.location, 1, 8, 1, 13)
+		assert.eq(#declaration.variables, 3)
+		assert.eq(declaration.variables[1].name.text, "x")
+		assert.eq(declaration.variables[2].name.text, "y")
+		assert.eq(declaration.variables[3].name.text, "z")
+		assert.neq(declaration.variables.separators[1], nil)
+		assert.eq((declaration.variables.separators[1] :: syntax.CstToken<",">).text, ",")
+		assert.neq(declaration.variables.separators[2], nil)
+		assert.eq((declaration.variables.separators[2] :: syntax.CstToken<",">).text, ",")
+		assert.eq(declaration.variables.separators[3], nil)
+		assert.eq(declaration.equals, nil)
+		assert.eq(#declaration.values, 0)
+		assert.eq(printer.printNode(declaration), source)
+	end)
+
+	suite:case("export_const", function(assert)
+		local source = "export const x = nil"
+		local block = parser.parseBlock(source)
+		checkIsBlock(block, assert)
+		assert.eq(#block.statements, 1)
+
+		local declaration = block.statements[1] :: syntax.CstStatConst
+		assert.eq(declaration.kind, "stat")
+		assert.eq(declaration.tag, "const")
+		assert.eq(declaration.isExported, true)
+		assert.neq(declaration.exportKeyword, nil)
+		local exportToken = declaration.exportKeyword :: syntax.CstToken<"export">
+		assert.eq(exportToken.text, "export")
+		assertEqualsLocation(assert, exportToken.location, 1, 1, 1, 7)
+		assert.eq(declaration.constKeyword.text, "const")
+		assertEqualsLocation(assert, declaration.constKeyword.location, 1, 8, 1, 13)
+		assert.eq(#declaration.variables, 1)
+		assert.eq(declaration.variables[1].name.text, "x")
+		assert.eq(declaration.variables.separators[1], nil)
+		assert.neq(declaration.equals, nil)
+		assert.eq((declaration.equals :: syntax.CstToken<"=">).text, "=")
+		assert.eq(#declaration.values, 1)
+		assert.eq(declaration.values[1].tag, "nil")
+		assert.eq(printer.printNode(declaration), source)
+	end)
+
+	suite:case("export_const_multiple", function(assert)
+		local source = "export const x,y,z = nil,nil,nil"
+		local block = parser.parseBlock(source)
+		checkIsBlock(block, assert)
+		assert.eq(#block.statements, 1)
+
+		local declaration = block.statements[1] :: syntax.CstStatConst
+		assert.eq(declaration.kind, "stat")
+		assert.eq(declaration.tag, "const")
+		assert.eq(declaration.isExported, true)
+		assert.neq(declaration.exportKeyword, nil)
+		local exportToken = declaration.exportKeyword :: syntax.CstToken<"export">
+		assert.eq(exportToken.text, "export")
+		assertEqualsLocation(assert, exportToken.location, 1, 1, 1, 7)
+		assert.eq(declaration.constKeyword.text, "const")
+		assertEqualsLocation(assert, declaration.constKeyword.location, 1, 8, 1, 13)
+		assert.eq(#declaration.variables, 3)
+		assert.eq(declaration.variables[1].name.text, "x")
+		assert.eq(declaration.variables[2].name.text, "y")
+		assert.eq(declaration.variables[3].name.text, "z")
+		assert.neq(declaration.variables.separators[1], nil)
+		assert.eq((declaration.variables.separators[1] :: syntax.CstToken<",">).text, ",")
+		assert.neq(declaration.variables.separators[2], nil)
+		assert.eq((declaration.variables.separators[2] :: syntax.CstToken<",">).text, ",")
+		assert.eq(declaration.variables.separators[3], nil)
+		assert.neq(declaration.equals, nil)
+		assert.eq((declaration.equals :: syntax.CstToken<"=">).text, "=")
+		assert.eq(#declaration.values, 3)
+		assert.eq(declaration.values[1].tag, "nil")
+		assert.eq(declaration.values[2].tag, "nil")
+		assert.eq(declaration.values[3].tag, "nil")
+		assert.eq(printer.printNode(declaration), source)
+	end)
+
+	suite:case("export_const_missing_initializer", function(assert)
+		assert.throwsWith("Missing initializer in const declaration\n", function()
+			parser.parseBlock("export const x")
+		end)
+	end)
+
+	suite:case("export_const_multiple_missing_initializer", function(assert)
+		assert.throwsWith("Missing initializer in const declaration\n", function()
+			parser.parseBlock("export const x,y,z")
+		end)
 	end)
 
 	suite:case("parseStatFor", function(assert)
@@ -870,9 +1130,55 @@ test.suite("parse", function(suite)
 		local localFuncStat = block.statements[1] :: syntax.CstStatLocalFunction
 		assert.eq(localFuncStat.tag, "localfunction")
 		assert.eq(#localFuncStat.func.attributes, 0)
-		assert.eq(localFuncStat.localKeyword.text, "local")
+		assert.eq(localFuncStat.modifierKeyword.text, "local")
+		assertEqualsLocation(assert, localFuncStat.modifierKeyword.location, 1, 1, 1, 6)
 		assert.eq(localFuncStat.func.functionKeyword.text, "function")
 		assert.eq(localFuncStat.name.name.text, "multiply")
+	end)
+
+	suite:case("parseStatConstFunction", function(assert)
+		local block = parser.parseBlock("const function multiply(x, y) return x * y end")
+		checkIsBlock(block, assert)
+		assert.eq(#block.statements, 1)
+
+		local constFuncStat = block.statements[1] :: syntax.CstStatLocalFunction
+		assert.eq(constFuncStat.tag, "localfunction")
+		assert.eq(#constFuncStat.func.attributes, 0)
+		local constToken = constFuncStat.modifierKeyword
+		assert.eq(constToken.text, "const")
+		assertEqualsLocation(assert, constToken.location, 1, 1, 1, 6)
+		assert.eq(constFuncStat.func.functionKeyword.text, "function")
+		assert.eq(constFuncStat.name.name.text, "multiply")
+	end)
+
+	suite:case("export_no_local", function(assert)
+		local source = "export function f()\nend"
+		local block = parser.parseBlock(source)
+		checkIsBlock(block, assert)
+		assert.eq(#block.statements, 1)
+
+		local funcStat = block.statements[1] :: syntax.CstStatLocalFunction
+		assert.eq(funcStat.kind, "stat")
+		assert.eq(funcStat.tag, "localfunction")
+		local exportToken = funcStat.modifierKeyword
+		assert.eq(exportToken.text, "export")
+		assertEqualsLocation(assert, exportToken.location, 1, 1, 1, 7)
+		assert.eq(funcStat.name.name.text, "f")
+
+		local func = funcStat.func
+		assert.eq(func.kind, "expr")
+		assert.eq(func.tag, "function")
+		assert.eq(#func.attributes, 0)
+		assert.eq(func.functionKeyword.text, "function")
+		assertEqualsLocation(assert, func.functionKeyword.location, 1, 8, 1, 16)
+		assert.eq(func.openParens.text, "(")
+		assert.eq(#func.parameters, 0)
+		assert.eq(func.closeParens.text, ")")
+		checkIsBlock(func.body, assert)
+		assert.eq(#func.body.statements, 0)
+		assert.eq(func.endKeyword.text, "end")
+		assertEqualsLocation(assert, func.endKeyword.location, 2, 1, 2, 4)
+		assert.eq(printer.printNode(funcStat), source)
 	end)
 
 	suite:case("parseStatTypeAlias", function(assert)
@@ -1349,18 +1655,6 @@ test.suite("CST_nodes_frozen", function(suite)
 		local expr = parser.parseExpr("42")
 		assert.eq(expr.kind, "expr")
 		assert.eq(expr.tag, "number")
-		assert.throwsWith(frozenTableMessage, function()
-			(expr :: any).tag = "modified"
-		end)
-		assert.throwsWith(frozenTableMessage, function()
-			(expr :: any).token.text = "blah"
-		end)
-	end)
-
-	suite:case("cstExprConstantIntegerFrozen", function(assert)
-		local expr = parser.parseExpr("42i")
-		assert.eq(expr.kind, "expr")
-		assert.eq(expr.tag, "integer")
 		assert.throwsWith(frozenTableMessage, function()
 			(expr :: any).tag = "modified"
 		end)

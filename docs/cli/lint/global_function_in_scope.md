@@ -1,9 +1,8 @@
----
-title: global_function_in_scope
----
 # global_function_in_scope
 
 This lint rule warns when a non-local `function` declaration appears inside a nested scope (e.g. inside an `if`, `for`, `while`, `do`, or another function body) rather than at the top level of the file.
+
+Only a plain name is reported. `function M.f()` and `function M:f()` assign to fields of a table, so they are not reported.
 
 ## Why this is discouraged
 

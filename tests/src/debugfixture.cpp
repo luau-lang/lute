@@ -12,7 +12,7 @@ std::string getDebugFixturePath(const std::string& name)
 }
 
 DebugFixture::DebugFixture()
-    : runtime(std::make_unique<Runtime>(getReporter()))
+    : runtime(std::make_unique<Runtime>(getReporter(), MountTable{RuntimeSharedState::get()}))
 {
     setupState(*runtime, nullptr);
     exitFuture = exitPromise.get_future();

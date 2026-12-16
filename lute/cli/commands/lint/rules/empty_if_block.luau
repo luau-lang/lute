@@ -1,62 +1,29 @@
-local lintTypes = require("@lint")
-local path = require("@std/path")
-local query = require("@std/syntax/query")
-local syntax = require("@std/syntax")
-local utils = require("@std/syntax/utils")
+const lintTypes = require("@lint")
+const path = require("@std/path")
+const query = require("@std/syntax/query")
+const syntax = require("@std/syntax")
+const util = require("../util")
+const utils = require("@std/syntax/utils")
 
-local name = "empty_if_block"
-local message = "This `if` block is empty. Consider removing it or adding to it."
-local target = "https://lute.luau.org/cli/lint/empty_if_block.html"
+const name = "empty_if_block"
+const message = "This `if` block is empty. Consider removing it or adding to it."
+const target = "https://lute.luau.org/cli/lint/empty_if_block.html"
 
-local function containsComment(trivia: { syntax.Trivia }): boolean
-	for _, triv in trivia do
-		if triv.tag ~= "whitespace" then
-			return true
-		end
-	end
-	return false
-end
-
-local function isBlockEmpty(
-	block: syntax.CstStatBlock,
-	commentsCount: boolean,
-	leadingTrivia: { syntax.Trivia },
-	trailingTrivia: { syntax.Trivia }
-): boolean
-	-- If the block has statements, it's not empty
-	if #block.statements > 0 then
-		return false
-	end
-
-	-- If comments_count is false, we consider blocks with only comments as empty
-	if not commentsCount then
-		return true
-	end
-
-	-- if comments_count is true, the block is not empty when it contains comments.
-	if containsComment(leadingTrivia) or containsComment(trailingTrivia) then
-		return false
-	end
-
-	return true
-end
-
-local function lint(
+const function lint(
 	cst: syntax.CstStatBlock,
 	sourcepath: path.Path?,
 	context: lintTypes.RuleContext
 ): { lintTypes.LintViolation }
 	-- Get the comments_count option from the rule configuration
-	local commentsCount = false
-	if context.options and context.options.comments_count then
-		commentsCount = context.options.comments_count :: boolean
-	end
+	const commentsCount = if context.options and context.options.comments_count
+		then context.options.comments_count :: boolean
+		else false
 
 	-- Find all if statements
 	return query.findAllFromRoot(cst, utils.isStatIf):map(function(ifStat): lintTypes.LintViolation?
 		-- Check if the then block is empty
 		if
-			isBlockEmpty(
+			util.isBlockEmpty(
 				ifStat.thenBlock,
 				commentsCount,
 				ifStat.thenKeyword.trailingTrivia,
@@ -79,7 +46,7 @@ local function lint(
 		-- Check elseif blocks
 		for i, elseIfStat in ifStat.elseifs do
 			if
-				isBlockEmpty(
+				util.isBlockEmpty(
 					elseIfStat.thenBlock,
 					commentsCount,
 					elseIfStat.thenKeyword.trailingTrivia,
@@ -104,7 +71,7 @@ local function lint(
 		if ifStat.elseBlock then
 			assert(ifStat.elseKeyword, "elseblock should have an elsekeyword")
 			if
-				isBlockEmpty(
+				util.isBlockEmpty(
 					ifStat.elseBlock,
 					commentsCount,
 					ifStat.elseKeyword.trailingTrivia,
@@ -126,7 +93,7 @@ local function lint(
 	end).nodes
 end
 
-local rule: lintTypes.LintRule = {
+const rule: lintTypes.LintRule = {
 	name = name,
 	lint = lint,
 }

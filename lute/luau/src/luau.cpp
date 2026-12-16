@@ -64,7 +64,7 @@ int compile_luau(lua_State* L)
     std::string* userdata = static_cast<std::string*>(lua_newuserdatadtor(
         L,
         sizeof(std::string),
-        [](void* ptr)
+        [](lua_State*, void* ptr)
         {
             std::destroy_at(static_cast<std::string*>(ptr));
         }
@@ -113,7 +113,7 @@ int typeofModule_luau(lua_State* L)
     Luau::FrontendOptions fopts;
     fopts.retainFullTypeGraphs = true;
 
-    Luau::Frontend frontend(&moduleResolver, &configResolver, fopts);
+    Luau::Frontend frontend(Luau::SolverMode::New, &moduleResolver, &configResolver, fopts);
     Luau::registerBuiltinGlobals(frontend, frontend.globals);
     Luau::freeze(frontend.globals.globalTypes);
 

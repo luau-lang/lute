@@ -1,2 +1,3 @@
 *.luau eol=lf
+*.md eol=lf
 *.tune linguist-language=TOML

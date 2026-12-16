@@ -1,0 +1,12 @@
+warning[no_any]: Consider using `unknown` instead of `any` as a type-safe alternative that requires narrowing before use.
+
+   ┌── <ROOT>/tests/cli/lint/off_by_default/snapshots/override_enables_no_any.snap.luau:1:10-13 ──
+   │
+ 1 │ local x: any = 1
+   │          ^^^
+   │
+
+Suggested fix: unknown
+
+For additional info: https://lute.luau.org/cli/lint/no_any.html
+

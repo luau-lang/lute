@@ -2,12 +2,12 @@ add_library(Lute.Net STATIC)
 
 target_sources(Lute.Net PRIVATE
     include/lute/net.h
+    include/lute/system_ca.h
 
     src/client.cpp
     src/httpclient.cpp
     src/net.cpp
     src/system_ca.cpp
-    src/system_ca.h
     src/wsclient.cpp
     src/wscommon.cpp
     src/wscommon.h

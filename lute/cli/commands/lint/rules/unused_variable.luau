@@ -5,9 +5,9 @@ local utils = require("@std/syntax/utils")
 local tableext = require("@std/tableext")
 local visitorLib = require("@std/syntax/visitor")
 
-local name = "unused_variable"
-local message = "This variable is unused. Prefix its name with '_' to indicate that it is intentionally unused."
-local target = "https://lute.luau.org/cli/lint/unused_variable.html"
+const name = "unused_variable"
+const message = "This variable is unused. Prefix its name with '_' to indicate that it is intentionally unused."
+const target = "https://lute.luau.org/cli/lint/unused_variable.html"
 
 type leaf = { tag: "leaf", vals: { [number]: true } }
 
@@ -58,6 +58,8 @@ local function unusedLocals(block: syntax.CstStatBlock, writeOnlyAPIs: smallTrie
 		scopes: { { [syntax.CstLocal]: boolean } },
 		ignoreReferences: { [syntax.CstLocal]: true },
 		requiredModules: { [string]: syntax.CstLocal },
+		expressionIsLiteral: { [syntax.CstExpr]: boolean },
+		wasLiteralLocal: { [syntax.CstLocal]: boolean },
 		insideMethodContext: boolean,
 		inLValueContext: boolean,
 	} =
@@ -66,6 +68,8 @@ local function unusedLocals(block: syntax.CstStatBlock, writeOnlyAPIs: smallTrie
 	visitor.scopes = {}
 	visitor.ignoreReferences = {}
 	visitor.requiredModules = {}
+	visitor.expressionIsLiteral = {}
+	visitor.wasLiteralLocal = {}
 	-- Used to avoid lookups to `self`
 	visitor.insideMethodContext = false
 	visitor.inLValueContext = false
@@ -76,7 +80,6 @@ local function unusedLocals(block: syntax.CstStatBlock, writeOnlyAPIs: smallTrie
 		if not scope then
 			error("Expected a scope to pop")
 		end
-
 		for l, visited in scope do
 			if not visited and l.name.text:sub(1, 1) ~= "_" then
 				table.insert(visitor.unusedLocals, l)
@@ -104,7 +107,7 @@ local function unusedLocals(block: syntax.CstStatBlock, writeOnlyAPIs: smallTrie
 
 	visitor.visitStatBlockEnd = popAndSaveUnusedLocals
 
-	function visitor.visitStatLocalDeclaration(stat: syntax.CstStatLocal)
+	local function visitStatDeclaration(stat: syntax.CstStatLocal | syntax.CstStatConst)
 		-- For each (var, value) pair, ignore references to the var in the value
 		for i, localVar in stat.variables do
 			if stat.values[i] then
@@ -117,6 +120,9 @@ local function unusedLocals(block: syntax.CstStatBlock, writeOnlyAPIs: smallTrie
 						visitorLib.visitType(localVar.annotation, visitor)
 					end
 					visitorLib.visitExpression(stat.values[i], visitor)
+					if visitor.expressionIsLiteral[stat.values[i]] then
+						visitor.wasLiteralLocal[localVar] = true
+					end
 					visitor.ignoreReferences[localVar] = nil
 				end
 			end
@@ -129,6 +135,9 @@ local function unusedLocals(block: syntax.CstStatBlock, writeOnlyAPIs: smallTrie
 
 		return false
 	end
+
+	visitor.visitStatLocalDeclaration = visitStatDeclaration
+	visitor.visitStatConstDeclaration = visitStatDeclaration
 
 	function visitor.visitStatFor(stat: syntax.CstStatFor)
 		-- Push a scope for the loop variable
@@ -149,6 +158,74 @@ local function unusedLocals(block: syntax.CstStatBlock, writeOnlyAPIs: smallTrie
 	end
 
 	visitor.visitStatForInEnd = popAndSaveUnusedLocals
+
+	local function visitIfLocalBranch(
+		conditionLocal: syntax.CstLocal?,
+		condition: syntax.CstExpr,
+		thenBlock: syntax.CstStatBlock
+	)
+		-- `if local` binding isn't in scope within its own initializer.
+		visitorLib.visitExpression(condition, visitor)
+
+		if conditionLocal then
+			-- `if local` binding is only in scope for the then-block.
+			table.insert(visitor.scopes, { [conditionLocal] = false })
+			if conditionLocal.annotation then
+				visitorLib.visitType(conditionLocal.annotation, visitor)
+			end
+			visitorLib.visitBlock(thenBlock, visitor)
+			popAndSaveUnusedLocals(thenBlock)
+		else
+			visitorLib.visitBlock(thenBlock, visitor)
+		end
+	end
+
+	function visitor.visitStatIf(stat: syntax.CstStatIf)
+		visitIfLocalBranch(stat.conditionLocal, stat.condition, stat.thenBlock)
+
+		for _, elseifNode in stat.elseifs do
+			visitIfLocalBranch(elseifNode.conditionLocal, elseifNode.condition, elseifNode.thenBlock)
+		end
+
+		if stat.elseBlock then
+			visitorLib.visitBlock(stat.elseBlock, visitor)
+		end
+
+		return false
+	end
+
+	local function visitIfElseExprBranch(
+		conditionLocal: syntax.CstLocal?,
+		condition: syntax.CstExpr,
+		thenExpr: syntax.CstExpr
+	)
+		-- `if local` binding isn't in scope within its own initializer.
+		visitorLib.visitExpression(condition, visitor)
+
+		if conditionLocal then
+			-- `if local` binding is only in scope for the then-expression.
+			table.insert(visitor.scopes, { [conditionLocal] = false })
+			if conditionLocal.annotation then
+				visitorLib.visitType(conditionLocal.annotation, visitor)
+			end
+			visitorLib.visitExpression(thenExpr, visitor)
+			popAndSaveUnusedLocals(thenExpr)
+		else
+			visitorLib.visitExpression(thenExpr, visitor)
+		end
+	end
+
+	function visitor.visitExprIfElse(expr: syntax.CstExprIfElse)
+		visitIfElseExprBranch(expr.conditionLocal, expr.condition, expr.thenExpr)
+
+		for _, elseifNode in expr.elseifs do
+			visitIfElseExprBranch(elseifNode.conditionLocal, elseifNode.condition, elseifNode.thenExpr)
+		end
+
+		visitorLib.visitExpression(expr.elseExpr, visitor)
+
+		return false
+	end
 
 	function visitor.visitStatAssign(stat: syntax.CstStatAssign)
 		local i = 1
@@ -253,6 +330,25 @@ local function unusedLocals(block: syntax.CstStatBlock, writeOnlyAPIs: smallTrie
 		return false
 	end
 
+	function visitor.visitStatWhile(stat: syntax.CstStatWhile)
+		-- `while local` binding isn't in scope within its own initializer.
+		visitorLib.visitExpression(stat.condition, visitor)
+
+		if stat.conditionLocal then
+			-- `while local` binding is only in scope for the loop body.
+			table.insert(visitor.scopes, { [stat.conditionLocal] = false })
+			if stat.conditionLocal.annotation then
+				visitorLib.visitType(stat.conditionLocal.annotation, visitor)
+			end
+			visitorLib.visitBlock(stat.body, visitor)
+			popAndSaveUnusedLocals(stat.body)
+		else
+			visitorLib.visitBlock(stat.body, visitor)
+		end
+
+		return false
+	end
+
 	function visitor.visitStatRepeat(stat: syntax.CstStatRepeat)
 		-- Push a fresh scope
 		table.insert(visitor.scopes, {} :: { [syntax.CstLocal]: boolean })
@@ -279,7 +375,11 @@ local function unusedLocals(block: syntax.CstStatBlock, writeOnlyAPIs: smallTrie
 
 		-- We only ignore writes to locals in the same scope
 		-- We don't want to warn writes to upvalues as unused
-		if visitor.inLValueContext and visitor.scopes[#visitor.scopes][cstlocal] ~= nil then
+		if
+			visitor.inLValueContext
+			and visitor.scopes[#visitor.scopes][cstlocal] ~= nil
+			and visitor.wasLiteralLocal[cstlocal]
+		then
 			return false
 		end
 
@@ -306,6 +406,39 @@ local function unusedLocals(block: syntax.CstStatBlock, writeOnlyAPIs: smallTrie
 	end
 
 	visitor.visitExprFunctionEnd = popAndSaveUnusedLocals
+
+	function visitor.visitExprConstantNil(node: syntax.CstExprConstantNil)
+		visitor.expressionIsLiteral[node] = true
+		return true
+	end
+
+	function visitor.visitExprConstantBool(node: syntax.CstExprConstantBool)
+		visitor.expressionIsLiteral[node] = true
+		return true
+	end
+
+	function visitor.visitExprConstantString(node: syntax.CstExprConstantString)
+		visitor.expressionIsLiteral[node] = true
+		return true
+	end
+
+	function visitor.visitExprConstantNumber(node: syntax.CstExprConstantNumber)
+		visitor.expressionIsLiteral[node] = true
+		return true
+	end
+
+	function visitor.visitExprTable(node: syntax.CstExprTable)
+		visitor.expressionIsLiteral[node] = true
+		return true
+	end
+
+	function visitor.visitExprGroup(node: syntax.CstExprGroup)
+		visitorLib.visitExpression(node.expression, visitor)
+		if visitor.expressionIsLiteral[node.expression] then
+			visitor.expressionIsLiteral[node] = true
+		end
+		return true
+	end
 
 	function visitor.visitTypeReference(node: syntax.CstTypeReference)
 		if not node.prefix then
@@ -401,9 +534,7 @@ local function lint(
 		end
 
 		if #parts == 1 then
-			local entry = writeOnlyAPIs.entries[parts[1]]
-
-			if entry then
+			if local entry = writeOnlyAPIs.entries[parts[1]] then
 				error(
 					`API '{parts[1]}' is already defined as {if entry.tag == "branch" then "part of " else ""}a write-only API, so '{k}' cannot be added as a write-only API.`
 				)

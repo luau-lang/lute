@@ -2,6 +2,13 @@
 -- necessarily the actual DAP specification. For example, sources in DAP could have
 -- path be optional, but we enforce that it is required.
 
+export type exceptionBreakpointFilter = {
+	filter: string,
+	label: string,
+	description: string,
+	default: boolean,
+}
+
 export type Capability = {
 	supportConfigurationDoneRequest: boolean,
 	supportTerminateRequest: boolean,
@@ -9,6 +16,12 @@ export type Capability = {
 	supportsDelayedStackTraceLoading: boolean,
 	supportsVariableType: boolean,
 	supportsEvaluateForHovers: boolean,
+	supportsConditionalBreakpoints: boolean,
+	supportsHitConditionalBreakpoints: boolean,
+	supportsLogPoints: boolean,
+	exceptionBreakpointFilters: { exceptionBreakpointFilter },
+	supportsSetVariable: boolean,
+	supportsSetExpression: boolean,
 }
 
 export type Source = {
@@ -18,6 +31,9 @@ export type Source = {
 
 export type SourceBreakpoint = {
 	line: number,
+	condition: string?,
+	hitCondition: string?,
+	logMessage: string?,
 }
 
 export type SetBreakpointsArgs = {
@@ -28,9 +44,9 @@ export type SetBreakpointsArgs = {
 export type Breakpoint = {
 	id: number,
 	verified: boolean,
-	source: Source,
+	source: Source?,
 	reason: ("pending" | "failed")?,
-	line: number,
+	line: number?,
 }
 
 export type LaunchArgs = {

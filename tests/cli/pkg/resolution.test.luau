@@ -1,16 +1,25 @@
 local fs = require("@std/fs")
 local path = require("@std/path")
+local server = require("@lute/net/server")
 local system = require("@std/system")
 local test = require("@std/test")
 
 local resolution = require("@commands/pkg/loom-core/src/resolution")
 local parser = require("@commands/pkg/loom-core/src/semver/parser")
 local solver = require("@commands/pkg/loom-core/src/semver/solver")
+local store = require("@commands/pkg/loom-core/src/store")
 
 local temporaryDirectory = system.tmpdir()
 local workingDirectory = path.join(temporaryDirectory, "lute-pkg-registry")
 
-local function writeConfig(dir: path.Path, name: string, deps: string, devDeps: string?, overrides: string?)
+local function writeConfig(
+	dir: path.Path,
+	name: string,
+	deps: string,
+	devDeps: string?,
+	overrides: string?,
+	registryUrl: string?
+)
 	local sections = `\t\tdependencies = \{{deps}\n\t\t}`
 	if devDeps then
 		sections ..= `,\n\t\tdev_dependencies = \{{devDeps}\n\t\t}`
@@ -20,10 +29,11 @@ local function writeConfig(dir: path.Path, name: string, deps: string, devDeps: 
 	if overrides then
 		overridesSection = `\n\toverrides = \{{overrides}\n\t},`
 	end
+	local registrySection = if registryUrl then `\n\tregistry = "{registryUrl}",` else ""
 
 	fs.writeStringToFile(
-		path.join(dir, "loom.config.luau"),
-		`return \{\n\tpackage = \{\n\t\tname = "{name}",\n\t\tversion = "0.0.0",\n{sections},\n\t},{overridesSection}\n}\n`
+		path.join(dir, "pkg.luau"),
+		`return \{\n\tpackage = \{\n\t\tname = "{name}",\n\t\tversion = "0.0.0",\n{sections},\n\t},{overridesSection}{registrySection}\n}\n`
 	)
 end
 
@@ -41,6 +51,8 @@ local function req(name: string, constraintStr: string): solver.Requirement
 	return table.freeze({
 		name = name,
 		constraint = parser.parseConstraint(constraintStr),
+		requiredBy = nil,
+		aliasedAs = nil,
 	})
 end
 
@@ -81,6 +93,49 @@ test.suite("RegistryResolution", function(suite)
 		assert.neq(lock.packages["citrus@1.3.0"], nil)
 	end)
 
+	suite:case("skipsHistoricalVersionsWithInvalidDependencyConstraints", function(assert)
+		local instance = server.serve({
+			port = 0,
+			handler = function(req: server.ReceivedRequest): server.ServerResponse
+				assert.eq(req.path, "/api/v1/package-index/citrus")
+				return {
+					status = 200,
+					body = [[
+[
+	{
+		"name":"citrus",
+		"version":"0.1.18",
+		"yanked":false,
+		"dependencies":[{"name":"historical-dependency","versionRequirement":"master"}]
+	},
+	{"name":"citrus","version":"0.1.20","yanked":false,"dependencies":[]}
+]
+]],
+				}
+			end,
+		})
+
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "0.1.20",
+			},]],
+			nil,
+			nil,
+			`http://{instance.hostname}:{instance.port}`
+		)
+
+		local lock = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(lock.dependencies.citrus, "citrus@0.1.20")
+
+		instance.close()
+	end)
+
 	suite:case("lockfileEntryHasCorrectShape", function(assert)
 		writeConfig(
 			workingDirectory,
@@ -111,15 +166,15 @@ test.suite("RegistryResolution", function(suite)
 		assert.eq(entry.installPath, "@pkg/citrus@1.2.0")
 	end)
 
-	suite:case("lockfileEntryPreservesSourceWhenDifferentFromName", function(assert)
+	suite:case("lockfileEntryUsesSourceAsPackageName", function(assert)
 		writeConfig(
 			workingDirectory,
 			"root",
 			[[
 
-			citrus = {
+			myCitrus = {
 				sourceKind = "registry",
-				source = "citrus/citrus",
+				source = "citrus",
 				version = "^1.0.0",
 			},]]
 		)
@@ -132,7 +187,58 @@ test.suite("RegistryResolution", function(suite)
 
 		local lock = resolution.resolve(path.format(workingDirectory), universe)
 
-		assert.eq(lock.packages["citrus@1.0.0"].source, "citrus/citrus")
+		assert.eq(lock.dependencies.myCitrus, "citrus@1.0.0")
+		assert.eq(lock.packages["citrus@1.0.0"].source, "citrus")
+	end)
+
+	suite:case("registryPackagesUseRegistryNamespacedStorePath", function(assert)
+		local firstRegistryUrl = "https://registry-one.example.com/"
+		local secondRegistryUrl = "https://registry-two.example.com"
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			firstRegistryUrl
+		)
+
+		local universe: solver.Universe = {
+			citrus = {
+				namedVersion("citrus", "1.0.0"),
+			},
+		}
+
+		local firstLock = resolution.resolve(path.format(workingDirectory), universe)
+		local key = "citrus@1.0.0"
+		assert.eq(
+			firstLock.packages[key].installPath,
+			store.toStorePath(store.qualifyRegistryKey(key, firstRegistryUrl))
+		)
+
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			secondRegistryUrl
+		)
+
+		local secondLock = resolution.resolve(path.format(workingDirectory), universe)
+		assert.neq(firstLock.packages[key].installPath, secondLock.packages[key].installPath)
 	end)
 
 	suite:case("resolvesTransitiveDeps", function(assert)
@@ -163,6 +269,121 @@ test.suite("RegistryResolution", function(suite)
 		assert.neq(lock.packages["lemon@1.0.0"], nil)
 		assert.neq(lock.packages["citrus@2.1.0"], nil)
 		assert.eq(lock.packages["lemon@1.0.0"].dependencies.citrus, "citrus@2.1.0")
+	end)
+
+	suite:case("keepsMajorVersionSlotsWhenStitchingLockfileEdges", function(assert)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lemon = {
+				sourceKind = "registry",
+				source = "lemon",
+				version = "^1.0.0",
+			},
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]]
+		)
+
+		local universe: solver.Universe = {
+			lemon = {
+				namedVersion("lemon", "1.0.0", { citrus = req("citrus", "^0.5.0") }),
+			},
+			citrus = {
+				namedVersion("citrus", "1.2.0"),
+				namedVersion("citrus", "0.5.1"),
+			},
+		}
+
+		local lock = resolution.resolve(path.format(workingDirectory), universe)
+
+		assert.neq(lock.packages["citrus@1.2.0"], nil)
+		assert.neq(lock.packages["citrus@0.5.1"], nil)
+		assert.eq(lock.dependencies.citrus, "citrus@1.2.0")
+		assert.eq(lock.packages["lemon@1.0.0"].dependencies.citrus, "citrus@0.5.1")
+	end)
+
+	suite:case("keepsMajorVersionSlotsForDeferredPathPackageEdges", function(assert)
+		local registryUrl = "https://registry.example.com"
+		local libDirectory = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDirectory)
+		writeConfig(
+			libDirectory,
+			"lib",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^0.5.0",
+			},]],
+			nil,
+			nil,
+			registryUrl
+		)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			registryUrl
+		)
+
+		local universe: solver.Universe = {
+			citrus = {
+				namedVersion("citrus", "1.2.0"),
+				namedVersion("citrus", "0.5.1"),
+			},
+		}
+
+		local lock = resolution.resolve(path.format(workingDirectory), universe)
+
+		assert.eq(lock.dependencies.citrus, "citrus@1.2.0")
+		assert.eq(lock.packages.lib.dependencies.citrus, "citrus@0.5.1")
+	end)
+
+	suite:case("registryAliasesUseSourceAsThePackageName", function(assert)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			myLemon = {
+				sourceKind = "registry",
+				source = "lemon",
+				version = "^1.0.0",
+			},]]
+		)
+
+		local universe: solver.Universe = {
+			lemon = {
+				namedVersion("lemon", "1.0.0", { myCitrus = req("citrus", "^2.0.0") }),
+			},
+			citrus = {
+				namedVersion("citrus", "2.1.0"),
+			},
+		}
+
+		local lock = resolution.resolve(path.format(workingDirectory), universe)
+
+		assert.eq(lock.dependencies.myLemon, "lemon@1.0.0")
+		assert.eq(lock.packages["lemon@1.0.0"].dependencies.myCitrus, "citrus@2.1.0")
+		assert.eq(lock.packages["citrus@2.1.0"].source, "citrus")
 	end)
 
 	suite:case("resolvesDiamondDependency", function(assert)
@@ -203,7 +424,7 @@ test.suite("RegistryResolution", function(suite)
 		assert.eq(lock.packages["citrus@1.5.0"].sourceKind, "registry")
 	end)
 
-	suite:case("errorsWithNilUniverseWhenRegistryDepPresent", function(assert)
+	suite:case("errorsWithNoRegistryConfigured", function(assert)
 		writeConfig(
 			workingDirectory,
 			"root",
@@ -216,9 +437,12 @@ test.suite("RegistryResolution", function(suite)
 			},]]
 		)
 
-		assert.throwsWith("Registry dependencies require a universe to be provided", function()
-			resolution.resolve(path.format(workingDirectory), nil)
-		end)
+		assert.throwsWith(
+			"No registry configured for package 'citrus'. Add a 'registry' field to your pkg.luau.",
+			function()
+				resolution.resolve(path.format(workingDirectory), nil)
+			end
+		)
 	end)
 
 	suite:case("errorsOnUnsatisfiableConstraint", function(assert)
@@ -283,16 +507,22 @@ test.suite("RegistryResolution", function(suite)
 	suite:case("transitiveDepsFromPathPackageAreResolved", function(assert)
 		local libDir = path.join(workingDirectory, "lib")
 		fs.createDirectory(libDir)
-		writeConfig(
-			libDir,
-			"lib",
-			[[
-
+		fs.writeStringToFile(
+			path.join(libDir, "pkg.luau"),
+			[[return {
+	package = {
+		name = "lib",
+		version = "0.0.0",
+		dependencies = {
 			citrus = {
 				sourceKind = "registry",
 				source = "citrus",
 				version = "^2.0.0",
-			},]]
+			},
+		},
+	},
+	registry = "https://registry.example.com",
+}]]
 		)
 		writeConfig(
 			workingDirectory,
@@ -320,6 +550,77 @@ test.suite("RegistryResolution", function(suite)
 		assert.eq(lock.packages["lib"].dependencies.citrus, "citrus@2.1.0")
 	end)
 
+	suite:case("sameRegistryPackageFromDifferentRegistriesUsesDistinctPackageKeys", function(assert)
+		local function serveCitrusRegistry()
+			return server.serve({
+				port = 0,
+				handler = function(req): server.ServerResponse
+					assert.eq(req.path, "/api/v1/package-index/citrus")
+					return {
+						status = 200,
+						body = [[
+[{"name":"citrus","version":"1.0.0","yanked":false,"dependencies":[]}]
+]],
+					}
+				end,
+			})
+		end
+
+		local rootRegistry = serveCitrusRegistry()
+		local libRegistry = serveCitrusRegistry()
+		local rootRegistryUrl = `http://{rootRegistry.hostname}:{rootRegistry.port}`
+		local libRegistryUrl = `http://{libRegistry.hostname}:{libRegistry.port}`
+		local libDir = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDir)
+		writeConfig(
+			libDir,
+			"lib",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			libRegistryUrl
+		)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			rootRegistryUrl
+		)
+
+		local lock = resolution.resolve(path.format(workingDirectory), nil)
+		local rootCitrusKey = lock.dependencies.citrus
+		local libCitrusKey = lock.packages.lib.dependencies.citrus
+
+		assert.neq(rootCitrusKey, libCitrusKey)
+		assert.eq(lock.packages[rootCitrusKey].installPath, store.toStorePath(rootCitrusKey))
+		assert.eq(lock.packages[libCitrusKey].installPath, store.toStorePath(libCitrusKey))
+		assert.eq(lock.packages[rootCitrusKey].name, "citrus")
+		assert.eq(lock.packages[rootCitrusKey].registry, rootRegistryUrl)
+		assert.eq(lock.packages[libCitrusKey].name, "citrus")
+		assert.eq(lock.packages[libCitrusKey].registry, libRegistryUrl)
+
+		rootRegistry.close()
+		libRegistry.close()
+	end)
+
 	suite:case("aliasCanDifferFromPackageName", function(assert)
 		writeConfig(
 			workingDirectory,
@@ -328,7 +629,6 @@ test.suite("RegistryResolution", function(suite)
 
 			mylib = {
 				sourceKind = "registry",
-				name = "citrus",
 				source = "citrus",
 				version = "^1.0.0",
 			},]]
@@ -347,6 +647,28 @@ test.suite("RegistryResolution", function(suite)
 		assert.eq(lock.packages["citrus@1.2.0"].name, "citrus")
 	end)
 
+	suite:case("registryDependencyRejectsExplicitName", function(assert)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			myCitrus = {
+				sourceKind = "registry",
+				name = "citrus",
+				source = "citrus",
+				version = "^1.0.0",
+			},]]
+		)
+
+		assert.throwsWith(
+			"Registry dependency 'myCitrus' in dependencies does not support a 'name' field; use 'source' for the registry package name",
+			function()
+				resolution.resolve(path.format(workingDirectory), nil)
+			end
+		)
+	end)
+
 	suite:case("conflictMessageAttributesConstraintsToAliases", function(assert)
 		writeConfig(
 			workingDirectory,
@@ -355,13 +677,11 @@ test.suite("RegistryResolution", function(suite)
 
 			lemon = {
 				sourceKind = "registry",
-				name = "citrus",
 				source = "citrus",
 				version = "^1.5.0",
 			},
 			lime = {
 				sourceKind = "registry",
-				name = "citrus",
 				source = "citrus",
 				version = "<1.3.0",
 			},]]
@@ -416,38 +736,6 @@ test.suite("RegistryResolution", function(suite)
 		assert.eq(lock.packages["citrus@1.0.0"].sourceKind, "registry")
 	end)
 
-	suite:case("allowsDifferentSourcesForSameNameUnderDifferentAliases", function(assert)
-		writeConfig(
-			workingDirectory,
-			"root",
-			[[
-
-			a = {
-				sourceKind = "registry",
-				name = "citrus",
-				source = "org-one/citrus",
-				version = "^1.0.0",
-			},
-			b = {
-				sourceKind = "registry",
-				name = "citrus",
-				source = "org-two/citrus",
-				version = "^1.0.0",
-			},]]
-		)
-
-		local universe: solver.Universe = {
-			citrus = {
-				namedVersion("citrus", "1.0.0"),
-			},
-		}
-
-		local lock = resolution.resolve(path.format(workingDirectory), universe)
-
-		assert.eq(lock.dependencies.a, "citrus@1.0.0")
-		assert.eq(lock.dependencies.b, "citrus@1.0.0")
-	end)
-
 	suite:case("writesLockfileToDisk", function(assert)
 		writeConfig(
 			workingDirectory,
@@ -469,12 +757,101 @@ test.suite("RegistryResolution", function(suite)
 
 		resolution.resolve(path.format(workingDirectory), universe)
 
-		local lockfilePath = path.join(workingDirectory, "loom.lock.luau")
+		local lockfilePath = path.join(workingDirectory, "pkg.lock.luau")
 		assert.that(fs.exists(lockfilePath))
 
 		local content = fs.readFileToString(lockfilePath)
 		assert.strContains(content, '"registry"')
 		assert.strContains(content, "citrus@1.0.0")
+	end)
+end)
+
+test.suite("SourcePackageImportRoots", function(suite)
+	suite:beforeEach(function()
+		if fs.exists(workingDirectory) then
+			fs.removeDirectory(workingDirectory, { recursive = true })
+		end
+		fs.createDirectory(workingDirectory)
+	end)
+
+	suite:case("usesPathPackageContentRootAndInvalidatesItsOldImportRoot", function(assert)
+		local libDirectory = path.join(workingDirectory, "lib")
+		fs.createDirectory(path.join(libDirectory, "src"), { makeParents = true })
+		fs.createDirectory(path.join(libDirectory, "alternate"), { makeParents = true })
+		fs.writeStringToFile(
+			path.join(libDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "lib",
+		version = "1.0.0",
+		content_root = "src",
+		dependencies = {},
+	},
+}
+]]
+		)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},]]
+		)
+
+		local first = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(first.packages.lib.installPath, "lib/src")
+
+		fs.writeStringToFile(
+			path.join(libDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "lib",
+		version = "1.0.0",
+		content_root = "alternate",
+		dependencies = {},
+	},
+}
+]]
+		)
+		local refreshed = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(refreshed.packages.lib.installPath, "lib/alternate")
+	end)
+
+	suite:case("rejectsMissingPathPackageContentRoot", function(assert)
+		local libDirectory = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDirectory)
+		fs.writeStringToFile(
+			path.join(libDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "lib",
+		version = "1.0.0",
+		content_root = "missing",
+		dependencies = {},
+	},
+}
+]]
+		)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},]]
+		)
+
+		assert.throwsWith(
+			`Package 'lib' content root is not a directory: {path.format(path.join(libDirectory, "missing"))}`,
+			function()
+				resolution.resolve(path.format(workingDirectory), nil)
+			end
+		)
 	end)
 end)
 
@@ -504,11 +881,11 @@ test.suite("DevDependencies", function(suite)
 
 		local lock = resolution.resolve(path.format(workingDirectory), nil)
 
-		assert.eq(lock.dependencies.testlib, "testlib")
+		assert.eq(lock.devDependencies and lock.devDependencies.testlib, "testlib")
 		assert.eq(lock.packages["testlib"], {
 			name = "testlib",
 			sourceKind = "path",
-			source = "./testlib",
+			source = "testlib",
 			installPath = "testlib",
 			dependencies = {},
 		})
@@ -550,7 +927,7 @@ test.suite("DevDependencies", function(suite)
 		assert.eq(lock.packages["lib"], {
 			name = "lib",
 			sourceKind = "path",
-			source = "./lib",
+			source = "lib",
 			installPath = "lib",
 			dependencies = {},
 		})
@@ -648,7 +1025,7 @@ test.suite("DevDependencies", function(suite)
 		local lock = resolution.resolve(path.format(workingDirectory), nil)
 
 		assert.eq(lock.dependencies.lib, "lib")
-		assert.eq(lock.dependencies.testlib, "testlib")
+		assert.eq(lock.devDependencies and lock.devDependencies.testlib, "testlib")
 		assert.eq(lock.packages["shared"], {
 			name = "shared",
 			sourceKind = "path",
@@ -683,7 +1060,7 @@ test.suite("DevDependencies", function(suite)
 
 		local lock = resolution.resolve(path.format(workingDirectory), universe)
 
-		assert.eq(lock.dependencies.testing, "testing@1.2.0")
+		assert.eq(lock.devDependencies and lock.devDependencies.testing, "testing@1.2.0")
 		assert.eq(lock.packages["testing@1.2.0"], {
 			name = "testing",
 			rev = "1.2.0",
@@ -748,7 +1125,7 @@ test.suite("DevDependencies", function(suite)
 		assert.eq(lock.packages["lib"], {
 			name = "lib",
 			sourceKind = "path",
-			source = "./lib",
+			source = "lib",
 			installPath = "lib",
 			dependencies = {},
 		})
@@ -809,7 +1186,7 @@ test.suite("DevDependencies", function(suite)
 		end)
 	end)
 
-	suite:case("lockfileVersionRemainsThree", function(assert)
+	suite:case("lockfileVersionIsFive", function(assert)
 		local devDir = path.join(workingDirectory, "testlib")
 		fs.createDirectory(devDir)
 		writeConfig(devDir, "testlib", "")
@@ -827,9 +1204,9 @@ test.suite("DevDependencies", function(suite)
 
 		resolution.resolve(path.format(workingDirectory), nil)
 
-		local lockfilePath = path.join(workingDirectory, "loom.lock.luau")
+		local lockfilePath = path.join(workingDirectory, "pkg.lock.luau")
 		local content = fs.readFileToString(lockfilePath)
-		assert.strContains(content, "version = 3")
+		assert.strContains(content, "version = 5")
 	end)
 end)
 
@@ -851,6 +1228,13 @@ test.suite("LockfileReuse", function(suite)
 				sourceKind = "registry",
 				source = "citrus",
 				version = "^1.0.0",
+			},]],
+			[[
+
+			testing = {
+				sourceKind = "registry",
+				source = "testing",
+				version = "^1.0.0",
 			},]]
 		)
 
@@ -859,10 +1243,14 @@ test.suite("LockfileReuse", function(suite)
 				namedVersion("citrus", "1.3.0"),
 				namedVersion("citrus", "1.0.0"),
 			},
+			testing = {
+				namedVersion("testing", "1.0.0"),
+			},
 		}
 
 		local lock1 = resolution.resolve(path.format(workingDirectory), universe1)
 		assert.eq(lock1.dependencies.citrus, "citrus@1.3.0")
+		assert.eq(lock1.devDependencies and lock1.devDependencies.testing, "testing@1.0.0")
 
 		-- Resolve again with a universe that has a newer version.
 		-- Manifest is unchanged so the fast path should return the lockfile as-is,
@@ -873,10 +1261,14 @@ test.suite("LockfileReuse", function(suite)
 				namedVersion("citrus", "1.3.0"),
 				namedVersion("citrus", "1.0.0"),
 			},
+			testing = {
+				namedVersion("testing", "1.0.0"),
+			},
 		}
 
-		local lock2 = resolution.resolve(path.format(workingDirectory), universe2)
+		local lock2 = resolution.resolve(path.format(workingDirectory), universe2, { excludeDev = true })
 		assert.eq(lock2.dependencies.citrus, "citrus@1.3.0")
+		assert.eq(lock2.devDependencies and lock2.devDependencies.testing, "testing@1.0.0")
 	end)
 
 	suite:case("reResolvesWhenNewDependencyAdded", function(assert)
@@ -1021,6 +1413,45 @@ test.suite("LockfileReuse", function(suite)
 		)
 	end)
 
+	suite:case("lockedFlagErrorsWhenPathDependencyManifestChanged", function(assert)
+		local libDir = path.join(workingDirectory, "lib")
+		local utilDir = path.join(workingDirectory, "util")
+		fs.createDirectory(libDir)
+		fs.createDirectory(utilDir)
+		writeConfig(libDir, "lib", "")
+		writeConfig(utilDir, "util", "")
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},]]
+		)
+
+		resolution.resolve(path.format(workingDirectory), nil)
+
+		writeConfig(
+			libDir,
+			"lib",
+			[[
+
+			util = {
+				sourceKind = "path",
+				source = "../util",
+			},]]
+		)
+
+		assert.throwsWith(
+			"lockfile does not satisfy manifest (path dependency 'lib' dependencies have changed). Run `lute pkg install` to update.",
+			function()
+				resolution.resolve(path.format(workingDirectory), nil, { locked = true })
+			end
+		)
+	end)
+
 	suite:case("reResolvesWhenPathDepManifestChanges", function(assert)
 		local libDir = path.join(workingDirectory, "lib")
 		local utilDir = path.join(workingDirectory, "util")
@@ -1058,6 +1489,173 @@ test.suite("LockfileReuse", function(suite)
 		assert.eq(lock.packages["lib"].dependencies.util, "util")
 		assert.neq(lock.packages["util"], nil)
 	end)
+
+	suite:case("reResolvesWhenNestedRegistryUrlChanges", function(assert)
+		local libDir = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDir)
+
+		local function writeLibConfig(registryUrl: string)
+			fs.writeStringToFile(path.join(libDir, "pkg.luau"), [[return {
+	package = {
+		name = "lib",
+		version = "0.0.0",
+		dependencies = {
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},
+		},
+	},
+	registry = "]] .. registryUrl .. [[",
+}
+]])
+		end
+
+		writeLibConfig("https://registry-a.example.com")
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},]]
+		)
+
+		local universe: solver.Universe = {
+			citrus = {
+				namedVersion("citrus", "1.0.0"),
+			},
+		}
+
+		local lock1 = resolution.resolve(path.format(workingDirectory), universe)
+		assert.eq(lock1.packages["citrus@1.0.0"].registry, "https://registry-a.example.com")
+
+		writeLibConfig("https://registry-b.example.com")
+
+		local lock2 = resolution.resolve(path.format(workingDirectory), universe)
+		assert.eq(lock2.packages["citrus@1.0.0"].registry, "https://registry-b.example.com")
+	end)
+
+	suite:case("reResolvesWhenNestedRegistryConstraintNoLongerMatchesLockedVersion", function(assert)
+		local libDir = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDir)
+
+		local function writeLibConfig(version: string)
+			fs.writeStringToFile(path.join(libDir, "pkg.luau"), [[return {
+	package = {
+		name = "lib",
+		version = "0.0.0",
+		dependencies = {
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "]] .. version .. [[",
+			},
+		},
+	},
+	registry = "https://registry.example.com",
+}
+]])
+		end
+
+		writeLibConfig("^1.0.0")
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},]]
+		)
+
+		local universe: solver.Universe = {
+			citrus = {
+				namedVersion("citrus", "2.0.0"),
+				namedVersion("citrus", "1.0.0"),
+			},
+		}
+
+		local lock1 = resolution.resolve(path.format(workingDirectory), universe)
+		assert.eq(lock1.packages.lib.dependencies.citrus, "citrus@1.0.0")
+
+		writeLibConfig("^2.0.0")
+
+		local lock2 = resolution.resolve(path.format(workingDirectory), universe)
+		assert.eq(lock2.packages.lib.dependencies.citrus, "citrus@2.0.0")
+	end)
+
+	suite:case("reusesLockfileWhenNestedRegistryUrlOnlyChangesTrailingSlash", function(assert)
+		local libDir = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDir)
+
+		local requestCount = 0
+		local instance = server.serve({
+			port = 0,
+			handler = function(req: server.ReceivedRequest): server.ServerResponse
+				assert.eq(req.path, "/api/v1/package-index/citrus")
+				requestCount += 1
+				return {
+					status = 200,
+					body = '[{"name":"citrus","version":"1.0.0","yanked":false,"dependencies":[]}]',
+				}
+			end,
+		})
+		local registryUrl = `http://{instance.hostname}:{instance.port}`
+
+		writeConfig(
+			libDir,
+			"lib",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			`{registryUrl}/`
+		)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},]]
+		)
+
+		resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(requestCount, 1)
+
+		writeConfig(
+			libDir,
+			"lib",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			registryUrl
+		)
+
+		resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(requestCount, 1)
+
+		instance.close()
+	end)
+
 	suite:case("prefersLockedVersionOverNewest", function(assert)
 		writeConfig(
 			workingDirectory,
@@ -1281,6 +1879,96 @@ test.suite("Overrides", function(suite)
 		assert.eq(lock.dependencies.citrus, "citrus@1.2.0")
 	end)
 
+	suite:case("registryOverrideWithRootRegistryPreservesDirectDependency", function(assert)
+		local registryUrl = "https://registry.example.com"
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "2.0.0",
+			},]],
+			registryUrl
+		)
+
+		local universe: solver.Universe = {
+			citrus = {
+				namedVersion("citrus", "2.0.0"),
+				namedVersion("citrus", "1.0.0"),
+			},
+		}
+
+		local lock = resolution.resolve(path.format(workingDirectory), universe)
+
+		assert.eq(lock.dependencies.citrus, "citrus@2.0.0")
+		assert.eq(lock.packages[lock.dependencies.citrus].registry, registryUrl)
+	end)
+
+	suite:case("registryOverrideRemapsNestedDependenciesFromAnotherRegistry", function(assert)
+		local rootRegistryUrl = "https://registry-a.example.com"
+		local libRegistryUrl = "https://registry-b.example.com"
+		local libDir = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDir)
+		writeConfig(
+			libDir,
+			"lib",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			libRegistryUrl
+		)
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},]],
+			nil,
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "2.0.0",
+			},]],
+			rootRegistryUrl
+		)
+
+		local universe: solver.Universe = {
+			citrus = {
+				namedVersion("citrus", "2.0.0"),
+				namedVersion("citrus", "1.0.0"),
+			},
+		}
+
+		local lock = resolution.resolve(path.format(workingDirectory), universe)
+		local citrusKey = lock.packages.lib.dependencies.citrus
+
+		assert.neq(citrusKey, nil)
+		assert.eq(lock.packages[citrusKey].rev, "2.0.0")
+		assert.eq(lock.packages[citrusKey].registry, rootRegistryUrl)
+	end)
+
 	suite:case("sourceOverridePathBypassesRegistry", function(assert)
 		local overrideDir = path.join(workingDirectory, "citrus-fork")
 		fs.createDirectory(overrideDir)
@@ -1320,6 +2008,72 @@ test.suite("Overrides", function(suite)
 		assert.eq(lock.packages["citrus"].name, "citrus")
 		assert.eq(lock.packages["citrus@2.1.0"], nil)
 		assert.eq(lock.packages["lemon@1.0.0"].dependencies.citrus, "citrus")
+	end)
+
+	suite:case("registryOverrideUsesRootRegistry", function(assert)
+		local libDir = path.join(workingDirectory, "lib")
+		fs.createDirectory(libDir)
+		writeConfig(
+			libDir,
+			"lib",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			"https://nested-registry.example.com"
+		)
+
+		local requestCount = 0
+		local instance = server.serve({
+			port = 0,
+			handler = function(req: server.ReceivedRequest): server.ServerResponse
+				assert.eq(req.path, "/api/v1/package-index/citrus")
+				requestCount += 1
+				return {
+					status = 200,
+					body = [[
+[{"name":"citrus","version":"2.0.0","yanked":false,"dependencies":[]}]
+]],
+				}
+			end,
+		})
+		local registryUrl = `http://{instance.hostname}:{instance.port}`
+
+		fs.writeStringToFile(path.join(workingDirectory, "pkg.luau"), [[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		dependencies = {
+			lib = {
+				sourceKind = "path",
+				source = "./lib",
+			},
+		},
+	},
+	registry = "]] .. registryUrl .. [[",
+	overrides = {
+		citrus = {
+			sourceKind = "registry",
+			source = "citrus",
+			version = "2.0.0",
+		},
+	},
+}
+]])
+
+		local lock = resolution.resolve(path.format(workingDirectory), nil)
+
+		local citrusKey = lock.packages.lib.dependencies.citrus
+		assert.eq(lock.packages[citrusKey].registry, registryUrl)
+		resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(requestCount, 1)
+
+		instance.close()
 	end)
 
 	suite:case("sourceOverridePathResolvesNestedPathDeps", function(assert)
@@ -1376,6 +2130,66 @@ test.suite("Overrides", function(suite)
 
 		local reused = resolution.resolve(path.format(workingDirectory), nil)
 		assert.eq(reused.packages.citrus.dependencies.shared, "shared")
+	end)
+
+	suite:case("sourceOverrideAppliesRegistryOverridesToNestedDependencies", function(assert)
+		local consumerDir = path.join(workingDirectory, "consumer")
+		fs.createDirectory(consumerDir)
+		writeConfig(
+			consumerDir,
+			"consumer",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			"https://nested-registry.example.com"
+		)
+
+		local rootRegistryUrl = "https://root-registry.example.com"
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			lemon = {
+				sourceKind = "registry",
+				source = "lemon",
+				version = "^1.0.0",
+			},]],
+			nil,
+			[[
+
+			consumer = {
+				sourceKind = "path",
+				source = "./consumer",
+			},
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "2.0.0",
+			},]],
+			rootRegistryUrl
+		)
+
+		local universe: solver.Universe = {
+			lemon = {
+				namedVersion("lemon", "1.0.0", { consumer = req("consumer", "^1.0.0") }),
+			},
+			citrus = {
+				namedVersion("citrus", "2.0.0"),
+			},
+		}
+
+		local lock = resolution.resolve(path.format(workingDirectory), universe)
+		local citrusKey = lock.packages.consumer.dependencies.citrus
+
+		assert.eq(lock.packages[citrusKey].rev, "2.0.0")
+		assert.eq(lock.packages[citrusKey].registry, rootRegistryUrl)
 	end)
 
 	suite:case("directRegistryOverrideOutsideOriginalRangeReusesLockfile", function(assert)
@@ -1457,7 +2271,6 @@ test.suite("Overrides", function(suite)
 
 			localCitrus = {
 				sourceKind = "registry",
-				name = "citrus",
 				source = "citrus",
 				version = "^1.0.0",
 			},]],
@@ -1495,7 +2308,6 @@ test.suite("Overrides", function(suite)
 
 			localCitrus = {
 				sourceKind = "registry",
-				name = "citrus",
 				source = "citrus",
 				version = "^1.0.0",
 			},]],
@@ -1554,7 +2366,7 @@ test.suite("Overrides", function(suite)
 		assert.eq((lock.overrides :: any).citrus, "2.0.0")
 	end)
 
-	suite:case("lockfileVersionIsThreeWithOverrides", function(assert)
+	suite:case("lockfileVersionIsFiveWithOverrides", function(assert)
 		writeConfig(
 			workingDirectory,
 			"root",
@@ -1582,7 +2394,7 @@ test.suite("Overrides", function(suite)
 		}
 
 		local lock = resolution.resolve(path.format(workingDirectory), universe)
-		assert.eq(lock.version, 3)
+		assert.eq(lock.version, 5)
 	end)
 
 	suite:case("reResolvesWhenOverrideAdded", function(assert)
@@ -1728,5 +2540,488 @@ test.suite("Overrides", function(suite)
 
 		local lock = resolution.resolve(path.format(workingDirectory), nil)
 		assert.eq(lock.overrides, nil)
+	end)
+
+	suite:case("shorthandStringSyntaxParsesAsRegistryDep", function(assert)
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		dependencies = {
+			jest = "^1.0.0",
+			cryo = "^2.0.0",
+		},
+	},
+	registry = "https://registry.example.com",
+}]]
+		)
+
+		local universe: solver.Universe = {
+			jest = { namedVersion("jest", "1.2.0") },
+			cryo = { namedVersion("cryo", "2.1.0") },
+		}
+
+		local lock = resolution.resolve(path.format(workingDirectory), universe)
+
+		assert.eq(lock.dependencies.jest, "jest@1.2.0")
+		assert.eq(lock.dependencies.cryo, "cryo@2.1.0")
+		assert.eq(lock.packages["jest@1.2.0"].sourceKind, "registry")
+		assert.eq(lock.packages["jest@1.2.0"].source, "jest")
+		assert.eq(lock.packages["cryo@2.1.0"].sourceKind, "registry")
+		assert.eq(lock.packages["cryo@2.1.0"].source, "cryo")
+	end)
+
+	suite:case("registryUrlStoredInLockfile", function(assert)
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		dependencies = {
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},
+		},
+	},
+	registry = "https://registry.example.com",
+}]]
+		)
+
+		local universe: solver.Universe = {
+			citrus = { namedVersion("citrus", "1.0.0") },
+		}
+
+		local lock = resolution.resolve(path.format(workingDirectory), universe)
+
+		assert.eq(lock.registry, "https://registry.example.com")
+		assert.eq(lock.packages["citrus@1.0.0"].registry, "https://registry.example.com")
+	end)
+
+	suite:case("reResolvesWhenRegistryUrlChanges", function(assert)
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		dependencies = {
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},
+		},
+	},
+	registry = "https://registry-a.example.com",
+}]]
+		)
+
+		local universe: solver.Universe = {
+			citrus = {
+				namedVersion("citrus", "1.1.0"),
+				namedVersion("citrus", "1.0.0"),
+			},
+		}
+
+		local lock1 = resolution.resolve(path.format(workingDirectory), universe)
+		assert.eq(lock1.registry, "https://registry-a.example.com")
+		assert.eq(lock1.dependencies.citrus, "citrus@1.1.0")
+
+		-- Change registry URL — should trigger re-resolution
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		dependencies = {
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},
+		},
+	},
+	registry = "https://registry-b.example.com",
+}]]
+		)
+
+		local lock2 = resolution.resolve(path.format(workingDirectory), universe)
+		-- Key assertion: lockfile was re-generated with new registry URL
+		assert.eq(lock2.registry, "https://registry-b.example.com")
+		assert.eq(lock2.packages["citrus@1.1.0"].registry, "https://registry-b.example.com")
+	end)
+
+	suite:case("lockedAcceptsRootRegistryUrlTrailingSlashChanges", function(assert)
+		local requestCount = 0
+		local instance = server.serve({
+			port = 0,
+			handler = function(req: server.ReceivedRequest): server.ServerResponse
+				assert.eq(req.path, "/api/v1/package-index/citrus")
+				requestCount += 1
+				return {
+					status = 200,
+					body = '[{"name":"citrus","version":"1.0.0","yanked":false,"dependencies":[]}]',
+				}
+			end,
+		})
+		local registryUrl = `http://{instance.hostname}:{instance.port}`
+
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			`{registryUrl}/`
+		)
+
+		resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(requestCount, 1)
+
+		writeConfig(
+			workingDirectory,
+			"root",
+			[[
+
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},]],
+			nil,
+			nil,
+			registryUrl
+		)
+
+		resolution.resolve(path.format(workingDirectory), nil, { locked = true })
+		assert.eq(requestCount, 1)
+
+		instance.close()
+	end)
+
+	suite:case("reResolvesWhenRegistrySourceChanges", function(assert)
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		dependencies = {
+			citrus = {
+				sourceKind = "registry",
+				source = "citrus",
+				version = "^1.0.0",
+			},
+		},
+	},
+	registry = "https://registry.example.com",
+}]]
+		)
+
+		local universe: solver.Universe = {
+			citrus = { namedVersion("citrus", "1.0.0") },
+			["org/citrus"] = { namedVersion("org/citrus", "1.0.0") },
+		}
+
+		local lock1 = resolution.resolve(path.format(workingDirectory), universe)
+		assert.eq(lock1.packages["citrus@1.0.0"].source, "citrus")
+
+		-- Change source — should trigger re-resolution
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "root",
+		version = "0.0.0",
+		dependencies = {
+			citrus = {
+				sourceKind = "registry",
+				source = "org/citrus",
+				version = "^1.0.0",
+			},
+		},
+	},
+	registry = "https://registry.example.com",
+}]]
+		)
+
+		local lock2 = resolution.resolve(path.format(workingDirectory), universe)
+		-- Re-resolved: new source is stored in lockfile
+		assert.eq(lock2.dependencies.citrus, "org/citrus@1.0.0")
+		assert.eq(lock2.packages["org/citrus@1.0.0"].source, "org/citrus")
+	end)
+
+	suite:case("noRegistryFieldInLockfileWhenNoRegistryDeps", function(assert)
+		writeConfig(workingDirectory, "root", "")
+
+		local lock = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(lock.registry, nil)
+	end)
+
+	suite:case("resolvesVirtualRootMembersThroughNormalPathDependencies", function(assert)
+		local appleDirectory = path.join(workingDirectory, "modules", "apple")
+		local coreDirectory = path.join(workingDirectory, "modules", "core")
+		local devToolDirectory = path.join(workingDirectory, "modules", "dev-tool")
+		fs.createDirectory(appleDirectory, { makeParents = true })
+		fs.createDirectory(coreDirectory, { makeParents = true })
+		fs.createDirectory(devToolDirectory, { makeParents = true })
+
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			[[local workspace = require("./workspace")
+return {
+	common = workspace.common,
+	package = {
+		dependencies = {
+			apple = { sourceKind = "path", source = "./modules/apple" },
+		},
+	},
+}]]
+		)
+		fs.writeStringToFile(
+			path.join(workingDirectory, "workspace.luau"),
+			[[return { common = table.freeze({ version = "1.0.0" }) }]]
+		)
+		fs.writeStringToFile(
+			path.join(appleDirectory, "pkg.luau"),
+			[[local root = require("../../workspace")
+return {
+	package = {
+		name = "apple",
+		version = root.common.version,
+		dependencies = {
+			core = { sourceKind = "path", source = "../core" },
+		},
+		dev_dependencies = {
+			["dev-tool"] = { sourceKind = "path", source = "../dev-tool" },
+		},
+	},
+}]]
+		)
+		fs.writeStringToFile(
+			path.join(coreDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "core",
+		version = "1.0.0",
+		dev_dependencies = {
+			["nested-dev-tool"] = { sourceKind = "path", source = "../nested-dev-tool" },
+		},
+	},
+}]]
+		)
+		fs.writeStringToFile(
+			path.join(devToolDirectory, "pkg.luau"),
+			[[return { package = { name = "dev-tool", version = "1.0.0" } }]]
+		)
+
+		local lock = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(lock.dependencies.apple, "apple")
+		assert.eq(lock.packages.apple.dependencies.core, "core")
+		assert.eq(lock.packages.apple.dependencies["dev-tool"], nil)
+		assert.eq(lock.packages.apple.devDependencies and lock.packages.apple.devDependencies["dev-tool"], "dev-tool")
+		assert.eq(lock.packages.core.dependencies["nested-dev-tool"], nil)
+
+		-- A full workspace lock satisfies an exclude-dev run. Reusing it preserves
+		-- the chosen resolution rather than rebuilding a second, filtered lock.
+		local withoutDev = resolution.resolve(path.format(workingDirectory), nil, { excludeDev = true })
+		assert.eq(
+			withoutDev.packages.apple.devDependencies and withoutDev.packages.apple.devDependencies["dev-tool"],
+			"dev-tool"
+		)
+	end)
+
+	suite:case("resolvesPathDependenciesAtTheirExplicitPackageDirectory", function(assert)
+		local appleDirectory = path.join(workingDirectory, "repository", "modules", "apple")
+		fs.createDirectory(appleDirectory, { makeParents = true })
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		dependencies = {
+			apple = {
+				sourceKind = "path",
+				source = "./repository/modules/apple",
+			},
+		},
+	},
+}]]
+		)
+		fs.writeStringToFile(
+			path.join(appleDirectory, "pkg.luau"),
+			[[return { package = { name = "apple", version = "1.0.0" } }]]
+		)
+
+		local lock = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(lock.dependencies.apple, "apple")
+		local applePath = "repository/modules/apple"
+		assert.eq(lock.packages.apple.source, "repository/modules/apple")
+		assert.eq(lock.packages.apple.installPath, applePath)
+
+		local reused = resolution.resolve(path.format(workingDirectory), nil, { locked = true })
+		assert.eq(reused.packages.apple.installPath, applePath)
+	end)
+
+	suite:case("pathOverrideDoesNotPromoteRootDependencyToMember", function(assert)
+		local toolkitDirectory = path.join(workingDirectory, "modules", "toolkit")
+		local helperDirectory = path.join(workingDirectory, "modules", "helper")
+		fs.createDirectory(toolkitDirectory, { makeParents = true })
+		fs.createDirectory(helperDirectory, { makeParents = true })
+
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		dependencies = {
+			toolkit = { sourceKind = "registry", source = "toolkit", version = "^1.0.0" },
+		},
+	},
+	overrides = {
+		toolkit = { sourceKind = "path", source = "./modules/toolkit" },
+	},
+}]]
+		)
+		fs.writeStringToFile(
+			path.join(toolkitDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "toolkit",
+		version = "1.0.0",
+		dev_dependencies = {
+			helper = { sourceKind = "path", source = "../helper" },
+		},
+	},
+}]]
+		)
+		fs.writeStringToFile(
+			path.join(helperDirectory, "pkg.luau"),
+			[[return { package = { name = "helper", version = "1.0.0" } }]]
+		)
+
+		local lock = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(lock.dependencies.toolkit, "toolkit")
+		assert.eq(lock.packages.toolkit.devDependencies, nil)
+		assert.eq(lock.packages.helper, nil)
+	end)
+
+	suite:case("rejectsDependenciesOnVirtualPackages", function(assert)
+		local appleDirectory = path.join(workingDirectory, "modules", "apple")
+		fs.createDirectory(appleDirectory, { makeParents = true })
+
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "root",
+		version = "1.0.0",
+		dependencies = {
+			apple = { sourceKind = "path", source = "./modules/apple" },
+		},
+	},
+}]]
+		)
+		fs.writeStringToFile(path.join(appleDirectory, "pkg.luau"), [[return { package = { dependencies = {} } }]])
+
+		assert.throwsWith(
+			"'apple' points at a virtual package, which cannot be depended on; point at one of its packages' directories instead (for GitHub, set 'target')",
+			function()
+				resolution.resolve(path.format(workingDirectory), nil)
+			end
+		)
+	end)
+
+	suite:case("resolvesSiblingPathsFromVirtualRootMembers", function(assert)
+		local appleDirectory = path.join(workingDirectory, "modules", "apple")
+		local bananaDirectory = path.join(workingDirectory, "modules", "banana")
+		fs.createDirectory(appleDirectory, { makeParents = true })
+		fs.createDirectory(bananaDirectory, { makeParents = true })
+
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		dependencies = {
+			apple = { sourceKind = "path", source = "./modules/apple" },
+			banana = { sourceKind = "path", source = "./modules/banana" },
+		},
+	},
+}]]
+		)
+		fs.writeStringToFile(
+			path.join(appleDirectory, "pkg.luau"),
+			[[return { package = { name = "apple", version = "1.0.0" } }]]
+		)
+		fs.writeStringToFile(
+			path.join(bananaDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "banana",
+		version = "1.0.0",
+		dependencies = {
+			apple = { sourceKind = "path", source = "../apple" },
+		},
+	},
+}]]
+		)
+
+		local lock = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(lock.packages.apple.source, "modules/apple")
+		assert.eq(lock.packages.banana.dependencies.apple, "apple")
+	end)
+
+	suite:case("resolvesPathOverridesAgainstVirtualRootMembers", function(assert)
+		local appleDirectory = path.join(workingDirectory, "modules", "apple")
+		local bananaDirectory = path.join(workingDirectory, "modules", "banana")
+		fs.createDirectory(appleDirectory, { makeParents = true })
+		fs.createDirectory(bananaDirectory, { makeParents = true })
+
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		dependencies = {
+			banana = { sourceKind = "path", source = "./modules/banana" },
+		},
+	},
+	overrides = {
+		apple = { sourceKind = "path", source = "./modules/apple" },
+	},
+}]]
+		)
+		fs.writeStringToFile(
+			path.join(appleDirectory, "pkg.luau"),
+			[[return { package = { name = "apple", version = "1.0.0" } }]]
+		)
+		fs.writeStringToFile(
+			path.join(bananaDirectory, "pkg.luau"),
+			[[return {
+	package = {
+		name = "banana",
+		version = "1.0.0",
+		dependencies = {
+			apple = { sourceKind = "path", source = "../apple" },
+		},
+	},
+}]]
+		)
+
+		local lock = resolution.resolve(path.format(workingDirectory), nil)
+		assert.eq(lock.packages.banana.dependencies.apple, "apple")
+		assert.eq(lock.packages.apple.source, "modules/apple")
+
+		local reused = resolution.resolve(path.format(workingDirectory), nil, { locked = true })
+		assert.eq(reused.packages.apple.source, "modules/apple")
 	end)
 end)

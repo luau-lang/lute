@@ -3,10 +3,10 @@
 #include "lute/bundlevfs.h"
 #include "lute/clivfs.h"
 #include "lute/packagerequirevfs.h"
+#include "lute/packagevfs.h"
 #include "lute/require.h"
 #include "lute/requirevfs.h"
 #include "lute/runtime.h"
-#include "lute/userlandvfs.h"
 
 #include "Luau/CodeGen.h"
 #include "Luau/Require.h"
@@ -22,7 +22,7 @@ static void* createRunRequireContext(lua_State* L)
     void* ctx = lua_newuserdatadtor(
         L,
         sizeof(RequireCtx),
-        [](void* ptr)
+        [](lua_State*, void* ptr)
         {
             std::destroy_at(static_cast<RequireCtx*>(ptr));
         }
@@ -31,7 +31,7 @@ static void* createRunRequireContext(lua_State* L)
     if (!ctx)
         luaL_error(L, "unable to allocate RequireCtx");
 
-    ctx = new (ctx) RequireCtx{std::make_unique<RequireVfs>()};
+    ctx = new (ctx) RequireCtx{std::make_unique<RequireVfs>(getRuntime(L)->mounts)};
 
     // Store RequireCtx in the registry to keep it alive for the lifetime of
     // this lua_State. Memory address is used as a key to avoid collisions.
@@ -47,7 +47,7 @@ static void* createCliCommandRequireContext(lua_State* L)
     void* ctx = lua_newuserdatadtor(
         L,
         sizeof(RequireCtx),
-        [](void* ptr)
+        [](lua_State*, void* ptr)
         {
             std::destroy_at(static_cast<RequireCtx*>(ptr));
         }
@@ -56,7 +56,7 @@ static void* createCliCommandRequireContext(lua_State* L)
     if (!ctx)
         luaL_error(L, "unable to allocate RequireCtx");
 
-    ctx = new (ctx) RequireCtx{std::make_unique<RequireVfs>(CliVfs{})};
+    ctx = new (ctx) RequireCtx{std::make_unique<RequireVfs>(getRuntime(L)->mounts, CliVfs{})};
 
     // Store RequireCtx in the registry to keep it alive for the lifetime of
     // this lua_State. Memory address is used as a key to avoid collisions.
@@ -76,7 +76,7 @@ static void* createPkgRunRequireContext(
     void* ctx = lua_newuserdatadtor(
         L,
         sizeof(RequireCtx),
-        [](void* ptr)
+        [](lua_State*, void* ptr)
         {
             std::destroy_at(static_cast<RequireCtx*>(ptr));
         }
@@ -106,7 +106,7 @@ static void* createBundleRequireContext(
     void* ctx = lua_newuserdatadtor(
         L,
         sizeof(RequireCtx),
-        [](void* ptr)
+        [](lua_State*, void* ptr)
         {
             std::destroy_at(static_cast<RequireCtx*>(ptr));
         }
@@ -114,7 +114,7 @@ static void* createBundleRequireContext(
 
     if (!ctx)
         luaL_error(L, "unable to allocate RequireCtx");
-    ctx = new (ctx) RequireCtx{std::make_unique<RequireVfs>(BundleVfs{std::move(luauConfigFiles), std::move(bundleMap)})};
+    ctx = new (ctx) RequireCtx{std::make_unique<RequireVfs>(getRuntime(L)->mounts, BundleVfs{std::move(luauConfigFiles), std::move(bundleMap)})};
 
     // Store RequireCtx in the registry to keep it alive for the lifetime of
     // this lua_State. Memory address is used as a key to avoid collisions.
