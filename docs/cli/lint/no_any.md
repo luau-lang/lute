@@ -1,6 +1,6 @@
 # no_any
 
-This lint rule checks for explicit uses of the `any` type annotation.
+This lint rule checks for explicit uses of the `any` type annotation. It is off by default.
 
 ## Why this is discouraged
 
@@ -35,3 +35,19 @@ type Callback = (unknown) -> unknown
 ## Autofix
 
 `--auto-fix` replaces each `any` with `unknown`. Code that uses the value without checking its type might then report type errors, such as `Type 'unknown' does not have key 'field'`. Narrow the value with `typeof` or a cast, as in the example above.
+
+## Enabling the rule
+
+Set `off = false` for `no_any` in `ruleconfigs`:
+
+```luau
+return {
+	lute = {
+		lint = {
+			ruleconfigs = {
+				no_any = { off = false },
+			},
+		},
+	},
+}
+```

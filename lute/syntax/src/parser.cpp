@@ -1212,10 +1212,11 @@ struct AstSerialize : public Luau::AstVisitor
     }
 
     // Serializes the `local`/`const` binding of an `if local`/`if const` conditional (statement or
-    // expression form, including `elseif local` branches). For a plain conditional the three fields
-    // are set to nil. `CstNodeType` is the CST node holding the annotation colon position.
+    // expression form, including `elseif local` branches) or a `while local` loop. For a
+    // plain conditional or loop the three fields are set to nil. `CstNodeType` is the CST node holding
+    // the annotation colon position.
     template<typename CstNodeType, typename AstNodeType>
-    void serializeIfLocalBinding(AstNodeType* node)
+    void serializeConditionBinding(AstNodeType* node)
     {
         if (node->conditionLocal)
         {
@@ -1256,7 +1257,7 @@ struct AstSerialize : public Luau::AstVisitor
         serializeToken(node->location.begin, "if");
         lua_setfield(L, -2, "ifKeyword");
 
-        serializeIfLocalBinding<Luau::CstExprIfElse>(node);
+        serializeConditionBinding<Luau::CstExprIfElse>(node);
 
         node->condition->visit(this);
         lua_setfield(L, -2, "condition");
@@ -1284,7 +1285,7 @@ struct AstSerialize : public Luau::AstVisitor
             serializeToken(node->location.begin, "elseif");
             lua_setfield(L, -2, "elseIfKeyword");
 
-            serializeIfLocalBinding<Luau::CstExprIfElse>(node);
+            serializeConditionBinding<Luau::CstExprIfElse>(node);
 
             node->condition->visit(this);
             lua_setfield(L, -2, "condition");
@@ -1430,7 +1431,7 @@ struct AstSerialize : public Luau::AstVisitor
         serializeToken(node->location.begin, "if");
         lua_setfield(L, -2, "ifKeyword");
 
-        serializeIfLocalBinding<Luau::CstStatIf>(node);
+        serializeConditionBinding<Luau::CstStatIf>(node);
 
         node->condition->visit(this);
         lua_setfield(L, -2, "condition");
@@ -1451,7 +1452,7 @@ struct AstSerialize : public Luau::AstVisitor
             serializeToken(elseif->location.begin, "elseif");
             lua_setfield(L, -2, "elseIfKeyword");
 
-            serializeIfLocalBinding<Luau::CstStatIf>(elseif);
+            serializeConditionBinding<Luau::CstStatIf>(elseif);
 
             elseif->condition->visit(this);
             lua_setfield(L, -2, "condition");
@@ -1496,12 +1497,14 @@ struct AstSerialize : public Luau::AstVisitor
     void serializeStat(Luau::AstStatWhile* node)
     {
         lua_rawcheckstack(L, 2);
-        lua_createtable(L, 0, preambleSize + 5);
+        lua_createtable(L, 0, preambleSize + 8);
 
         serializeNodePreamble(node, "while", "stat");
 
         serializeToken(node->location.begin, "while");
         lua_setfield(L, -2, "whileKeyword");
+
+        serializeConditionBinding<Luau::CstStatWhile>(node);
 
         node->condition->visit(this);
         lua_setfield(L, -2, "condition");

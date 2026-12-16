@@ -330,6 +330,25 @@ local function unusedLocals(block: syntax.CstStatBlock, writeOnlyAPIs: smallTrie
 		return false
 	end
 
+	function visitor.visitStatWhile(stat: syntax.CstStatWhile)
+		-- `while local` binding isn't in scope within its own initializer.
+		visitorLib.visitExpression(stat.condition, visitor)
+
+		if stat.conditionLocal then
+			-- `while local` binding is only in scope for the loop body.
+			table.insert(visitor.scopes, { [stat.conditionLocal] = false })
+			if stat.conditionLocal.annotation then
+				visitorLib.visitType(stat.conditionLocal.annotation, visitor)
+			end
+			visitorLib.visitBlock(stat.body, visitor)
+			popAndSaveUnusedLocals(stat.body)
+		else
+			visitorLib.visitBlock(stat.body, visitor)
+		end
+
+		return false
+	end
+
 	function visitor.visitStatRepeat(stat: syntax.CstStatRepeat)
 		-- Push a fresh scope
 		table.insert(visitor.scopes, {} :: { [syntax.CstLocal]: boolean })

@@ -24,13 +24,11 @@ function lint.lintSequential(
 	for _, inputPath in inputFiles do
 		local walker = fs.walk(inputPath, { recursive = true })
 
-		local curr = walker()
-		while curr ~= nil do
+		while local curr = walker() do
 			if hasIgnores then
 				local inputFilePathString = pathLib.format(curr)
 
 				if parseIgnores.isIgnored(ignoreData, inputFilePathString, fs.type(inputFilePathString) == "dir") then
-					curr = walker()
 					continue
 				end
 			end
@@ -45,8 +43,6 @@ function lint.lintSequential(
 				print(`Error linting file '{curr}': {err}`)
 				failed = true
 			end
-
-			curr = walker()
 		end
 	end
 	return allViolations, failed
@@ -98,8 +94,7 @@ function lint.lintParallel(
 				-- 		refactor to omit rulesPath / passedConfigVal and instead pass lintRules / configData directly to lintFile
 				worker.initialize(rulesPath, noDefaults, passedConfigVal, verbose)
 
-				local activeJob = lintNext()
-				while activeJob ~= nil do
+				while local activeJob = lintNext() do
 					local job = activeJob :: Job
 					local inputFilePathString = pathLib.format(activeJob.inputFile)
 					local isIgnored = hasIgnores and parseIgnores.isIgnored(ignoreData, inputFilePathString, false)
@@ -115,7 +110,6 @@ function lint.lintParallel(
 							failed = true
 						end
 					end
-					activeJob = lintNext()
 				end
 			end, function(err: any)
 				print(`worker errored: {tostring(err)}`)

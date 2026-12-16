@@ -48,13 +48,15 @@ The rule replaces the `local` keyword with `const`.
 
 ## Enabling the rule
 
-Pass the rule file with `-r`, or add its path to `rulepaths`:
+Set `off = false` for `prefer_const` in `ruleconfigs`:
 
 ```luau
 return {
 	lute = {
 		lint = {
-			rulepaths = { "path/to/prefer_const.luau" },
+			ruleconfigs = {
+				prefer_const = { off = false },
+			},
 		},
 	},
 }
