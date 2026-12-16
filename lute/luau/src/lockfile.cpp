@@ -11,6 +11,8 @@
 namespace Lute
 {
 
+static constexpr unsigned kMaxLockfileTableDepth = 64;
+
 static std::string errorAt(Luau::Position position, const std::string& message)
 {
     return Luau::format("line %u:%u: %s", position.line + 1, position.column + 1, message.c_str());
@@ -18,7 +20,7 @@ static std::string errorAt(Luau::Position position, const std::string& message)
 
 static std::optional<std::string> readTable(const Luau::AstExprTable& literal, Luau::ConfigTable& table, unsigned depth)
 {
-    if (depth > 64)
+    if (depth > kMaxLockfileTableDepth)
         return errorAt(literal.location.begin, "lockfile tables are nested too deeply");
 
     double listIndex = 0;
