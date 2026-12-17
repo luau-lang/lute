@@ -106,10 +106,14 @@ test.suite("LutePkgInstall", function(suite)
 		local localPackage = path.join(workingDirectory, "local")
 		fs.createDirectory(localPackage)
 		fs.writeStringToFile(path.join(localPackage, "pkg.luau"), `return require('../home/.loom/store/{key}/pkg')`)
+		local linked = path.join(workingDirectory, "linked")
+		fs.createDirectory(linked)
+		fs.symbolicLink(`../home/.loom/store/{key}/pkg.luau`, path.join(linked, "pkg.luau"))
 		local roots = {
 			[[return { package = { dependencies = { shared = { sourceKind = 'github', source = 'example/shared', rev = 'revision' } } } }]],
 			`return require('./home/.loom/store/{key}/pkg')`,
 			[[return { package = { dependencies = { shared = { sourceKind = 'path', source = './local' } } } }]],
+			[[return require('./linked/pkg')]],
 		}
 		for _, source in roots do
 			fs.writeStringToFile(root, source)
@@ -130,6 +134,14 @@ test.suite("LutePkgInstall", function(suite)
 			local result = runWithEnv(workingDirectory, env)
 			assert.eq(result.exitcode, 0, result.stderr)
 		end
+
+		local linkedMember = path.join(checkout, "linked-member")
+		fs.createDirectory(linkedMember)
+		fs.symbolicLink("../versions/pkg.luau", path.join(linkedMember, "pkg.luau"))
+		fs.writeStringToFile(root, `return require('./home/.loom/store/{key}/linked-member/pkg')`)
+		local result = runWithEnv(workingDirectory, env)
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "non-symlink")
 	end)
 
 	suite:case("checksGitMemberImportsAfterALocalManifestCachedTheTarget", function(assert)

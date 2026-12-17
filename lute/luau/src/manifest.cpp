@@ -193,7 +193,28 @@ struct Reader
         return inherited;
     }
 
-    const Data& file(const fs::path& path, bool imports, const fs::path& inherited)
+    fs::path localLookupPath(const fs::path& path) const
+    {
+        auto checkout = checkoutFor(path, {});
+        if (!checkout.empty())
+            return storeDirectory / checkout.filename() / path.lexically_relative(checkout);
+        return manifestDiskPath(fs::canonical(path.parent_path())) / path.filename();
+    }
+
+    fs::path resolveLocalManifestLinks(fs::path path) const
+    {
+        for (unsigned links = 0; fs::is_symlink(fs::symlink_status(path)); ++links)
+        {
+            if (!checkoutFor(path, {}).empty() || manifestDiskPath(fs::canonical(path.parent_path())) != path.parent_path())
+                break;
+            if (links == maxDepth)
+                throw std::runtime_error("too many manifest symlinks: " + path.u8string());
+            path = localLookupPath(manifestDiskPath(path.parent_path() / fs::read_symlink(path)));
+        }
+        return path;
+    }
+
+    const Data& file(fs::path path, bool imports, const fs::path& inherited)
     {
         budget.checkTime();
         if (!budget.files || active.size() >= maxDepth)
@@ -201,6 +222,8 @@ struct Reader
         --budget.files;
         if (!inherited.empty() && !within(path, inherited))
             throw std::runtime_error("manifest outside checkout: " + path.u8string());
+        if (inherited.empty() && imports && path.filename() == "pkg.luau")
+            path = resolveLocalManifestLinks(path);
         ManifestFile opened(path);
         if (opened.path() != path)
             throw std::runtime_error("manifest file must be a regular, non-symlink file: " + path.u8string());
@@ -272,7 +295,7 @@ struct Reader
         {
             module = manifestDiskPath(module);
             if (checkout.empty())
-                return manifestDiskPath(fs::canonical(module.parent_path())) / module.filename();
+                return localLookupPath(module);
         }
         return (base / module).lexically_normal();
     }
@@ -409,7 +432,7 @@ int readManifest_luau(lua_State* state)
             path = checkout / path.lexically_relative(bound);
         }
         else
-            path = manifestDiskPath(fs::canonical(path.parent_path())) / path.filename();
+            path = reader.localLookupPath(path);
         reader.file(path, true, checkout).push(state);
         return 1;
     }
