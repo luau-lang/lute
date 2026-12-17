@@ -166,3 +166,69 @@ TEST_CASE("mountsfile_validates_alias_references")
     CHECK_EQ(*mount->aliases.find("fs"), "@std/fs");
     CHECK_FALSE(*mount->aliases.find("top"));
 }
+
+TEST_CASE("mountsfile_parses_allowed_targets_into_passable_paths_and_targets")
+{
+    MountsFile file = parseMountsFile(R"({
+        "mounts": {
+            "Lib": { "source": "./lib", "allowedTargets": ["Paths", "collections/deck", "collections/deck", "missing/target"] },
+            "Open": { "source": "./lib" },
+            "Empty": { "source": "./lib", "allowedTargets": [] }
+        }
+    })");
+
+    CHECK(file.errors.empty());
+
+    const Mount* lib = file.mounts.find("lib");
+    REQUIRE(lib);
+    REQUIRE(lib->allowedTargets);
+    CHECK(lib->allowedTargets->targets.contains("paths"));
+    CHECK(lib->allowedTargets->targets.contains("collections/deck"));
+    CHECK_FALSE(lib->allowedTargets->targets.contains("collections"));
+    CHECK(lib->allowedTargets->passable.contains("collections"));
+    CHECK(lib->allowedTargets->passable.contains("collections/deck"));
+    CHECK(lib->allowedTargets->passable.contains("missing"));
+    CHECK_FALSE(lib->allowedTargets->passable.contains("math"));
+
+    CHECK_FALSE(file.mounts.find("open")->allowedTargets);
+
+    const Mount* empty = file.mounts.find("empty");
+    REQUIRE(empty->allowedTargets);
+    CHECK(empty->allowedTargets->targets.empty());
+    CHECK_EQ(empty->source, "./lib");
+}
+
+TEST_CASE("mountsfile_rejects_invalid_allowed_targets")
+{
+    for (const char* target : {
+             R"("")",
+             R"(".")",
+             R"("..")",
+             R"("a/../b")",
+             R"("./a")",
+             R"("/a")",
+             R"("a/")",
+             R"("a//b")",
+             R"("a.luau")",
+             R"("a/b.LUA")",
+             R"(5)",
+         })
+    {
+        CAPTURE(target);
+        std::string contents = std::string(R"({ "mounts": { "Lib": { "source": "./lib", "allowedTargets": ["ok", )") + target + "] } } }";
+        MountsFile file = parseMountsFile(contents);
+        CHECK_EQ(file.errors.size(), 1);
+        CHECK_FALSE(file.mounts.find("lib")->source);
+    }
+
+    MountsFile notAnArray = parseMountsFile(R"({ "mounts": { "Lib": { "source": "./lib", "allowedTargets": "paths" } } })");
+    REQUIRE_EQ(notAnArray.errors.size(), 1);
+    CHECK_EQ(notAnArray.errors[0].message, "'allowedTargets' of mount 'Lib' must be an array");
+    CHECK_FALSE(notAnArray.mounts.find("lib")->source);
+}
+
+TEST_CASE("mountsfile_allows_dots_inside_allowed_target_segments")
+{
+    MountsFile file = parseMountsFile(R"({ "mounts": { "Lib": { "source": "./lib", "allowedTargets": [".hidden", "v1.2/api", "a.luaux"] } } })");
+    CHECK(file.errors.empty());
+}

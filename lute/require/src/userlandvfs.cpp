@@ -23,6 +23,19 @@ static bool isStrictlyAbove(std::string_view directory, std::string_view descend
     return directory.back() == '/' || descendant[directory.size()] == '/';
 }
 
+// Turns the path of a module's file into the path of the folder or file name it was found by, such as
+// "lib/init.luau" into "lib", so a blocked require reports the same path as a folder with no init file.
+static std::string stripModuleSuffix(std::string path)
+{
+    for (std::string_view suffix : {"/init.luau", "/init.lua", ".luau", ".lua"})
+    {
+        if (path.size() >= suffix.size() && path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0)
+            return path.substr(0, path.size() - suffix.size());
+    }
+
+    return path;
+}
+
 static const LoadedMountsFile* findGoverningMountsFile(MountTable& mounts, std::optional<ModulePath> modulePath)
 {
     if (!modulePath || modulePath->toParent() == NavigationStatus::NotFound)
@@ -59,7 +72,9 @@ NavigationStatus UserlandVfs::resetToPath(const std::string& path)
         {
             requirer.reset();
             governingMountsFile.reset();
-            return resetToMount(*entry, identifier->key, identifier->path);
+            NavigationStatus status = resetToMount(*entry, identifier->key, identifier->path);
+            requirerMount = RequirerMount{entry, toLower(identifier->key)};
+            return status;
         }
     }
 
@@ -70,6 +85,7 @@ NavigationStatus UserlandVfs::resetToDisk(NavigationStatus status)
 {
     mount.reset();
     requirer = fileVfs.getModulePath();
+    requirerMount.reset();
     governingMountsFile.reset();
     return status;
 }
@@ -182,9 +198,16 @@ AliasFallbackResult UserlandVfs::navigateToAliasValue(const LoadedMountsFile& en
     if (alias == "mounts")
     {
         size_t keyEnd = rest.find('/');
-        NavigationStatus status = resetToMount(entry, rest.substr(0, keyEnd), std::nullopt);
+        std::string key = toLower(rest.substr(0, keyEnd));
+        NavigationStatus status = resetToMount(entry, key, std::nullopt);
         if (status != NavigationStatus::Success)
             return {status};
+
+        // A require that starts outside this mount instance's hierarchy may only reach its allowed targets.
+        const Mount* definition = entry.file.mounts.find(key);
+        bool startsInside = requirerMount && requirerMount->mountsFile == &entry && requirerMount->key == key;
+        if (definition->allowedTargets && !startsInside)
+            mount->allowedTargets = &*definition->allowedTargets;
 
         return {navigateThroughPath(keyEnd == std::string_view::npos ? std::string_view{} : rest.substr(keyEnd + 1))};
     }
@@ -218,7 +241,57 @@ NavigationStatus UserlandVfs::navigateThroughPath(std::string_view path)
     if (!mount->modulePath)
         return NavigationStatus::NotFound;
 
-    return navigateModulePath(*mount->modulePath, path);
+    if (!mount->allowedTargets)
+        return navigateModulePath(*mount->modulePath, path);
+
+    std::string targetPath = mount->targetPath;
+    if (checkAllowedPath(path, targetPath) != NavigationStatus::Success)
+        return NavigationStatus::NotFound;
+
+    NavigationStatus status = navigateModulePath(*mount->modulePath, path);
+    if (status == NavigationStatus::Success)
+        mount->targetPath = std::move(targetPath);
+
+    return status;
+}
+
+// Applies each segment of path to targetPath, and fails on the first segment that leaves the allowed targets.
+NavigationStatus UserlandVfs::checkAllowedPath(std::string_view path, std::string& targetPath) const
+{
+    size_t start = 0;
+    while (true)
+    {
+        size_t slash = path.find('/', start);
+        std::string_view segment = path.substr(start, slash == std::string_view::npos ? std::string_view::npos : slash - start);
+        if (segment == "..")
+        {
+            if (targetPath.empty())
+                return NavigationStatus::NotFound;
+
+            size_t last = targetPath.find_last_of('/');
+            targetPath.erase(last == std::string::npos ? 0 : last);
+        }
+        else if (!segment.empty() && segment != ".")
+        {
+            if (!targetPath.empty())
+                targetPath += '/';
+            targetPath += toLower(segment);
+
+            if (!mount->allowedTargets->passable.contains(targetPath))
+                return NavigationStatus::NotFound;
+        }
+
+        if (slash == std::string_view::npos)
+            return NavigationStatus::Success;
+
+        start = slash + 1;
+    }
+}
+
+// A require from outside a mount that stops on a passable path it doesn't list looks like a folder with no init file.
+bool UserlandVfs::isBlockedEnd() const
+{
+    return mount && mount->allowedTargets && !mount->targetPath.empty() && !mount->allowedTargets->targets.contains(mount->targetPath);
 }
 
 NavigationStatus UserlandVfs::toParent()
@@ -229,7 +302,11 @@ NavigationStatus UserlandVfs::toParent()
     if (!mount->modulePath)
         return NavigationStatus::NotFound;
 
-    return mount->modulePath->toParent();
+    NavigationStatus status = mount->modulePath->toParent();
+    if (status == NavigationStatus::Success && mount->allowedTargets)
+        checkAllowedPath("..", mount->targetPath);
+
+    return status;
 }
 
 NavigationStatus UserlandVfs::toChild(const std::string& name)
@@ -240,13 +317,27 @@ NavigationStatus UserlandVfs::toChild(const std::string& name)
     if (!mount->modulePath)
         return NavigationStatus::NotFound;
 
-    return mount->modulePath->toChild(name);
+    if (!mount->allowedTargets)
+        return mount->modulePath->toChild(name);
+
+    std::string targetPath = mount->targetPath;
+    if (checkAllowedPath(name, targetPath) != NavigationStatus::Success)
+        return NavigationStatus::NotFound;
+
+    NavigationStatus status = mount->modulePath->toChild(name);
+    if (status == NavigationStatus::Success)
+        mount->targetPath = std::move(targetPath);
+
+    return status;
 }
 
 bool UserlandVfs::isModulePresent() const
 {
     if (!mount)
         return fileVfs.isModulePresent();
+
+    if (isBlockedEnd())
+        return false;
 
     if (mount->file)
         return Lute::isFile(*mount->file);
@@ -290,7 +381,11 @@ std::string UserlandVfs::getAbsoluteFilePath() const
     if (mount->file)
         return *mount->file;
 
-    return mount->modulePath->getRealPath().realPath;
+    std::string realPath = mount->modulePath->getRealPath().realPath;
+    if (isBlockedEnd())
+        return stripModuleSuffix(realPath);
+
+    return realPath;
 }
 
 std::optional<std::string> UserlandVfs::getMountDirectory() const

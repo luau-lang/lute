@@ -77,6 +77,11 @@ TEST_CASE_FIXTURE(LuteFixture, "mounts_malformed_entries_error_when_navigated_in
     CHECK_EQ(runMountsFixture(*this, "malformed/main.luau"), 0);
 }
 
+TEST_CASE_FIXTURE(LuteFixture, "mounts_allowed_targets_limit_requires_from_outside")
+{
+    CHECK_EQ(runMountsFixture(*this, "access/main.luau"), 0);
+}
+
 TEST_CASE_FIXTURE(LuteFixture, "mounts_discovery_follows_config_discovery")
 {
     CHECK_EQ(runMountsFixture(*this, "initcase/init.luau"), 0);
@@ -107,6 +112,8 @@ TEST_CASE_FIXTURE(LuteFixture, "mounts_typecheck")
     CHECK_EQ(typecheck({getMountsFixture("check")}, getReporter()), 0);
     CHECK_EQ(typecheck({getMountsFixture("malformed/main.luau")}, getReporter()), 1);
     CHECK_EQ(typecheck({getMountsFixture("broken/main.luau")}, getReporter()), 1);
+    CHECK_EQ(typecheck({getMountsFixture("access/checkallowed.luau")}, getReporter()), 0);
+    CHECK_EQ(typecheck({getMountsFixture("access/checkblocked.luau")}, getReporter()), 1);
 }
 
 TEST_CASE_FIXTURE(LuteFixture, "mounts_compile_is_not_supported")

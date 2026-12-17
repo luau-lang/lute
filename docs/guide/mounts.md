@@ -95,6 +95,41 @@ Alias names and mount keys ignore case. `.mounts.json` can't define an alias
 named `mounts`. When `.config.luau` and `.mounts.json` define the same alias,
 `.config.luau` wins.
 
+## Allowed targets
+
+A mount can list `allowedTargets` to limit what code outside it can require.
+Each target is a require path from the mount's root, such as
+`collections/deck`:
+
+```json
+{
+    "mounts": {
+        "Batteries": { "source": "./store/batteries", "allowedTargets": ["paths", "collections/deck"] }
+    },
+    "aliases": { "Batteries": "@mounts/Batteries" }
+}
+```
+
+| Require | Result |
+|---|---|
+| `require("@Batteries")` | the mount's root, which is always allowed |
+| `require("@Batteries/collections/deck")` | `collections/deck` |
+| `require("@Batteries/paths/../collections/deck")` | `collections/deck`, because each step is on the way to a target |
+| `require("@Batteries/collections")` | an error, because `collections` is on the way to a target but isn't one |
+| `require("@Batteries/collections/deck/internal")` | an error, because a target exposes nothing below it |
+| `require("@Batteries/math")` | an error, because `math` isn't on the way to any target |
+
+A require is checked when it starts outside the mount's hierarchy, from your
+code or from another mount. It fails at the first step that leaves the
+targets, and fails the same way as a require of a module that doesn't exist.
+Code inside the mount can require anything in it. Two mounts that share a
+`source` are separate hierarchies, so each one checks its own list.
+
+A mount without `allowedTargets` is open to everything. An empty list allows
+only the root. Targets ignore case and can name modules that don't exist. A
+target can't be empty, start or end with `/`, contain `.` or `..` segments, or
+end with `.luau` or `.lua`. A single-file mount ignores its list.
+
 ## Stack traces
 
 A module inside a mount shows up in stack traces as `(1) MySQL-1/src/init.luau`.
@@ -104,7 +139,9 @@ in the order Lute reads them during a run.
 ## Errors
 
 `.mounts.json` is strict JSON, so comments and trailing commas are errors. A
-broken entry raises an error when a require navigates into it. If the whole
+broken entry raises an error when a require navigates into it. A mount with an
+invalid `allowedTargets` list is broken, so a mistake in the list never allows
+more than intended. If the whole
 file fails to parse, aliases from it fail, but relative requires still work.
 
 `lute run` doesn't report problems in `.mounts.json` until a require reaches
