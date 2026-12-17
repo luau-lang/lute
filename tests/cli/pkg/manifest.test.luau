@@ -182,22 +182,16 @@ return { package = { name = 'apple', version = version() } }]]
 		assert.strContains(checkoutError(), "cyclic manifest import")
 	end)
 
-	suite:case("resolvesLinkedLocalManifestImportsBesideTheTarget", function(assert)
-		local shared = path.join(workingDirectory, "shared")
+	suite:case("rejectsSymlinkedManifestsWhenReadDirectlyOrImported", function(assert)
 		local member = path.join(workingDirectory, "member")
-		fs.createDirectory(path.join(shared, "version"), { makeParents = true })
 		fs.createDirectory(member)
-		fs.writeStringToFile(path.join(shared, "manifest.luau"), [[return require('./version/pkg')]])
-		fs.writeStringToFile(
-			path.join(shared, "version", "pkg.luau"),
-			[[return { package = { name = 'shared', version = '1.2.3' } }]]
-		)
+		fs.writeStringToFile(path.join(member, "manifest.luau"), "return { package = {} }")
 		local link = path.join(member, "pkg.luau")
-		fs.symbolicLink("../shared/manifest.luau", link)
+		fs.symbolicLink("manifest.luau", link)
 		writeManifest([[return require('./member/pkg')]])
 
-		assert.eq(manifest.parseFile(path.format(link)).package.version, "1.2.3")
-		assert.eq(manifest.parseFile(path.format(manifestPath)).package.version, "1.2.3")
+		assert.strContains(parseError(manifest.parseFile, path.format(link), nil), "non-symlink")
+		assert.strContains(parseError(manifest.parseFile, path.format(manifestPath), nil), "non-symlink")
 		assert.strContains(parseError(manifest.parseFile, path.format(link), path.format(member)), "non-symlink")
 	end)
 

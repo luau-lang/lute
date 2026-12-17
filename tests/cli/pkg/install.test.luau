@@ -88,6 +88,21 @@ test.suite("LutePkgInstall", function(suite)
 		assert.strContains(result.stdout, "Resolved 0 package(s).")
 	end)
 
+	suite:case("rejectsSymlinkedPathPackageManifest", function(assert)
+		local dependency = path.join(workingDirectory, "dependency")
+		fs.createDirectory(dependency)
+		fs.writeStringToFile(
+			path.join(dependency, "manifest.luau"),
+			[[return { package = { name = 'dependency', version = '1.0.0' } }]]
+		)
+		fs.symbolicLink("manifest.luau", path.join(dependency, "pkg.luau"))
+		writeConfig(workingDirectory, "root", [[dependency = { sourceKind = 'path', source = './dependency' }]])
+
+		local result = run(workingDirectory)
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "non-symlink")
+	end)
+
 	suite:case("usesCheckoutScopeRegardlessOfTheImportingManifest", function(assert)
 		local home = path.join(workingDirectory, "home")
 		local storeDirectory = path.join(home, ".loom", "store")
@@ -106,14 +121,10 @@ test.suite("LutePkgInstall", function(suite)
 		local localPackage = path.join(workingDirectory, "local")
 		fs.createDirectory(localPackage)
 		fs.writeStringToFile(path.join(localPackage, "pkg.luau"), `return require('../home/.loom/store/{key}/pkg')`)
-		local linked = path.join(workingDirectory, "linked")
-		fs.createDirectory(linked)
-		fs.symbolicLink(`../home/.loom/store/{key}/pkg.luau`, path.join(linked, "pkg.luau"))
 		local roots = {
 			[[return { package = { dependencies = { shared = { sourceKind = 'github', source = 'example/shared', rev = 'revision' } } } }]],
 			`return require('./home/.loom/store/{key}/pkg')`,
 			[[return { package = { dependencies = { shared = { sourceKind = 'path', source = './local' } } } }]],
-			[[return require('./linked/pkg')]],
 		}
 		for _, source in roots do
 			fs.writeStringToFile(root, source)
