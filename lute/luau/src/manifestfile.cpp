@@ -27,9 +27,11 @@ static std::runtime_error invalidManifestFile(const fs::path& requested)
 static constexpr std::wstring_view uncPrefix = LR"(\\)";
 static constexpr std::wstring_view extendedPrefix = LR"(\\?\)";
 static constexpr std::wstring_view extendedUncPrefix = LR"(\\?\UNC\)";
+#endif
 
 fs::path manifestDiskPath(fs::path path)
 {
+#ifdef _WIN32
     // Windows can report the same file with an extended-length prefix. Compare ordinary drive and network paths instead.
     std::wstring native = path.make_preferred().native();
     if (native.rfind(extendedUncPrefix, 0) == 0)
@@ -53,11 +55,13 @@ fs::path manifestDiskPath(fs::path path)
         if (_wcsicmp(share.c_str(), L"pipe") == 0 || _wcsicmp(share.c_str(), L"mailslot") == 0)
             throw std::runtime_error("manifest requires a filesystem path");
     }
+#endif
     return path;
 }
 
 static FILE* openManifestStream(const fs::path& requested)
 {
+#ifdef _WIN32
     std::wstring native = manifestDiskPath(requested).native();
     if (native.rfind(uncPrefix, 0) == 0)
         native.replace(0, uncPrefix.size(), extendedUncPrefix);
@@ -82,11 +86,24 @@ static FILE* openManifestStream(const fs::path& requested)
         _close(fd);
         throw invalidManifestFile(requested);
     }
+#else
+    int fd = open(requested.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY);
+    if (fd == -1)
+        throw invalidManifestFile(requested);
+
+    FILE* stream = fdopen(fd, "rb");
+    if (!stream)
+    {
+        close(fd);
+        throw invalidManifestFile(requested);
+    }
+#endif
     return stream;
 }
 
 static fs::path regularFilePath(FILE* stream, const fs::path& requested)
 {
+#ifdef _WIN32
     HANDLE handle = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stream)));
     BY_HANDLE_FILE_INFORMATION info;
     if (GetFileType(handle) != FILE_TYPE_DISK || !GetFileInformationByHandle(handle, &info) ||
@@ -102,30 +119,7 @@ static fs::path regularFilePath(FILE* stream, const fs::path& requested)
         throw invalidManifestFile(requested);
     resolved.resize(length);
     return manifestDiskPath(resolved);
-}
 #else
-fs::path manifestDiskPath(fs::path path)
-{
-    return path;
-}
-
-static FILE* openManifestStream(const fs::path& requested)
-{
-    int fd = open(requested.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY);
-    if (fd == -1)
-        throw invalidManifestFile(requested);
-
-    FILE* stream = fdopen(fd, "rb");
-    if (!stream)
-    {
-        close(fd);
-        throw invalidManifestFile(requested);
-    }
-    return stream;
-}
-
-static fs::path regularFilePath(FILE* stream, const fs::path& requested)
-{
     int fd = fileno(stream);
     struct stat info;
     if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode))
@@ -139,8 +133,8 @@ static fs::path regularFilePath(FILE* stream, const fs::path& requested)
 #else
     return fs::read_symlink("/proc/self/fd/" + std::to_string(fd));
 #endif
-}
 #endif
+}
 
 ManifestFile::ManifestFile(const fs::path& requested)
     : stream(openManifestStream(requested), fclose)
