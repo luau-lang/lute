@@ -92,6 +92,14 @@ test.suite("JSONParsingTestSuite", function(suite)
 		assert.eq(json.deserialize([["\\u0041\ud83d\ude00"]]), "\\u0041\u{1F600}")
 	end)
 
+	suite:case("deserializeRejectsBadEscapes", function(assert)
+		assert.throwsWith("Invalid escape sequence around 1", json.deserialize, [["\x"]])
+		assert.throwsWith("Invalid escape sequence around 1", json.deserialize, [["\u12"]])
+		assert.throwsWith("Unterminated string around 1", json.deserialize, [["abc\]])
+		assert.throwsWith("Invalid escape sequence around 1", json.deserialize, [["\x\ud800"]])
+		assert.throwsWith("Incomplete surrogate pair around 1", json.deserialize, [["\ud800\x"]])
+	end)
+
 	suite:case("asciiStringsRoundTrip", function(assert)
 		for byte = 0, 127 do
 			local value = `a{string.char(byte)}n`

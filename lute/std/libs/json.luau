@@ -433,6 +433,9 @@ local function deserializeString(state: DeserializerState): string
 	while p <= len do
 		local c = string.byte(src, p)
 		if c == 0x5C then
+			if p == len then
+				return deserializerError(state, "Unterminated string")
+			end
 			table.insert(pieces, string.sub(src, copied, p - 1))
 			local value, after = decodeEscape(src, p, state.cursor)
 			table.insert(pieces, value)
