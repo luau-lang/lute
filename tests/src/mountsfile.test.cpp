@@ -227,6 +227,14 @@ TEST_CASE("mountsfile_rejects_invalid_allowed_targets")
     CHECK_FALSE(notAnArray.mounts.find("lib")->source);
 }
 
+TEST_CASE("mountsfile_names_the_problem_with_each_invalid_allowed_target")
+{
+    MountsFile file = parseMountsFile(R"({ "mounts": { "Lib": { "source": "./lib", "allowedTargets": ["a/../b", 5] } } })");
+    REQUIRE_EQ(file.errors.size(), 2);
+    CHECK_EQ(file.errors[0].message, "'allowedTargets' of mount 'Lib' has invalid target 'a/../b'");
+    CHECK_EQ(file.errors[1].message, "'allowedTargets' of mount 'Lib' has a target that isn't a string");
+}
+
 TEST_CASE("mountsfile_allows_dots_inside_allowed_target_segments")
 {
     MountsFile file = parseMountsFile(R"({ "mounts": { "Lib": { "source": "./lib", "allowedTargets": [".hidden", "v1.2/api", "a.luaux"] } } })");

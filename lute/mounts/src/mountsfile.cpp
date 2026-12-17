@@ -168,8 +168,9 @@ static bool readAllowedTargets(MountsFile& file, std::string_view contents, cons
     {
         if (element.kind != JsonValue::Kind::String || !isValidAllowedTarget(element.string))
         {
-            std::string shown = element.kind == JsonValue::Kind::String ? "'" + element.string + "'" : "a non-string value";
-            addError(file, contents, element.offset, "'allowedTargets' of mount '" + member.key + "' has invalid target " + shown);
+            std::string problem =
+                element.kind == JsonValue::Kind::String ? "has invalid target '" + element.string + "'" : "has a target that isn't a string";
+            addError(file, contents, element.offset, "'allowedTargets' of mount '" + member.key + "' " + problem);
             valid = false;
             continue;
         }
