@@ -58,6 +58,39 @@ function compFuncs.refExprsSame(a: syntax.CstExpr, b: syntax.CstExpr): boolean
 	end
 end
 
+-- Like `util.containsCommentWithin`. This rule loads on its own when copied into a rules folder, so it can't require
+-- `../util`.
+local function containsCommentWithin(nodes: { syntax.CstNode }): boolean
+	local tokens: { syntax.CstToken } = {}
+	for _, node in nodes do
+		for _, token in
+			query.findAllFromRoot(node, function(n: syntax.CstNode): syntax.CstToken?
+				return if n.kind == "token" then n else nil
+			end).nodes
+		do
+			table.insert(tokens, token)
+		end
+	end
+	table.sort(tokens, function(a: syntax.CstToken, b: syntax.CstToken): boolean
+		return a.location.beginLine < b.location.beginLine
+			or (a.location.beginLine == b.location.beginLine and a.location.beginColumn < b.location.beginColumn)
+	end)
+	local function hasComment(trivia: { syntax.Trivia }): boolean
+		for _, triv in trivia do
+			if triv.tag ~= "whitespace" then
+				return true
+			end
+		end
+		return false
+	end
+	for i, token in tokens do
+		if (i > 1 and hasComment(token.leadingTrivia)) or (i < #tokens and hasComment(token.trailingTrivia)) then
+			return true
+		end
+	end
+	return false
+end
+
 -- Report instances of attempted swaps like:
 -- a = b; b = a
 local function lint(
@@ -85,8 +118,9 @@ local function lint(
 			local nextVar, nextVal = nextStat.variables[1], nextStat.values[1]
 
 			if compFuncs.refExprsSame(currVar, nextVal) and compFuncs.refExprsSame(nextVar, currVal) then
-				local currVarStr = stringext.trim(printer.printNode(currVar))
-				local currValStr = stringext.trim(printer.printNode(currVal))
+				-- A comment before the first statement stays where it is, so it isn't printed into the swap.
+				local currVarStr = stringext.trim(printer.printNode(currVar, nil, { ignoreComments = true }))
+				local currValStr = stringext.trim(printer.printNode(currVal, nil, { ignoreComments = true }))
 				local suggestedFix = `{currVarStr}, {currValStr} = {currValStr}, {currVarStr}`
 
 				table.insert(violations, {
@@ -100,9 +134,10 @@ local function lint(
 					message = message,
 					severity = "warning" :: "warning", -- LUAUFIX: cast needed because severity isn't inferred as a singleton
 					sourcepath = sourcepath,
-					suggestedfix = {
-						fix = suggestedFix,
-					},
+					-- The fix replaces both statements, so a comment anywhere between them would be lost.
+					suggestedfix = if containsCommentWithin({ currStat, nextStat })
+						then nil
+						else { fix = suggestedFix },
 					target = target,
 				})
 			end

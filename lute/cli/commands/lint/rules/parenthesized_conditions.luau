@@ -3,10 +3,20 @@ local path = require("@std/path")
 local query = require("@std/syntax/query")
 local syntax = require("@std/syntax")
 local syntaxPrinter = require("@std/syntax/printer")
+local util = require("../util")
 
 local name = "parenthesized_conditions"
 local message = "Luau doesn't require parentheses around conditions. You can remove them for readability."
 local target = "https://lute.luau.org/cli/lint/parenthesized_conditions.html"
+
+-- Replacing the group with the expression inside it drops the trivia of its parentheses, so a group holding a comment
+-- is reported without a fix.
+local function fixFor(group: syntax.CstExprGroup): index<lintTypes.LintViolation, "suggestedfix">
+	if util.containsCommentWithin({ group }) then
+		return nil
+	end
+	return { fix = syntaxPrinter.printNode(group.expression) }
+end
 
 local function lint(
 	cst: syntax.CstStatBlock,
@@ -30,9 +40,7 @@ local function lint(
 					message = message,
 					severity = "info" :: "info", -- LUAUFIX cast needed because severity isn't inferred as a singleton
 					sourcepath = sourcepath,
-					suggestedfix = {
-						fix = syntaxPrinter.printNode(ifStat.condition.expression),
-					},
+					suggestedfix = fixFor(ifStat.condition),
 					target = target,
 				})
 			end
@@ -45,9 +53,7 @@ local function lint(
 						message = message,
 						severity = "info" :: "info", -- LUAUFIX cast needed because severity isn't inferred as a singleton
 						sourcepath = sourcepath,
-						suggestedfix = {
-							fix = syntaxPrinter.printNode(elseIfStat.condition.expression),
-						},
+						suggestedfix = fixFor(elseIfStat.condition),
 						target = target,
 					})
 				end
@@ -71,9 +77,7 @@ local function lint(
 				message = message,
 				severity = "info" :: "info", -- LUAUFIX cast needed because severity isn't inferred as a singleton
 				sourcepath = sourcepath,
-				suggestedfix = {
-					fix = syntaxPrinter.printNode((n.condition :: syntax.CstExprGroup).expression),
-				},
+				suggestedfix = fixFor(n.condition :: syntax.CstExprGroup),
 				target = target,
 			})
 		end)

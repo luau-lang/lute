@@ -38,13 +38,15 @@ local function lint(
 				bin: syntax.CstExprBinary
 			): lintTypes.LintViolation -- LUAUFIX: Bidirectional inference of generics should let us not need this annotation
 				local suggestedFix: string? = nil
-
-				if isEmptyTableLiteral(bin.lhsOperand) then
-					suggestedFix =
-						`next({stringext.trim(syntaxPrinter.printNode(bin.rhsOperand))}) {bin.operator.text} nil`
-				elseif isEmptyTableLiteral(bin.rhsOperand) then
-					suggestedFix =
-						`next({stringext.trim(syntaxPrinter.printNode(bin.lhsOperand))}) {bin.operator.text} nil`
+				local operand = if isEmptyTableLiteral(bin.lhsOperand)
+					then bin.rhsOperand
+					elseif isEmptyTableLiteral(bin.rhsOperand) then bin.lhsOperand
+					else nil
+				-- The fix replaces the whole comparison, so a comment inside it would be lost. A comment before it stays
+				-- where it is, so it isn't printed into the fix.
+				if operand and not util.containsCommentWithin({ bin }) then
+					local printed = stringext.trim(syntaxPrinter.printNode(operand, nil, { ignoreComments = true }))
+					suggestedFix = `next({printed}) {bin.operator.text} nil`
 				end
 
 				return {
