@@ -1,5 +1,14 @@
 #include "lute/manifestfile.h"
 
+#include "lute/fileutils.h"
+#include "lute/filevfs.h"
+
+#include "Luau/FileUtils.h"
+#include "Luau/RequireNavigator.h"
+#include "Luau/StringUtils.h"
+
+#include "lua.h"
+
 #ifdef _WIN32
 #include <io.h>
 #include <windows.h>
@@ -13,10 +22,57 @@
 #include <fcntl.h>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace Lute
 {
 namespace fs = std::filesystem;
+
+void checkManifestCheckout(const fs::path& path, const fs::path& checkout)
+{
+    if (checkout.empty())
+        return;
+    auto relative = path.lexically_normal().lexically_relative(checkout);
+    if (relative.empty() || relative.is_absolute() || *relative.begin() == "..")
+        throw std::runtime_error("manifest outside checkout: " + path.u8string());
+}
+
+static bool isGitHubCheckoutKey(std::string_view key)
+{
+    constexpr std::string_view marker = "--github-";
+    constexpr size_t digestSize = 64;
+    constexpr std::string_view hex = "0123456789abcdefABCDEF";
+    constexpr size_t hashPairSize = 2 * digestSize + 1;
+    if (key.size() < marker.size() + hashPairSize)
+        return false;
+    auto hashStart = key.size() - hashPairSize;
+    auto hashes = key.substr(hashStart);
+    return Luau::equalsLower(key.substr(hashStart - marker.size(), marker.size()), marker) && hashes[digestSize] == '@' &&
+           hashes.substr(0, digestSize).find_first_not_of(hex) == hashes.npos && hashes.substr(digestSize + 1).find_first_not_of(hex) == hashes.npos;
+}
+
+fs::path ManifestFiles::checkoutFor(const fs::path& path, const fs::path& inherited) const
+{
+    for (auto dir = path.parent_path(); dir.has_relative_path() && dir != inherited; dir = dir.parent_path())
+    {
+        if (!isGitHubCheckoutKey(dir.filename().u8string()))
+            continue;
+        std::error_code error;
+        if (dir.parent_path() == storeDirectory || fs::equivalent(dir.parent_path(), storeDirectory, error))
+            return dir;
+        if (error && error != std::errc::no_such_file_or_directory)
+            throw fs::filesystem_error("could not identify manifest checkout", dir, error);
+    }
+    return inherited;
+}
+
+fs::path ManifestFiles::localLookupPath(const fs::path& path) const
+{
+    auto checkout = checkoutFor(path, {});
+    if (!checkout.empty())
+        return storeDirectory / checkout.filename() / path.lexically_relative(checkout);
+    return manifestDiskPath(fs::canonical(path.parent_path())) / path.filename();
+}
 
 static std::runtime_error invalidManifestFile(const fs::path& requested)
 {
@@ -136,10 +192,223 @@ static fs::path regularFilePath(FILE* stream, const fs::path& requested)
 #endif
 }
 
+void ManifestFiles::checkTime() const
+{
+    if (std::chrono::steady_clock::now() >= deadline)
+        throw std::runtime_error("manifest exceeded time limit");
+}
+
+ManifestFile ManifestFiles::open(const fs::path& path)
+{
+    checkTime();
+    if (!files)
+        throw std::runtime_error("manifest import limit exceeded");
+    --files;
+    return ManifestFile(path);
+}
+
+std::string ManifestFiles::read(const ManifestFile& file)
+{
+    auto contents = file.read(source);
+    source -= contents.size();
+    return contents;
+}
+
+namespace
+{
+
+std::optional<ModulePath> manifestModulePath(const fs::path& path, const fs::path& checkout)
+{
+    checkManifestCheckout(path, checkout);
+    auto relative = path.lexically_relative(checkout.empty() ? path.root_path() : checkout);
+    return ModulePath::create(
+        (checkout.empty() ? path.root_name() : checkout).generic_u8string(), relative == "." ? "" : relative.generic_u8string(), isFile, isDirectory
+    );
+}
+
+struct ManifestImportError : Luau::Require::ErrorHandler
+{
+    std::string message;
+
+    void reportError(std::string error) override
+    {
+        message = std::move(error);
+    }
+};
+
+class ManifestNavigation : public Luau::Require::NavigationContext
+{
+    const ModulePath& requirer;
+    const fs::path& checkout;
+    ManifestFiles& files;
+    mutable fs::path configPath;
+    unsigned aliases = 0;
+
+    static NavigateResult result(NavigationStatus status)
+    {
+        if (status == NavigationStatus::Success)
+            return NavigateResult::Success;
+        if (status == NavigationStatus::Ambiguous)
+            return NavigateResult::Ambiguous;
+        return NavigateResult::NotFound;
+    }
+
+public:
+    ModulePath current;
+    bool reachedBoundary = false;
+
+    ManifestNavigation(const ModulePath& requirer, const fs::path& checkout, ManifestFiles& files)
+        : requirer(requirer)
+        , checkout(checkout)
+        , files(files)
+        , current(requirer)
+    {
+        luauConfigInit = [this](lua_State* state)
+        {
+            lua_callbacks(state)->userdata = &this->files;
+        };
+        luauConfigInterrupt = [](lua_State* state, int gc)
+        {
+            if (gc < 0 && std::chrono::steady_clock::now() >= static_cast<ManifestFiles*>(lua_callbacks(state)->userdata)->deadline)
+                lua_break(state);
+        };
+    }
+
+    NavigateResult resetToRequirer() override
+    {
+        current = requirer;
+        return NavigateResult::Success;
+    }
+
+    NavigateResult toParent() override
+    {
+        auto status = current.toParent();
+        reachedBoundary = status == NavigationStatus::NotFound && !checkout.empty();
+        return result(status);
+    }
+
+    NavigateResult toChild(const std::string& name) override
+    {
+        auto component = fs::u8path(name);
+        if (name.find('\0') != name.npos || component.filename() != component)
+            throw std::runtime_error("invalid manifest import component");
+        if (name == "pkg.luau")
+        {
+            auto explicitName = current;
+            auto status = explicitName.toChild(name);
+            if (status != NavigationStatus::NotFound)
+            {
+                current = std::move(explicitName);
+                return result(status);
+            }
+            return result(current.toChild("pkg"));
+        }
+        return result(current.toChild(name));
+    }
+
+    NavigateResult jumpToAlias(const std::string& value) override
+    {
+        if (value.find('\0') != value.npos)
+            throw std::runtime_error("manifest paths must not contain a NUL byte");
+        auto expanded = expandHomeDirectory(value);
+        if (!expanded)
+            return NavigateResult::NotFound;
+        auto path = fs::u8path(*expanded).lexically_normal();
+        if (!path.is_absolute())
+        {
+            if (path.has_root_path() || isAbsolutePath(*expanded))
+                return NavigateResult::NotFound;
+            return result(navigateModulePath(current, normalizePath(*expanded)));
+        }
+        path = manifestDiskPath(path);
+        auto target = manifestModulePath(checkout.empty() ? files.localLookupPath(path) : path, checkout);
+        if (!target)
+            return NavigateResult::NotFound;
+        current = std::move(*target);
+        return result(current.getRealPath().status);
+    }
+
+    NavigateResult toAliasOverride(const std::string& name) override
+    {
+        if (name == "std" || name == "lute")
+            throw std::runtime_error("manifest require must target pkg.luau");
+        if (++aliases > 64)
+            throw std::runtime_error("manifest alias limit exceeded");
+        return NavigateResult::NotFound;
+    }
+
+    ConfigBehavior getConfigBehavior() const override
+    {
+        return ConfigBehavior::GetConfig;
+    }
+
+    ConfigStatus getConfigStatus() const override
+    {
+        auto directory = fs::u8path(current.getPotentialConfigPath(""));
+        checkManifestCheckout(directory, checkout);
+        switch (getModuleConfigStatus(current))
+        {
+        case ::ConfigStatus::Absent:
+            return ConfigStatus::Absent;
+        case ::ConfigStatus::Ambiguous:
+            return ConfigStatus::Ambiguous;
+        case ::ConfigStatus::PresentJson:
+            configPath = directory / Luau::kConfigName;
+            return ConfigStatus::PresentJson;
+        case ::ConfigStatus::PresentLuau:
+            configPath = directory / Luau::kLuauConfigName;
+            return ConfigStatus::PresentLuau;
+        }
+        return ConfigStatus::Ambiguous;
+    }
+
+    std::optional<std::string> getConfig() const override
+    {
+        return files.read(files.open(configPath));
+    }
+};
+
+} // namespace
+
+fs::path ManifestFiles::resolveImport(const std::string& spec, const fs::path& requirer, const fs::path& checkout)
+{
+    if (spec.find('\0') != spec.npos)
+        throw std::runtime_error("manifest paths must not contain a NUL byte");
+    auto start = manifestModulePath(requirer, checkout);
+    if (!start)
+        throw std::runtime_error("manifest require: could not locate requiring manifest");
+    ManifestNavigation context(*start, checkout, *this);
+    auto spelledPath = fs::u8path(spec);
+    if (spelledPath.is_absolute())
+    {
+        if ((spelledPath.filename() != "pkg" && spelledPath.filename() != "pkg.luau") ||
+            context.jumpToAlias(spec) != ManifestNavigation::NavigateResult::Success)
+            throw std::runtime_error("manifest require must target pkg.luau unambiguously");
+    }
+    else
+    {
+        ManifestImportError error;
+        Luau::Require::Navigator navigator(context, error);
+        if (navigator.navigate(spec) != Luau::Require::Navigator::Status::Success)
+            throw std::runtime_error(
+                "manifest require: " + error.message + (context.reachedBoundary ? " (manifest outside checkout is not accessible)" : "")
+            );
+    }
+    auto target = context.current.getRealPath();
+    if (target.status != NavigationStatus::Success || target.type != ResolvedRealPath::PathType::File ||
+        fs::u8path(target.realPath).filename() != "pkg.luau")
+        throw std::runtime_error("manifest require must target pkg.luau");
+    auto path = manifestDiskPath(fs::u8path(target.realPath));
+    checkManifestCheckout(path, checkout);
+    return path;
+}
+
 ManifestFile::ManifestFile(const fs::path& requested)
     : stream(openManifestStream(requested), fclose)
     , openedPath(regularFilePath(stream.get(), requested))
 {
+    if (openedPath != requested)
+        throw invalidManifestFile(requested);
 }
 
 const fs::path& ManifestFile::path() const

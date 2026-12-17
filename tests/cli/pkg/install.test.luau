@@ -130,7 +130,7 @@ test.suite("LutePkgInstall", function(suite)
 			fs.writeStringToFile(root, source)
 			local result = runWithEnv(workingDirectory, env)
 			assert.eq(result.exitcode, 1)
-			assert.strContains(result.stderr, "manifest require: unknown alias @version")
+			assert.strContains(result.stderr, "manifest require: @version is not a valid alias")
 		end
 
 		local versions = path.join(checkout, "versions")

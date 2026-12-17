@@ -98,6 +98,47 @@ return { luau = { aliases = { fruit = string.lower("./PKG") } } }]]
 		assert.eq(manifest.parseFile(path.format(manifestPath)).package.name, "shared")
 	end)
 
+	suite:case("inheritsThroughChainedConfigAliases", function(assert)
+		writeManifest([[return { common = { version = '2.3.4' } }]])
+		fs.writeStringToFile(path.join(workingDirectory, ".luaurc"), [[{"aliases":{"defaults":"./pkg"}}]])
+		local member = path.join(workingDirectory, "member")
+		fs.createDirectory(member)
+		fs.writeStringToFile(
+			path.join(member, ".config.luau"),
+			[[assert(require == nil); return { luau = { aliases = { workspace = '@' .. 'defaults' } } }]]
+		)
+		local filename = path.format(path.join(member, "pkg.luau"))
+		fs.writeStringToFile(
+			filename,
+			[[return { package = { name = 'apple', version = require('@workspace').common.version } }]]
+		)
+		assert.eq(manifest.parseFile(filename).package.version, "2.3.4")
+	end)
+
+	suite:case("rejectsAmbiguousConfigFiles", function(assert)
+		local member = path.join(workingDirectory, "member")
+		fs.createDirectory(member)
+		writeManifest("return { package = {} }")
+		fs.writeStringToFile(path.join(member, ".luaurc"), [[{"aliases":{"workspace":"../pkg"}}]])
+		fs.writeStringToFile(
+			path.join(member, ".config.luau"),
+			[[return { luau = { aliases = { workspace = '../pkg' } } }]]
+		)
+		local filename = path.format(path.join(member, "pkg.luau"))
+		fs.writeStringToFile(filename, [[return require('@workspace')]])
+		assert.throwsWith("(ambiguous configuration file)", manifest.parseFile, filename, nil)
+	end)
+
+	suite:case("rejectsAmbiguousManifestModules", function(assert)
+		local member = path.join(workingDirectory, "member")
+		fs.createDirectory(member)
+		for _, name in { "pkg.lua", "pkg.luau" } do
+			fs.writeStringToFile(path.join(member, name), "return { package = {} }")
+		end
+		writeManifest([[return require('./member/pkg')]])
+		assert.throwsWith("(ambiguous)", manifest.parseFile, path.format(manifestPath), nil)
+	end)
+
 	suite:case("reportsTheOriginalErrorWhenAnImportIsRetried", function(assert)
 		local member = path.join(workingDirectory, "member")
 		fs.createDirectory(member)
@@ -112,10 +153,17 @@ return { luau = { aliases = { fruit = string.lower("./PKG") } } }]]
 			path.join(workingDirectory, ".config.luau"),
 			[[return { luau = { aliases = { helper = "./helper" } } }]]
 		)
-		for _, spec in { "./helper", "@helper", "./helper.luau" } do
+		for _, spec in { "./helper", "@helper" } do
 			writeManifest(`return require("{spec}")`)
 			assert.throwsWith("must target pkg.luau", manifest.parseFile, path.format(manifestPath), nil)
 		end
+		writeManifest([[return require('./helper.luau')]])
+		assert.throwsWith(
+			'could not resolve child component "helper.luau"',
+			manifest.parseFile,
+			path.format(manifestPath),
+			nil
+		)
 	end)
 
 	suite:case("enforcesVmAndPlainDataLimits", function(assert)

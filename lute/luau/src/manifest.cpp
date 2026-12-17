@@ -3,8 +3,6 @@
 #include "lute/manifestfile.h"
 
 #include "Luau/Compiler.h"
-#include "Luau/Config.h"
-#include "Luau/StringUtils.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -13,7 +11,6 @@
 #include <memory>
 #include <set>
 #include <stdexcept>
-#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -25,22 +22,12 @@ namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
 constexpr unsigned maxDepth = 64;
-constexpr size_t maxSourceBytes = 1024 * 1024;
-constexpr size_t maxHeapBytes = 16 * maxSourceBytes;
+constexpr size_t maxHeapBytes = 16 * ManifestFiles::maxSourceBytes;
 
 struct Budget
 {
-    Clock::time_point deadline = Clock::now() + std::chrono::seconds(2);
     size_t heap = 0;
-    size_t source = maxSourceBytes;
-    size_t data = 4 * maxSourceBytes;
-    unsigned files = 64;
-
-    void checkTime() const
-    {
-        if (Clock::now() >= deadline)
-            throw std::runtime_error("manifest exceeded time limit");
-    }
+    size_t data = 4 * ManifestFiles::maxSourceBytes;
 
     void chargeData(size_t size)
     {
@@ -73,15 +60,6 @@ struct Data
     using Fields = std::vector<std::pair<Data, Data>>;
     std::variant<bool, double, std::string, Fields> value;
     bool frozen = false;
-
-    const Data* field(const std::string& name, bool ignoreCase = false) const
-    {
-        if (auto fields = std::get_if<Fields>(&value))
-            for (const auto& [key, item] : *fields)
-                if (auto text = std::get_if<std::string>(&key.value); text && (ignoreCase ? Luau::equalsLower(*text, name) : *text == name))
-                    return &item;
-        return nullptr;
-    }
 
     void push(lua_State* state) const
     {
@@ -151,69 +129,20 @@ Data readData(lua_State* state, int index, Budget& budget, std::set<const void*>
     }
 }
 
-bool within(const fs::path& file, const fs::path& root)
-{
-    auto relative = file.lexically_relative(root);
-    return !relative.empty() && !relative.is_absolute() && *relative.begin() != "..";
-}
-
-bool isGitHubCheckoutKey(std::string_view key)
-{
-    constexpr std::string_view marker = "--github-";
-    constexpr size_t digestSize = 64;
-    constexpr std::string_view hex = "0123456789abcdefABCDEF";
-    constexpr size_t hashPairSize = 2 * digestSize + 1;
-    if (key.size() < marker.size() + hashPairSize)
-        return false;
-    auto hashStart = key.size() - hashPairSize;
-    auto hashes = key.substr(hashStart);
-    return Luau::equalsLower(key.substr(hashStart - marker.size(), marker.size()), marker) && hashes[digestSize] == '@' &&
-           hashes.substr(0, digestSize).find_first_not_of(hex) == hashes.npos && hashes.substr(digestSize + 1).find_first_not_of(hex) == hashes.npos;
-}
-
-struct Reader
+struct Reader : ManifestFiles
 {
     Budget budget;
-    fs::path storeDirectory;
     std::set<fs::path> active;
-    std::map<std::tuple<fs::path, fs::path, bool>, Data> cache;
+    std::map<std::pair<fs::path, fs::path>, Data> cache;
 
-    fs::path checkoutFor(const fs::path& path, const fs::path& inherited) const
+    const Data& file(const fs::path& path, const fs::path& inherited)
     {
-        for (auto dir = path.parent_path(); dir.has_relative_path() && dir != inherited; dir = dir.parent_path())
-        {
-            if (!isGitHubCheckoutKey(dir.filename().u8string()))
-                continue;
-            std::error_code error;
-            if (dir.parent_path() == storeDirectory || fs::equivalent(dir.parent_path(), storeDirectory, error))
-                return dir;
-            if (error && error != std::errc::no_such_file_or_directory)
-                throw fs::filesystem_error("could not identify manifest checkout", dir, error);
-        }
-        return inherited;
-    }
-
-    fs::path localLookupPath(const fs::path& path) const
-    {
-        auto checkout = checkoutFor(path, {});
-        if (!checkout.empty())
-            return storeDirectory / checkout.filename() / path.lexically_relative(checkout);
-        return manifestDiskPath(fs::canonical(path.parent_path())) / path.filename();
-    }
-
-    const Data& file(const fs::path& path, bool imports, const fs::path& inherited)
-    {
-        budget.checkTime();
-        if (!budget.files || active.size() >= maxDepth)
+        if (active.size() >= maxDepth)
             throw std::runtime_error("manifest import limit exceeded");
-        --budget.files;
-        if (!inherited.empty() && !within(path, inherited))
-            throw std::runtime_error("manifest outside checkout: " + path.u8string());
-        ManifestFile opened(path);
-        if (opened.path() != path)
-            throw std::runtime_error("manifest file must be a regular, non-symlink file: " + path.u8string());
+        checkManifestCheckout(path, inherited);
+        auto opened = open(path);
         auto checkout = checkoutFor(opened.path(), inherited);
-        auto key = std::make_tuple(opened.path(), checkout, imports);
+        auto key = std::make_pair(opened.path(), checkout);
         if (auto it = cache.find(key); it != cache.end())
             return it->second;
         if (!active.insert(path).second)
@@ -227,62 +156,8 @@ struct Reader
                 active.erase(path);
             }
         } guard{active, path};
-        auto source = opened.read(budget.source);
-        budget.source -= source.size();
-        auto result = evaluate(source, opened.path(), imports, checkout);
+        auto result = evaluate(read(opened), opened.path(), true, checkout);
         return cache.emplace(std::move(key), std::move(result)).first->second;
-    }
-
-    std::string alias(const std::string& name, fs::path& base, const fs::path& checkout)
-    {
-        for (;; base = base.parent_path())
-        {
-            auto config = base / ".config.luau";
-            if (fs::exists(fs::symlink_status(config)))
-            {
-                const Data* luau = file(config, false, checkout).field("luau");
-                const Data* aliases = luau ? luau->field("aliases") : nullptr;
-                if (const Data* target = aliases ? aliases->field(name, true) : nullptr)
-                {
-                    if (auto text = std::get_if<std::string>(&target->value))
-                        return *text;
-                    throw std::runtime_error("manifest import alias must be a path string");
-                }
-            }
-            if (base == checkout || base == base.root_path() || (checkout.empty() && fs::exists(base / ".git")))
-                throw std::runtime_error("manifest require: unknown alias @" + name);
-        }
-    }
-
-    fs::path resolve(std::string spec, fs::path base, const fs::path& checkout)
-    {
-        if (!spec.empty() && spec.front() == '@')
-        {
-            auto slash = spec.find('/');
-            auto name = spec.substr(1, slash == spec.npos ? spec.npos : slash - 1);
-            if (!Luau::isValidAlias(name))
-                throw std::runtime_error("invalid manifest import alias");
-            std::string target = alias(name, base, checkout);
-            if (target.empty())
-                throw std::runtime_error("empty manifest import alias: @" + name);
-            spec = target + (slash == spec.npos ? "" : spec.substr(slash));
-        }
-        if (spec.find('\0') != std::string::npos)
-            throw std::runtime_error("manifest paths must not contain a NUL byte");
-        fs::path module = fs::u8path(spec);
-        if (!module.is_absolute() && (module.has_root_path() || module.empty() || (*module.begin() != "." && *module.begin() != "..")))
-            throw std::runtime_error("manifest require must target pkg.luau via a filesystem path or configured alias");
-        if (module.filename() == "pkg")
-            module += ".luau";
-        if (module.filename() != "pkg.luau")
-            throw std::runtime_error("manifest require must target pkg.luau");
-        if (module.is_absolute())
-        {
-            module = manifestDiskPath(module);
-            if (checkout.empty())
-                return localLookupPath(module);
-        }
-        return (base / module).lexically_normal();
     }
 
     struct Frame
@@ -300,12 +175,12 @@ struct Reader
         const char* spec = luaL_checklstring(state, 1, &length);
         if (length > 4096)
             throw std::runtime_error("manifest import path too long");
-        auto path = frame.reader.resolve(std::string(spec, length), frame.path.parent_path(), frame.checkout);
+        auto path = frame.reader.resolveImport(std::string(spec, length), frame.path, frame.checkout);
         auto key = path.u8string();
         if (lua_rawgetfield(state, lua_upvalueindex(1), key.c_str()) != LUA_TNIL)
             return 1;
         lua_pop(state, 1);
-        frame.reader.file(path, true, frame.checkout).push(state);
+        frame.reader.file(path, frame.checkout).push(state);
         lua_pushvalue(state, -1);
         lua_rawsetfield(state, lua_upvalueindex(1), key.c_str());
         return 1;
@@ -325,7 +200,7 @@ struct Reader
         luaL_sandbox(state);
         lua_callbacks(state)->interrupt = [](lua_State* state, int gc)
         {
-            if (gc < 0 && Clock::now() >= static_cast<Frame*>(lua_callbacks(state)->userdata)->reader.budget.deadline)
+            if (gc < 0 && Clock::now() >= static_cast<Frame*>(lua_callbacks(state)->userdata)->reader.deadline)
                 lua_break(state);
         };
         return 0;
@@ -346,10 +221,10 @@ struct Reader
             int status = lua_cpcall(state, initSandbox, &frame);
             if (status == LUA_OK)
                 status = luau_load(state, "=manifest", bytecode.data(), bytecode.size(), 0);
-            budget.checkTime();
+            checkTime();
             if (status == LUA_OK)
                 status = lua_resume(state, nullptr, 0);
-            budget.checkTime();
+            checkTime();
             if (status == LUA_YIELD || status == LUA_BREAK)
                 throw std::runtime_error("manifest execution cannot yield");
             if (status != LUA_OK)
@@ -358,7 +233,7 @@ struct Reader
                 throw std::runtime_error("manifest must return exactly one table");
             std::set<const void*> ancestors;
             auto result = readData(state, 1, budget, ancestors);
-            budget.checkTime();
+            checkTime();
             return result;
         }
         catch (const std::exception& error)
@@ -383,7 +258,7 @@ int parseManifest_luau(lua_State* state)
 {
     size_t length;
     const char* source = luaL_checklstring(state, 1, &length);
-    if (length > maxSourceBytes)
+    if (length > ManifestFiles::maxSourceBytes)
         luaL_error(state, "manifest source limit exceeded");
     try
     {
@@ -411,14 +286,13 @@ int readManifest_luau(lua_State* state)
         if (!lua_isnoneornil(state, 2))
         {
             auto bound = absolutePath(state, 2);
-            if (!within(path, bound))
-                throw std::runtime_error("manifest outside checkout");
+            checkManifestCheckout(path, bound);
             checkout = manifestDiskPath(fs::canonical(bound.parent_path())) / bound.filename();
             path = checkout / path.lexically_relative(bound);
         }
         else
             path = reader.localLookupPath(path);
-        reader.file(path, true, checkout).push(state);
+        reader.file(path, checkout).push(state);
         return 1;
     }
     catch (const std::runtime_error& error)
