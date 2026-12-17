@@ -48,15 +48,15 @@ end
 ```luau
 return {
 	lute = {
-        lint = { 
-            rules = {
-                empty_if_block = {
-                    options = {
-                        comments_count = true,
-                    },
-                },
-            } 
-        }
-    },
+		lint = {
+			ruleconfigs = {
+				empty_if_block = {
+					options = {
+						comments_count = true,
+					},
+				},
+			},
+		},
+	},
 }
 ```
