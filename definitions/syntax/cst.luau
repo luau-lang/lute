@@ -407,6 +407,9 @@ export type CstStatWhile = {
 	read kind: "stat",
 	read tag: "while",
 	read whileKeyword: CstToken<"while">,
+	read localKeyword: CstToken<"local" | "const">?,
+	read conditionLocal: CstLocal?,
+	read equals: CstToken<"=">?,
 	read condition: CstExpr,
 	read doKeyword: CstToken<"do">,
 	read body: CstStatBlock,
@@ -713,6 +716,7 @@ export type CstTypeArray = {
 
 --- A computed-key indexer entry in a table type (e.g., `[K]: V`).
 export type CstTableTypeItemIndexer = {
+	read location: Span,
 	read kind: "indexer",
 	read access: CstToken<"read" | "write">?,
 	read indexerOpen: CstToken<"[">,
@@ -725,6 +729,7 @@ export type CstTableTypeItemIndexer = {
 
 --- A named property entry in a table type (e.g., `key: T`).
 export type CstTableTypeItemProperty = {
+	read location: Span,
 	read kind: "property",
 	read access: CstToken<"read" | "write">?,
 	read indexerOpen: CstToken<"[">?,

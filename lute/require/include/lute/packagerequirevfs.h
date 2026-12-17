@@ -1,9 +1,9 @@
 #pragma once
 
 #include "lute/lutevfs.h"
+#include "lute/packagevfs.h"
 #include "lute/require.h"
 #include "lute/stdlibvfs.h"
-#include "lute/userlandvfs.h"
 
 namespace Package
 {

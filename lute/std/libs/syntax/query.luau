@@ -76,20 +76,13 @@ local function newSelectVisitor<T>(nodes: { T }, fn: (Node) -> T?): visitor.Visi
 		return true
 	end
 
-	local selectVisitor = visitor.create(visit)
+	local selectVisitor = visitor.create(visit, { visitOnEnd = false })
 	selectVisitor.visitStat = function(_)
 		return true
 	end
-	selectVisitor.visitStatBlockEnd = function(_) end
-	selectVisitor.visitStatLocalDeclarationEnd = function(_) end
-	selectVisitor.visitStatConstDeclarationEnd = function(_) end
-	selectVisitor.visitStatForEnd = function(_) end
-	selectVisitor.visitStatForInEnd = function(_) end
 	selectVisitor.visitExpr = function(_)
 		return true
 	end
-	selectVisitor.visitExprEnd = function(_) end
-	selectVisitor.visitExprFunctionEnd = function(_) end
 	selectVisitor.visitType = function(_)
 		return true
 	end

@@ -1,317 +1,338 @@
 #include "lute/userlandvfs.h"
 
 #include "lute/common.h"
+#include "lute/fileutils.h"
+#include "lute/filevfs.h"
 #include "lute/modulepath.h"
+#include "lute/mountsfile.h"
+#include "lute/mountsource.h"
+#include "lute/mounttable.h"
 
-#include "Luau/Common.h"
 #include "Luau/Config.h"
 #include "Luau/FileUtils.h"
-#include "Luau/LuauConfig.h"
 
 #include <optional>
 #include <string>
 #include <string_view>
 
-namespace Package
+static bool isStrictlyAbove(std::string_view directory, std::string_view descendant)
 {
-
-std::optional<Subtree> Subtree::create(Info info, const std::string& pathInRoot)
-{
-    std::optional<ModulePath> currentModulePath = ModulePath::create(info.rootDirectory, pathInRoot, isFile, isDirectory);
-    if (!currentModulePath)
-        return std::nullopt;
-
-    return Subtree{std::move(*currentModulePath), std::move(info)};
-}
-
-Subtree::Subtree(ModulePath currentModulePath, Info info)
-    : currentModulePath(std::move(currentModulePath))
-    , info(std::move(info))
-{
-}
-
-NavigationStatus Subtree::toParent()
-{
-    return currentModulePath.toParent();
-}
-
-NavigationStatus Subtree::toChild(const std::string& name)
-{
-    return currentModulePath.toChild(name);
-}
-
-ConfigStatus Subtree::getConfigStatus() const
-{
-    bool luaurcExists = isFile(currentModulePath.getPotentialConfigPath(Luau::kConfigName));
-    bool luauConfigExists = isFile(currentModulePath.getPotentialConfigPath(Luau::kLuauConfigName));
-
-    if (luaurcExists && luauConfigExists)
-        return ConfigStatus::Ambiguous;
-    else if (luauConfigExists)
-        return ConfigStatus::PresentLuau;
-    else if (luaurcExists)
-        return ConfigStatus::PresentJson;
-
-    return ConfigStatus::Absent;
-}
-
-std::optional<std::string> Subtree::getConfig() const
-{
-    ConfigStatus status = getConfigStatus();
-    LUTE_ASSERT(status == ConfigStatus::PresentJson || status == ConfigStatus::PresentLuau);
-
-    if (status == ConfigStatus::PresentJson)
-        return readFile(currentModulePath.getPotentialConfigPath(Luau::kConfigName));
-    else if (status == ConfigStatus::PresentLuau)
-        return readFile(currentModulePath.getPotentialConfigPath(Luau::kLuauConfigName));
-
-    LUTE_UNREACHABLE();
-}
-
-bool Subtree::isModulePresent() const
-{
-    ResolvedRealPath result = currentModulePath.getRealPath();
-    if (result.status != NavigationStatus::Success)
+    if (descendant.size() <= directory.size() || descendant.compare(0, directory.size(), directory) != 0)
         return false;
 
-    return isFile(result.realPath);
+    return directory.back() == '/' || descendant[directory.size()] == '/';
 }
 
-std::string Subtree::getCurrentPath() const
+static const LoadedMountsFile* findGoverningMountsFile(MountTable& mounts, std::optional<ModulePath> modulePath)
 {
-    ResolvedRealPath result = currentModulePath.getRealPath();
-    if (result.status != NavigationStatus::Success)
-        return "";
+    if (!modulePath || modulePath->toParent() == NavigationStatus::NotFound)
+        return nullptr;
 
-    return result.realPath;
-}
-
-Info Subtree::getInfo() const
-{
-    return info;
-}
-
-UserlandVfs UserlandVfs::create(std::vector<Identifier> directDependencies, std::vector<std::pair<Identifier, Info>> allDependencies)
-{
-    DependencyMap allDependenciesMap{{}};
-    for (auto& [identifier, info] : allDependencies)
+    std::optional<std::string> directory = getParentPath(modulePath->getPotentialConfigPath(kMountsFileName));
+    while (directory)
     {
-        allDependenciesMap[std::move(identifier)] = std::move(info);
+        std::string candidate = joinPaths(*directory, kMountsFileName);
+        if (Lute::isFile(candidate))
+            return &mounts.load(candidate);
+
+        directory = getParentPath(*directory);
     }
 
-    return UserlandVfs{std::move(directDependencies), std::move(allDependenciesMap)};
+    return nullptr;
 }
 
-UserlandVfs::UserlandVfs(std::vector<Identifier> directDependencies, DependencyMap allDependencies)
-    : directDependencies(std::move(directDependencies))
-    , allDependencies(std::move(allDependencies))
+UserlandVfs::UserlandVfs(MountTable& mountTable)
+    : mountTable(mountTable)
 {
 }
 
-// Returns true if path is rootDirectory itself or lies inside it. 
-static bool isWithinRoot(std::string_view path, std::string_view rootDirectory)
+NavigationStatus UserlandVfs::resetToStdIn()
 {
-    if (rootDirectory.empty() || path.rfind(rootDirectory, 0) != 0)
-        return false;
-
-    if (path.size() == rootDirectory.size())
-        return true;
-
-    char last = rootDirectory.back();
-    if (last == '/' || last == '\\')
-        return true;
-
-    char next = path[rootDirectory.size()];
-    return next == '/' || next == '\\';
-}
-
-// Install roots may overlap (e.g. a package vendored inside another package's
-// root), so the most specific root containing the path owns it.
-const Identifier* UserlandVfs::findOwningDependency(const std::string& path) const
-{
-    const Identifier* owner = nullptr;
-    size_t ownerRootLength = 0;
-    for (const auto& [identifier, info] : allDependencies)
-    {
-        if (info.rootDirectory.size() > ownerRootLength && isWithinRoot(path, info.rootDirectory))
-        {
-            owner = &identifier;
-            ownerRootLength = info.rootDirectory.size();
-        }
-    }
-
-    return owner;
+    return resetToDisk(fileVfs.resetToStdIn());
 }
 
 NavigationStatus UserlandVfs::resetToPath(const std::string& path)
 {
-    if (const Identifier* owner = findOwningDependency(path))
-        return jumpToDependencySubtree(*owner, path);
+    if (std::optional<MountIdentifier> identifier = parseMountIdentifier(path))
+    {
+        if (const LoadedMountsFile* entry = mountTable.findById(identifier->id))
+        {
+            requirer.reset();
+            governingMountsFile.reset();
+            return resetToMount(*entry, identifier->key, identifier->path);
+        }
+    }
 
-    currentSubtree = std::nullopt;
-    vfsType = VFSType::Disk;
+    return resetToDisk(fileVfs.resetToPath(path));
+}
 
-    return fileVfs.resetToPath(path);
+NavigationStatus UserlandVfs::resetToDisk(NavigationStatus status)
+{
+    mount.reset();
+    requirer = fileVfs.getModulePath();
+    governingMountsFile.reset();
+    return status;
+}
+
+NavigationStatus UserlandVfs::resetToMount(const LoadedMountsFile& entry, std::string_view key, std::optional<std::string_view> path)
+{
+    const Mount* definition = entry.file.mounts.find(toLower(key));
+    if (!definition)
+        return NavigationStatus::NotFound;
+
+    std::optional<std::string> source = resolveMountSource(entry, *definition);
+    if (!source)
+        return NavigationStatus::NotFound;
+
+    MountPosition position;
+    position.mountsFile = &entry;
+    position.key = definition->key;
+    position.root = getMountRoot(*source);
+
+    std::optional<std::string> parent = getParentPath(position.root);
+    size_t nameStart = position.root.find_last_of("/\\");
+    if (!parent || nameStart == std::string::npos)
+        return NavigationStatus::NotFound;
+
+    std::optional<ModulePath> fromParent = ModulePath::create(*parent, position.root.substr(nameStart + 1), Lute::isFile, Lute::isDirectory);
+    if (!fromParent)
+        return NavigationStatus::NotFound;
+
+    ResolvedRealPath resolved = fromParent->getRealPath();
+    if (resolved.status != NavigationStatus::Success)
+        return resolved.status;
+
+    bool isFileMount = resolved.type == ResolvedRealPath::PathType::File && resolved.realPath[position.root.size()] != '/';
+    if (isFileMount)
+    {
+        if (path)
+            return NavigationStatus::NotFound;
+        position.file = resolved.realPath;
+    }
+    else if (!path || *path == "init.luau" || *path == "init.lua")
+    {
+        position.modulePath = ModulePath::create(position.root, "", Lute::isFile, Lute::isDirectory);
+        if (!position.modulePath)
+            return NavigationStatus::NotFound;
+    }
+    else
+    {
+        position.modulePath = ModulePath::create(position.root, std::string(*path), Lute::isFile, Lute::isDirectory);
+        if (!position.modulePath)
+            return NavigationStatus::NotFound;
+    }
+
+    mount = std::move(position);
+    return NavigationStatus::Success;
 }
 
 NavigationStatus UserlandVfs::jumpToAlias(const std::string& path)
 {
-    if (const Identifier* owner = findOwningDependency(path))
-        return jumpToDependencySubtree(*owner, path);
+    if (!mount)
+        return fileVfs.jumpToAlias(path);
 
-    currentSubtree = std::nullopt;
-    vfsType = VFSType::Disk;
-
-    return fileVfs.jumpToAlias(path);
-}
-
-NavigationStatus UserlandVfs::toAliasFallback(std::string_view aliasUnprefixed)
-{
-    std::vector<Identifier> availableDependencies;
-    switch (vfsType)
-    {
-    case VFSType::Disk:
-        availableDependencies = directDependencies;
-        break;
-    case VFSType::Subtree:
-        LUTE_ASSERT(currentSubtree);
-        availableDependencies = currentSubtree->getInfo().dependencies;
-    }
-
-    for (const Identifier& identifier : availableDependencies)
-    {
-        if (identifier.name == aliasUnprefixed)
-            return jumpToDependencySubtree(identifier);
-    }
-
-    return NavigationStatus::NotFound;
-}
-
-NavigationStatus UserlandVfs::jumpToDependencySubtree(const Identifier& dependency, std::optional<std::string_view> absolutePath)
-{
-    Info* info = allDependencies.find(dependency);
-    if (!info)
+    if (!mount->modulePath || path.empty() || path[0] == '~' || isAbsolutePath(path))
         return NavigationStatus::NotFound;
 
-    std::string pathInRoot;
-    if (absolutePath)
+    return navigateModulePath(*mount->modulePath, normalizePath(path));
+}
+
+AliasFallbackResult UserlandVfs::toAliasFallback(std::string_view aliasUnprefixed)
+{
+    const LoadedMountsFile* entry = getMountsFile();
+    if (!entry)
+        return {};
+
+    const MountsAliasMap* scope = &entry->file.aliases;
+    if (mount)
     {
-        std::string_view relative = absolutePath->substr(info->rootDirectory.size());
-        if (!relative.empty() && (relative.front() == '/' || relative.front() == '\\'))
-            relative.remove_prefix(1);
-        pathInRoot = relative;
+        const Mount* definition = entry->file.mounts.find(toLower(mount->key));
+        if (!definition)
+            return {};
+        scope = &definition->aliases;
     }
 
-    std::optional<Subtree> st = Subtree::create(*info, pathInRoot);
-    if (!st)
+    const std::optional<std::string>* value = scope->find(toLower(aliasUnprefixed));
+    if (!value || !*value)
+        return {};
+
+    return navigateToAliasValue(*entry, *scope, **value, 0);
+}
+
+AliasFallbackResult UserlandVfs::navigateToAliasValue(const LoadedMountsFile& entry, const MountsAliasMap& scope, std::string_view value, size_t depth)
+{
+    if (depth > scope.size())
+        return {};
+
+    if (value.empty() || value[0] != '@')
+    {
+        mount.reset();
+        bool isRooted = !value.empty() && (value[0] == '~' || isAbsolutePath(value));
+        return {fileVfs.resetToPath(isRooted ? std::string(value) : joinPaths(entry.directory, value))};
+    }
+
+    std::string_view path = value.substr(1);
+    size_t slash = path.find('/');
+    std::string alias = toLower(path.substr(0, slash));
+    std::string_view rest = slash == std::string_view::npos ? std::string_view{} : path.substr(slash + 1);
+
+    if (alias == "std" || alias == "lute")
+        return {NavigationStatus::Success, BuiltinTarget{alias, std::string(value)}};
+
+    if (alias == "mounts")
+    {
+        size_t keyEnd = rest.find('/');
+        NavigationStatus status = resetToMount(entry, rest.substr(0, keyEnd), std::nullopt);
+        if (status != NavigationStatus::Success)
+            return {status};
+
+        return {navigateThroughPath(keyEnd == std::string_view::npos ? std::string_view{} : rest.substr(keyEnd + 1))};
+    }
+
+    const std::optional<std::string>* next = scope.find(alias);
+    if (!next || !*next)
+        return {};
+
+    AliasFallbackResult result = navigateToAliasValue(entry, scope, **next, depth + 1);
+    if (result.status != NavigationStatus::Success)
+        return result;
+
+    if (result.builtin)
+    {
+        if (!rest.empty())
+            result.builtin->path += "/" + std::string(rest);
+        return result;
+    }
+
+    return {navigateThroughPath(rest)};
+}
+
+NavigationStatus UserlandVfs::navigateThroughPath(std::string_view path)
+{
+    if (path.empty())
+        return NavigationStatus::Success;
+
+    if (!mount)
+        return fileVfs.navigateThroughPath(path);
+
+    if (!mount->modulePath)
         return NavigationStatus::NotFound;
 
-    currentSubtree = std::move(*st);
-    vfsType = VFSType::Subtree;
-
-    return NavigationStatus::Success;
+    return navigateModulePath(*mount->modulePath, path);
 }
 
 NavigationStatus UserlandVfs::toParent()
 {
-    NavigationStatus status = NavigationStatus::NotFound;
-    switch (vfsType)
-    {
-    case VFSType::Disk:
-        status = fileVfs.toParent();
-        break;
-    case VFSType::Subtree:
-        LUTE_ASSERT(currentSubtree);
-        status = currentSubtree->toParent();
-        break;
-    }
+    if (!mount)
+        return fileVfs.toParent();
 
-    return status;
+    if (!mount->modulePath)
+        return NavigationStatus::NotFound;
+
+    return mount->modulePath->toParent();
 }
 
 NavigationStatus UserlandVfs::toChild(const std::string& name)
 {
-    NavigationStatus status = NavigationStatus::NotFound;
-    switch (vfsType)
-    {
-    case VFSType::Disk:
-        status = fileVfs.toChild(name);
-        break;
-    case VFSType::Subtree:
-        LUTE_ASSERT(currentSubtree);
-        status = currentSubtree->toChild(name);
-        break;
-    }
-    return status;
-}
+    if (!mount)
+        return fileVfs.toChild(name);
 
-ConfigStatus UserlandVfs::getConfigStatus() const
-{
-    ConfigStatus status = ConfigStatus::Ambiguous;
-    switch (vfsType)
-    {
-    case VFSType::Disk:
-        status = fileVfs.getConfigStatus();
-        break;
-    case VFSType::Subtree:
-        LUTE_ASSERT(currentSubtree);
-        status = currentSubtree->getConfigStatus();
-        break;
-    }
-    return status;
-}
+    if (!mount->modulePath)
+        return NavigationStatus::NotFound;
 
-std::optional<std::string> UserlandVfs::getConfig() const
-{
-    std::optional<std::string> config;
-    switch (vfsType)
-    {
-    case VFSType::Disk:
-        config = fileVfs.getConfig();
-        break;
-    case VFSType::Subtree:
-        LUTE_ASSERT(currentSubtree);
-        config = currentSubtree->getConfig();
-        break;
-    }
-    return config;
+    return mount->modulePath->toChild(name);
 }
 
 bool UserlandVfs::isModulePresent() const
 {
-    bool isPresent = false;
-    switch (vfsType)
-    {
-    case VFSType::Disk:
-        isPresent = fileVfs.isModulePresent();
-        break;
-    case VFSType::Subtree:
-        LUTE_ASSERT(currentSubtree);
-        isPresent = currentSubtree->isModulePresent();
-        break;
-    }
-    return isPresent;
+    if (!mount)
+        return fileVfs.isModulePresent();
+
+    if (mount->file)
+        return Lute::isFile(*mount->file);
+
+    ResolvedRealPath resolved = mount->modulePath->getRealPath();
+    return resolved.status == NavigationStatus::Success && Lute::isFile(resolved.realPath);
+}
+
+bool UserlandVfs::isMounted() const
+{
+    return mount.has_value();
 }
 
 std::optional<std::string> UserlandVfs::getContents(const std::string& path) const
 {
-    return readFile(path);
+    return fileVfs.getContents(path);
 }
 
-std::string UserlandVfs::getCurrentPath() const
+std::string UserlandVfs::getIdentifier() const
 {
-    std::string path;
-    switch (vfsType)
-    {
-    case VFSType::Disk:
-        path = fileVfs.getAbsoluteFilePath();
-        break;
-    case VFSType::Subtree:
-        LUTE_ASSERT(currentSubtree);
-        path = currentSubtree->getCurrentPath();
-        break;
-    }
-    return path;
+    if (!mount)
+        return fileVfs.getFilePath();
+
+    std::string identifier = "(" + std::to_string(mount->mountsFile->id) + ") " + mount->key;
+    if (!mount->file)
+        identifier += "/" + getAbsoluteFilePath().substr(mount->root.size() + 1);
+
+    return identifier;
 }
 
-} // namespace Package
+std::string UserlandVfs::getCacheKey() const
+{
+    return mount ? getIdentifier() : fileVfs.getAbsoluteFilePath();
+}
+
+std::string UserlandVfs::getAbsoluteFilePath() const
+{
+    if (!mount)
+        return fileVfs.getAbsoluteFilePath();
+
+    if (mount->file)
+        return *mount->file;
+
+    return mount->modulePath->getRealPath().realPath;
+}
+
+std::optional<std::string> UserlandVfs::getMountDirectory() const
+{
+    if (!mount || mount->file)
+        return std::nullopt;
+
+    return mount->root;
+}
+
+const LoadedMountsFile* UserlandVfs::getMountsFile() const
+{
+    if (mount)
+        return mount->mountsFile;
+
+    if (!governingMountsFile)
+        governingMountsFile = findGoverningMountsFile(mountTable, requirer);
+
+    return *governingMountsFile;
+}
+
+ConfigStatus UserlandVfs::getConfigStatus() const
+{
+    if (mount)
+        return mount->modulePath ? getModuleConfigStatus(*mount->modulePath) : ConfigStatus::Absent;
+
+    const LoadedMountsFile* entry = getMountsFile();
+    const std::optional<ModulePath>& modulePath = fileVfs.getModulePath();
+    if (entry && modulePath)
+    {
+        std::optional<std::string> directory = getParentPath(modulePath->getPotentialConfigPath(Luau::kConfigName));
+        if (directory && isStrictlyAbove(normalizePath(*directory), entry->directory))
+            return ConfigStatus::Absent;
+    }
+
+    return fileVfs.getConfigStatus();
+}
+
+std::optional<std::string> UserlandVfs::getConfig() const
+{
+    if (mount)
+        return getModuleConfig(*mount->modulePath);
+
+    return fileVfs.getConfig();
+}

@@ -76,7 +76,7 @@ args:add("luthier", "positional", { help = "the luthier script", required = true
 args:add("subcommand", "positional", { help = "command to execute", required = true, hidden = true })
 args:add("target", "positional", { help = "the thing to build or run" })
 args:add("verbose", "flag", { help = "show verbose compile output", aliases = { "v" } })
-args:add("config", "option", { help = "configuration (default is debug)", default = "debug" })
+args:add("config", "option", { help = "configuration: debug, release, or ci (default is debug)", default = "debug" })
 args:add("clean", "flag", { help = "perform a clean build" })
 args:add("which", "flag", { help = "print out the path to the compiled binary and exit", aliases = { "w" } })
 args:add("cxx-compiler", "option", { help = "C++ compiler to use" })
@@ -542,9 +542,10 @@ local function getConfigureArguments()
 	local projectPath = getProjectPath()
 
 	local config = string.lower(getConfig())
+	local isCi = config == "ci"
 	if config == "debug" then
 		config = "Debug"
-	elseif config == "release" then
+	elseif config == "release" or isCi then
 		config = "Release"
 	end
 
@@ -569,7 +570,16 @@ local function getConfigureArguments()
 		table.insert(configArgs, "-DCMAKE_C_COMPILER=" .. c_compiler)
 	end
 
-	if args:has("enable-sanitizers") then
+	if isCi then
+		-- Keep release optimization without the size/LTO pass, including on MSVC which skips our sanitizer flags.
+		table.insert(configArgs, "-DLUTE_OPTIMIZE_SIZE=OFF")
+		-- CMake applies this debug format only to MSVC-compatible compilers
+		-- We need to pass compiler flag /Z7 to enable embedded debug information on MSVC for use by ccache
+		table.insert(configArgs, "-DCMAKE_POLICY_DEFAULT_CMP0141=NEW")
+		table.insert(configArgs, "-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded")
+	end
+
+	if isCi or args:has("enable-sanitizers") then
 		table.insert(configArgs, "-DLUTE_ENABLE_SANITIZERS=ON")
 	end
 

@@ -144,6 +144,43 @@ bool removeDirectory(const std::string& path)
 #endif
 }
 
+bool createSymlink(const std::string& target, const std::string& linkPath, bool isDirectory)
+{
+#ifdef _WIN32
+    std::wstring wtarget = fromUtf8(target);
+    std::wstring wlinkPath = fromUtf8(linkPath);
+    if (wtarget.empty() || wlinkPath.empty())
+        return false;
+
+    DWORD flags = SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
+    if (isDirectory)
+        flags |= SYMBOLIC_LINK_FLAG_DIRECTORY;
+    return CreateSymbolicLinkW(wlinkPath.c_str(), wtarget.c_str(), flags) != 0;
+#else
+    return symlink(target.c_str(), linkPath.c_str()) == 0;
+#endif
+}
+
+bool isFile(const std::string& path)
+{
+#ifdef _WIN32
+    std::wstring wpath = fromUtf8(path);
+    if (wpath.empty())
+        return false;
+
+    DWORD attrs = GetFileAttributesW(wpath.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES)
+        return false;
+
+    return (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+#else
+    struct stat pathStat;
+    if (stat(path.c_str(), &pathStat) != 0)
+        return false;
+    return S_ISREG(pathStat.st_mode);
+#endif
+}
+
 bool isDirectory(const std::string& path)
 {
 #ifdef _WIN32

@@ -1,5 +1,6 @@
 #include "lute/common.h"
 #include "lute/runtime.h"
+#include "lute/system_ca.h"
 
 #include "Luau/DenseHash.h"
 
@@ -15,8 +16,6 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
-#include "system_ca.h"
 
 namespace net::client
 {

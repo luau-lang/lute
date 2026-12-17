@@ -154,20 +154,43 @@ test.suite("LutePkgPublish", function(suite)
 		assert.eq(string.gsub(result.stdout, "\r\n", "\n"), "assets/data.bin\ninit.luau\npkg.luau\n")
 	end)
 
+	suite:case("validatesExportsBeforeListingBuildingOrUploading", function(assert)
+		writeManifest(
+			workingDirectory,
+			[[return {
+	package = {
+		name = "example",
+		version = "1.0.0",
+		exports = {
+			Public = "missing",
+		},
+	},
+}
+]]
+		)
+
+		for _, arguments in { { "--list" }, { "--dry-run" }, {} } do
+			local result = run(workingDirectory, table.unpack(arguments))
+			assert.eq(result.exitcode, 1)
+			assert.strContains(result.stderr, "Export 'Public' must resolve to exactly one published module: missing")
+		end
+	end)
+
 	suite:case("dryRunBuildsStandaloneArchiveWithoutChangingPackageFiles", function(assert)
 		writePackage(workingDirectory, "standalone")
 		writeFile(path.join(workingDirectory, "init.luau"), "return 42\n")
 		local configPath = path.join(workingDirectory, "pkg.luau")
 		local original = fs.readFileToString(configPath)
 		local project = manifest.parseFile(path.format(configPath))
+		local options: publishArtifact.BuildOptions = {
+			contentRoot = project.package.contentRoot,
+			files = project.package.files,
+		}
 		local archive = publishArtifact.build(
 			path.format(workingDirectory),
-			path.format(configPath),
 			publishManifest.flattenPackage(project.package, project.registry),
-			{
-				contentRoot = project.package.contentRoot,
-				files = project.package.files,
-			}
+			publishArtifact.collect(path.format(workingDirectory), path.format(configPath), options),
+			options
 		)
 
 		local result = run(workingDirectory, "--dry-run")

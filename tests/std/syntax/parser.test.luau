@@ -570,6 +570,24 @@ foo = bar,
 		assert.eq(tableExpr.entries[3].location.endLine, 4)
 		assert.eq(tableExpr.entries[3].location.endColumn, 10)
 	end)
+
+	suite:case("typeTableItemSerializedWithLocationField", function(assert)
+		local block = parser.parseBlock([[
+type T = {
+a: number,
+["b"]: string;
+read c: boolean,
+read [string]: any
+}
+		]])
+		local typeAlias = block.statements[1] :: syntax.CstStatTypeAlias
+		local tableType = typeAlias.type :: syntax.CstTypeTable
+		assert.eq(#tableType.entries, 4)
+		assertEqualsLocation(assert, tableType.entries[1].location, 2, 1, 2, 10)
+		assertEqualsLocation(assert, tableType.entries[2].location, 3, 1, 3, 14)
+		assertEqualsLocation(assert, tableType.entries[3].location, 4, 1, 4, 16)
+		assertEqualsLocation(assert, tableType.entries[4].location, 5, 1, 5, 19)
+	end)
 end)
 
 local function checkIsBlock(node: any, assert: testTypes.Asserts)
@@ -724,6 +742,29 @@ test.suite("parse", function(suite)
 		checkIsBlock(whileStat.body, assert)
 		assert.eq(#whileStat.body.statements, 2)
 		assert.eq(whileStat.endKeyword.text, "end")
+
+		assert.eq(whileStat.localKeyword, nil)
+		assert.eq(whileStat.conditionLocal, nil)
+		assert.eq(whileStat.equals, nil)
+
+		-- `while local` populates the binding fields.
+		block = parser.parseBlock("while local line: string? = reader:nextLine() do print(line) end")
+		local localWhileStat = block.statements[1] :: syntax.CstStatWhile
+		assert.neq(localWhileStat.localKeyword, nil)
+		assert.eq((localWhileStat.localKeyword :: syntax.CstToken<"local" | "const">).text, "local")
+		assert.neq(localWhileStat.conditionLocal, nil)
+		local conditionLocal = localWhileStat.conditionLocal :: syntax.CstLocal
+		assert.eq(conditionLocal.name.text, "line")
+		assert.neq(conditionLocal.colon, nil)
+		assert.neq(conditionLocal.annotation, nil)
+		assert.neq(localWhileStat.equals, nil)
+		assert.eq((localWhileStat.equals :: syntax.CstToken<"=">).text, "=")
+		assert.eq(localWhileStat.condition.tag, "call")
+
+		block = parser.parseBlock("while const line = reader:nextLine() do print(line) end")
+		local constWhileStat = block.statements[1] :: syntax.CstStatWhile
+		assert.eq((constWhileStat.localKeyword :: syntax.CstToken<"local" | "const">).text, "const")
+		assert.eq((constWhileStat.conditionLocal :: syntax.CstLocal).name.text, "line")
 
 		block = parser.parseBlock("while true do break end")
 		checkIsBlock(block, assert)

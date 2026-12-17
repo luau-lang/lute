@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lute/userlandvfs.h"
+#include "lute/packagevfs.h"
 
 #include "Luau/DenseHash.h"
 

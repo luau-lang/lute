@@ -24,6 +24,11 @@ bool removeFile(const std::string& path);
 // Remove a directory (must be empty)
 bool removeDirectory(const std::string& path);
 
+// Create a symbolic link at linkPath that points to target
+bool createSymlink(const std::string& target, const std::string& linkPath, bool isDirectory);
+
+// Check whether a path is a file or a directory, following symbolic links
+bool isFile(const std::string& path);
 bool isDirectory(const std::string& path);
 
 // Get the name of a file without its extension

@@ -1,0 +1,10 @@
+warning[if_same_then_else]: This branch has the same body as an earlier branch of the same `if`. Combine the conditions or change one of the bodies.
+
+   ┌── <ROOT>/tests/cli/lint/off_by_default/snapshots/if_same_then_else_enabled.snap.luau:5:3-20 ──
+   │
+ 5 │         print("positive")
+   │         ^^^^^^^^^^^^^^^^^
+   │
+
+For additional info: https://lute.luau.org/cli/lint/if_same_then_else.html
+

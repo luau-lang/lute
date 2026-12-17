@@ -69,6 +69,10 @@ return {
 			description = "A short package description",
 			keywords = { "ui", "utilities" },
 		},
+		exports = {
+			ChatEventReceiver = "Components/EventReceivers/ChatEventReceiver",
+			ChatApp = "ChatApp",
+		},
 		dependencies = {
 			registryAlias = alias,
 			pathAlias = { sourceKind = "path", source = "./path", version = "^2.0.0" },
@@ -109,6 +113,10 @@ return {
 			authors = { "Alice <alice@example.com>", "@alice" },
 			description = "A short package description",
 			keywords = { "ui", "utilities" },
+		})
+		assert.eq(package.exports, {
+			ChatEventReceiver = "Components/EventReceivers/ChatEventReceiver",
+			ChatApp = "ChatApp",
 		})
 		assert.eq(package.dependencies.registryAlias.sourceKind, "registry")
 		assert.eq(package.dependencies.registryAlias.source, "vendor/registry")
