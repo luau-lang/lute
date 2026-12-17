@@ -384,7 +384,8 @@ local function resolveSourcePackage(
 	if not fs.exists(nestedManifestPath) then
 		error(`Package '{key}' does not contain a manifest: {nestedManifestPath}`)
 	end
-	local dependencyManifest = manifest.parseFile(nestedManifestPath)
+	local checkoutDirectory = if location.checkout then location.checkout.root else nil
+	local dependencyManifest = manifest.parseFile(nestedManifestPath, checkoutDirectory)
 	assertNotVirtualPackage(key, dependencyManifest)
 	local importRoot = getSourceImportRoot(key, location.directory, dependencyManifest)
 
@@ -592,7 +593,7 @@ local function pathDepsAreStale(
 		if not fs.exists(depManifestPath) then
 			return true, `path dependency '{pkg.name}' has no manifest`
 		end
-		local ok, depManifest = pcall(manifest.parseFile, depManifestPath)
+		local ok, depManifest = pcall(manifest.parseFile, depManifestPath, nil)
 		if not ok then
 			return true, `path dependency '{pkg.name}' has an invalid manifest`
 		end

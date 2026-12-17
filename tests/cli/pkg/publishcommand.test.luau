@@ -32,6 +32,11 @@ local function run(directory: path.Path, ...: string): process.ProcessResult
 	})
 end
 
+local function install(directory: path.Path, ...: string)
+	local result = process.run({ lutePath, "pkg", "install", ... }, { cwd = path.format(directory) })
+	assert(result.exitcode == 0, result.stderr)
+end
+
 local function writeRegistryCredentialProvider(domain: string, token: string)
 	writeFile(
 		path.join(workingDirectory, ".config.luau"),
@@ -50,22 +55,34 @@ local function writeRegistryCredentialProvider(domain: string, token: string)
 	)
 end
 
-local function writeVirtualPackage(registryUrl: string?): path.Path
+local function writeVirtualRoot(directory: path.Path, memberSource: string, registryUrl: string?)
 	local registryField = if registryUrl then `registry = "{registryUrl}",` else ""
 	writeManifest(
-		workingDirectory,
+		directory,
 		string.format(
-			[[return {
-			package = {
-				dependencies = {
-					second = { sourceKind = "path", source = "./second" },
-				},
-			},
-			%s
-		}]],
-			registryField
+			[[return { %s common = table.freeze({ version = "2.3.4" }), package = {
+	dependencies = { second = { sourceKind = "path", source = %q } },
+} }]],
+			registryField,
+			memberSource
 		)
 	)
+end
+
+local function writeAliasedMember(directory: path.Path, configDirectory: path.Path, alias: string)
+	writeFile(
+		path.join(configDirectory, ".config.luau"),
+		string.format([[return { luau = { aliases = { fruit = %q } } }]], alias)
+	)
+	writeManifest(
+		directory,
+		[[local root = require("@fruit")
+return { registry = root.registry, package = { name = "second", version = root.common.version } }]]
+	)
+end
+
+local function writeVirtualPackage(registryUrl: string?): path.Path
+	writeVirtualRoot(workingDirectory, "./second", registryUrl)
 	local second = path.join(workingDirectory, "second")
 	writeManifest(
 		second,
@@ -74,7 +91,7 @@ return {
 	registry = root.registry,
 	package = {
 		name = "second",
-		version = "2.3.4",
+		version = root.common.version,
 		dependencies = {
 			alias = { name = "vendor/library", sourceKind = "path", source = "../library", version = "^1.0.0" },
 		},
@@ -207,6 +224,38 @@ test.suite("LutePkgPublish", function(suite)
 		local result = run(workingDirectory, "--dry-run")
 		assert.eq(result.exitcode, 1)
 		assert.strContains(result.stderr, "Cannot publish a virtual package")
+	end)
+
+	suite:case("inheritsVirtualManifestDataThroughAConfiguredAlias", function(assert)
+		local member = path.join(workingDirectory, "modules", "second")
+		writeVirtualRoot(workingDirectory, "./modules/second", "https://fruit.example")
+		writeAliasedMember(member, workingDirectory, "./pkg")
+		local childPath = path.format(path.join(member, "pkg.luau"))
+		local parsed = manifest.parseFile(childPath)
+		assert.eq(parsed.registry, "https://fruit.example")
+		assert.eq(parsed.package.version, "2.3.4")
+		install(workingDirectory)
+		local publish = run(member, "--dry-run")
+		assert.eq(publish.exitcode, 0, publish.stderr)
+		assert.strContains(publish.stdout, "Built second@2.3.4")
+		writeManifest(workingDirectory, [[return require("@std/process")]])
+		assert.throws(manifest.parseFile, childPath, nil)
+		local rejected = run(member, "--dry-run")
+		assert.eq(rejected.exitcode, 1)
+		assert.strContains(rejected.stderr, "manifest require")
+	end)
+
+	suite:case("inheritsFromASiblingVirtualPackage", function(assert)
+		local root = path.join(workingDirectory, "fruits")
+		local member = path.join(workingDirectory, "second")
+		writeVirtualRoot(root, "../second", nil)
+		writeAliasedMember(member, member, "../fruits/pkg.luau")
+		install(root)
+		install(root, "--locked")
+		install(member)
+		local publish = run(member, "--dry-run")
+		assert.eq(publish.exitcode, 0, publish.stderr)
+		assert.strContains(publish.stdout, "Built second@2.3.4")
 	end)
 
 	suite:case("rejectsInvalidPackageVersionsInDryRun", function(assert)

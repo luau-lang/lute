@@ -35,6 +35,27 @@ local function vendored(...: string): path.Path
 	return path.join(projectDirectory, ".lpm", ...)
 end
 
+local function writeGitMemberProject(): path.Path
+	local source, rev = "example/fruits", "revision"
+	local storeDirectory = path.join(homeDirectory, ".loom", "store")
+	local checkout = path.join(storeDirectory, store.getGitHubCheckoutKey(source, rev))
+	local member = path.join(checkout, "modules", "apple")
+	local metadata = [[return { package = { name = "apple", version = "1.0.0", content_root = "src" } }]]
+	writeManifest(path.join(checkout, "modules", "shared"), metadata)
+	writeManifest(path.join(storeDirectory, "outside"), metadata)
+	writeManifest(member, [[return require("../shared/pkg")]])
+	writeFile(path.join(member, "src", "init.luau"), "return 'apple'\n")
+	writeManifest(
+		projectDirectory,
+		string.format(
+			[[return { package = { dependencies = { apple = { sourceKind = "github", source = %q, rev = %q, target = "modules/apple" } } } }]],
+			source,
+			rev
+		)
+	)
+	return member
+end
+
 local citrusArchive = buffer.tostring(zipWriter.write({
 	{ name = "init.luau", contents = buffer.fromstring("return 'citrus'\n") },
 	{
@@ -268,5 +289,47 @@ test.suite("LutePkgInstallVendor", function(suite)
 		assert.that(not fs.exists(vendored("apple@feature%2Fx", "tests")))
 		assert.that(not fs.exists(vendored("apple@feature%2Fx", "pkg.luau")))
 		assert.that(not fs.exists(vendored("apple@feature")))
+	end)
+
+	suite:case("checksGitMemberImportsDuringLockedInstall", function(assert)
+		local member = writeGitMemberProject()
+		local installed = run()
+		assert.eq(installed.exitcode, 0, installed.stderr)
+		local lockPath = path.join(projectDirectory, "pkg.lock.luau")
+		local original = fs.readFileToString(lockPath)
+		local allowed = run("--locked")
+		assert.eq(allowed.exitcode, 0, allowed.stderr)
+
+		writeManifest(member, [[return require("../../../outside/pkg")]])
+		local denied = run("--locked")
+		assert.eq(denied.exitcode, 1)
+		assert.strContains(
+			denied.stderr,
+			"--locked: lockfile does not satisfy manifest (package 'apple' has an invalid manifest)"
+		)
+		assert.eq(fs.readFileToString(lockPath), original)
+	end)
+
+	suite:case("checksGitMemberImportsDuringVendoring", function(assert)
+		local member = writeGitMemberProject()
+		local allowed = run("--vendor")
+		assert.eq(allowed.exitcode, 0, allowed.stderr)
+		local entry = vendored("apple@revision", "init.luau")
+		assert.eq(fs.readFileToString(entry), "return 'apple'\n")
+
+		writeManifest(member, [[return require("../../../outside/pkg")]])
+		local denied = run("--vendor")
+		assert.eq(denied.exitcode, 1)
+		assert.strContains(denied.stderr, "manifest outside checkout")
+
+		local testFile = debug.info(1, "s"):gsub("^@", "")
+		local fixture = path.join(path.dirname(testFile), "fixtures", "vendor_from_lock.luau")
+		local collected = process.run(
+			{ lutePath, path.format(fixture) },
+			{ cwd = path.format(projectDirectory), env = env }
+		)
+		assert.eq(collected.exitcode, 1)
+		assert.strContains(collected.stderr, "manifest outside checkout")
+		assert.eq(fs.readFileToString(entry), "return 'apple'\n")
 	end)
 end)

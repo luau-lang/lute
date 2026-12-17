@@ -11,6 +11,12 @@ local function writeManifest(contents: string)
 	fs.writeStringToFile(manifestPath, contents)
 end
 
+local function parseError<T...>(parse: (T...) -> manifest.ProjectManifest, ...: T...): string
+	local ok, result = pcall(parse, ...)
+	assert(not ok, "Expected manifest parsing to fail")
+	return tostring(result)
+end
+
 test.suite("PackageManifest", function(suite)
 	suite:beforeEach(function()
 		if fs.exists(workingDirectory) then
@@ -41,6 +47,164 @@ test.suite("PackageManifest", function(suite)
 		assert.eq(registryCitrus.sourceKind, "registry")
 		assert.eq(registryCitrus.source, "citrus")
 		assert.eq(registryCitrus.version, "^1.0.0")
+	end)
+
+	suite:case("computesManifestAndConfigData", function(assert)
+		writeManifest([[return { common = { version = table.concat({"2", "3", "4"}, ".") } }]])
+		fs.writeStringToFile(
+			path.join(workingDirectory, ".config.luau"),
+			[[
+assert(require == nil)
+return { luau = { aliases = { fruit = string.lower("./PKG") } } }]]
+		)
+		local member = path.join(workingDirectory, "member")
+		fs.createDirectory(member)
+		local filename = path.format(path.join(member, "pkg.luau"))
+		fs.writeStringToFile(
+			filename,
+			[[return { package = { name = string.lower('APPLE'), version = require('@fruit').common.version } }]]
+		)
+		local package = manifest.parseFile(filename).package
+		assert.eq(package.name, "apple")
+		assert.eq(package.version, "2.3.4")
+	end)
+
+	suite:case("importsLocalManifestsFromAnyDirectory", function(assert)
+		local shared = path.join(workingDirectory, ".local", "Shared Packages")
+		local member = path.join(workingDirectory, "member")
+		fs.createDirectory(shared, { makeParents = true })
+		fs.createDirectory(member)
+		local target = path.format(path.join(shared, "pkg.luau"))
+		fs.writeStringToFile(target, [[return { package = { name = "shared", version = "1.0.0" } }]])
+		local filename = path.format(path.join(member, "pkg.luau"))
+		for _, spec in { "../.local/Shared Packages/pkg", target } do
+			fs.writeStringToFile(filename, string.format("return require(%q)", spec))
+			assert.eq(manifest.parseFile(filename).package.name, "shared")
+		end
+	end)
+
+	suite:case("importsFromAComputedDirectoryAlias", function(assert)
+		local shared = path.join(workingDirectory, "Shared Packages")
+		fs.createDirectory(shared)
+		fs.writeStringToFile(
+			path.join(shared, "pkg.luau"),
+			[[return { package = { name = 'shared', version = '1.0.0' } }]]
+		)
+		fs.writeStringToFile(
+			path.join(workingDirectory, ".config.luau"),
+			[[assert(require == nil); return { luau = { aliases = { shared = './Shared ' .. 'Packages' } } }]]
+		)
+		writeManifest([[return require('@shared/pkg')]])
+		assert.eq(manifest.parseFile(path.format(manifestPath)).package.name, "shared")
+	end)
+
+	suite:case("reportsTheOriginalErrorWhenAnImportIsRetried", function(assert)
+		local member = path.join(workingDirectory, "member")
+		fs.createDirectory(member)
+		fs.writeStringToFile(path.join(member, "pkg.luau"), [[error("invalid version")]])
+		writeManifest([[pcall(require, './member/pkg'); return require('./member/pkg')]])
+		assert.throwsWith("invalid version", manifest.parseFile, path.format(manifestPath), nil)
+	end)
+
+	suite:case("onlyImportsPackageManifests", function(assert)
+		fs.writeStringToFile(path.join(workingDirectory, "helper.luau"), "return { package = {} }")
+		fs.writeStringToFile(
+			path.join(workingDirectory, ".config.luau"),
+			[[return { luau = { aliases = { helper = "./helper" } } }]]
+		)
+		for _, spec in { "./helper", "@helper", "./helper.luau" } do
+			writeManifest(`return require("{spec}")`)
+			assert.throwsWith("must target pkg.luau", manifest.parseFile, path.format(manifestPath), nil)
+		end
+	end)
+
+	suite:case("enforcesVmAndPlainDataLimits", function(assert)
+		for _, example in
+			{
+				{ "while true do end", "time limit" },
+				{ "local text = 'ab'; for _ = 1, 30 do text ..= text end; return { text }", "memory" },
+				{ "local t = {}; t.self = t; return t", "cyclic" },
+				{ "return { unused = function() end }", "plain data" },
+				{ "return {}, {}", "exactly one table" },
+				{ "error({})", "non-string error" },
+				{ "coroutine.yield({})", "cannot yield" },
+			}
+		do
+			assert.throwsWith(example[2], manifest.parseString, example[1])
+		end
+	end)
+
+	suite:case("usesConfigCompilationForManifestStrings", function(assert)
+		local source = [[--!optimize 2
+@native local function version() return string.format("%d.2.3", math.floor(1.5)) end
+assert(require == nil)
+return { package = { name = 'apple', version = version() } }]]
+		assert.eq(manifest.parseString(source).package.version, "1.2.3")
+	end)
+
+	suite:case("deniesHostCapabilitiesInFileAndStringManifests", function(assert)
+		for _, expression in
+			{
+				'require("@std/fs")',
+				'require("@lute/net/client")',
+				'require("@std/process")',
+				"loadstring('return 1')",
+			}
+		do
+			local source = "local unused = " .. expression .. "\nreturn { package = {} }"
+			writeManifest(source)
+			assert.strContains(parseError(manifest.parseFile, path.format(manifestPath), nil), "manifest")
+			assert.strContains(parseError(manifest.parseString, source), "manifest")
+		end
+	end)
+
+	suite:case("keepsFetchedManifestImportsInsideTheCheckout", function(assert)
+		local checkout = path.join(workingDirectory, "checkout")
+		local member = path.join(checkout, "apple")
+		fs.createDirectory(member, { makeParents = true })
+		writeManifest("return { package = {} }")
+		fs.writeStringToFile(path.join(checkout, "pkg.luau"), "return { package = {}, common = '1.2.3' }")
+		local childPath = path.format(path.join(member, "pkg.luau"))
+		local function checkoutError(): string
+			return parseError(manifest.parseFile, childPath, path.format(checkout))
+		end
+		fs.writeStringToFile(childPath, [[return { package = { name = 'apple', version = require('../pkg').common } }]])
+		assert.eq(manifest.parseFile(childPath, path.format(checkout)).package.version, "1.2.3")
+		fs.writeStringToFile(childPath, [[return require('../../pkg')]])
+		assert.strContains(checkoutError(), "outside checkout")
+		fs.writeStringToFile(
+			path.join(checkout, ".config.luau"),
+			[[return { luau = { aliases = { outside = "../pkg" } } }]]
+		)
+		fs.writeStringToFile(childPath, [[return require('@outside')]])
+		assert.strContains(checkoutError(), "outside checkout")
+		fs.writeStringToFile(childPath, [[return require('./pkg')]])
+		assert.strContains(checkoutError(), "cyclic manifest import")
+	end)
+
+	suite:case("rejectsLinkedManifestData", function(assert)
+		fs.writeStringToFile(path.join(workingDirectory, "data.luau"), "return { package = {} }")
+		local member = path.join(workingDirectory, "member")
+		fs.createDirectory(member)
+		fs.symbolicLink("../data.luau", path.join(member, "pkg.luau"))
+		writeManifest([[return require('./member/pkg')]])
+		assert.strContains(parseError(manifest.parseFile, path.format(manifestPath), nil), "non-symlink")
+	end)
+
+	suite:case("rejectsNulBytesInManifestPaths", function(assert)
+		writeManifest("return { package = {} }")
+		local filename = path.format(manifestPath)
+		assert.throwsWith("NUL byte", manifest.parseFile, filename .. "\0ignored", nil)
+		assert.throwsWith("NUL byte", manifest.parseFile, filename, path.format(workingDirectory) .. "\0ignored")
+	end)
+
+	suite:case("rejectsUnboundedMetadataExpansion", function(assert)
+		local source = { "local data = {}" }
+		for _ = 1, 30 do
+			table.insert(source, "local data = { data, data }")
+		end
+		table.insert(source, "return { package = { metadata = data } }")
+		assert.throwsWith("expanded manifest data limit exceeded", manifest.parseString, table.concat(source, "\n"))
 	end)
 
 	suite:case("normalizesPackageContentRoot", function(assert)

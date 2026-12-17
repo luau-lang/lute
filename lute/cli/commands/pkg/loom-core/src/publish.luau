@@ -112,9 +112,9 @@ end
 
 local function getSourcePackageDirectory(
 	dependency: manifest.PathDependencySpec | manifest.GitHubDependencySpec
-): string
+): (string, string?)
 	if dependency.sourceKind == "path" then
-		return dependency.directory
+		return dependency.directory, nil
 	end
 
 	store.ensureStoreDirectory()
@@ -125,21 +125,21 @@ local function getSourcePackageDirectory(
 	end
 
 	if dependency.target == nil then
-		return checkoutDirectory
+		return checkoutDirectory, checkoutDirectory
 	end
 
-	return path.format(path.resolve(checkoutDirectory, dependency.target))
+	return path.format(path.resolve(checkoutDirectory, dependency.target)), checkoutDirectory
 end
 
 local function getSourcePackageName(
 	alias: string,
 	dependency: manifest.PathDependencySpec | manifest.GitHubDependencySpec
 ): string
-	local directory = getSourcePackageDirectory(dependency)
+	local directory, checkoutDirectory = getSourcePackageDirectory(dependency)
 	local manifestPath = path.format(path.join(directory, "pkg.luau"))
 	assert(fs.exists(manifestPath), `Cannot publish dependency '{alias}': package manifest not found: {manifestPath}`)
 
-	local sourceManifest = manifest.parseFile(manifestPath)
+	local sourceManifest = manifest.parseFile(manifestPath, checkoutDirectory)
 	assert(sourceManifest.package.name ~= nil, `Cannot publish dependency '{alias}': target package must have a name`)
 	return sourceManifest.package.name
 end

@@ -30,6 +30,7 @@ target_sources(Lute.Test PRIVATE
     src/configresolver.test.cpp
     src/json.test.cpp
     src/lutefs.test.cpp
+    src/manifestfile.test.cpp
     src/modulepath.test.cpp
     src/moduleresolver.test.cpp
     src/mounts.test.cpp

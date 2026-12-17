@@ -4,6 +4,7 @@ target_sources(Lute.Luau PRIVATE
     include/lute/configresolver.h
     include/lute/lockfile.h
     include/lute/luau.h
+    include/lute/manifestfile.h
     include/lute/tcmoduleresolver.h
     include/lute/resolvemodule.h
     include/lute/type.h
@@ -11,6 +12,8 @@ target_sources(Lute.Luau PRIVATE
     src/configresolver.cpp
     src/lockfile.cpp
     src/luau.cpp
+    src/manifest.cpp
+    src/manifestfile.cpp
     src/tcmoduleresolver.cpp
     src/resolvemodule.cpp
     src/type.cpp

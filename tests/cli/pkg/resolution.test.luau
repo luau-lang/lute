@@ -2780,9 +2780,8 @@ test.suite("Overrides", function(suite)
 
 		fs.writeStringToFile(
 			path.join(workingDirectory, "pkg.luau"),
-			[[local workspace = require("./workspace")
-return {
-	common = workspace.common,
+			[[return {
+	common = table.freeze({ version = "1.0.0" }),
 	package = {
 		dependencies = {
 			apple = { sourceKind = "path", source = "./modules/apple" },
@@ -2791,12 +2790,8 @@ return {
 }]]
 		)
 		fs.writeStringToFile(
-			path.join(workingDirectory, "workspace.luau"),
-			[[return { common = table.freeze({ version = "1.0.0" }) }]]
-		)
-		fs.writeStringToFile(
 			path.join(appleDirectory, "pkg.luau"),
-			[[local root = require("../../workspace")
+			[[local root = require("../../pkg")
 return {
 	package = {
 		name = "apple",
