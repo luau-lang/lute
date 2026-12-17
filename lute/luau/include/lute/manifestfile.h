@@ -18,7 +18,7 @@ public:
     std::string read(size_t limit) const;
 
 private:
-    std::unique_ptr<FILE, decltype(&fclose)> stream{nullptr, fclose};
+    std::unique_ptr<FILE, int (*)(FILE*)> stream{nullptr, fclose};
     std::filesystem::path openedPath;
 };
 
