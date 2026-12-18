@@ -731,6 +731,10 @@ int cliMain(int argc, char** argv, LuteReporter& reporter)
         setvbuf(stderr, nullptr, _IONBF, 0);
     }
 
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+
     std::string err;
     std::optional<std::string> exePath = Process::getExecPath(&err);
     if (!exePath)
@@ -753,10 +757,6 @@ int cliMain(int argc, char** argv, LuteReporter& reporter)
             return success ? 0 : 1;
         }
     }
-
-#ifdef _WIN32
-    SetConsoleOutputCP(CP_UTF8);
-#endif
 
     if (argc < 2)
     {
