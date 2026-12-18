@@ -6168,7 +6168,7 @@ for i = n, 1 do
 end
 for i = #x - 1, 1 do
 end
-for i = #x, -1 do
+for i = #x, -n do
 end
 for _, value in items do
 end
@@ -6225,6 +6225,29 @@ const n: number = 5
 const p, q = 1, 2
 const const = 42
 ]],
+		})
+	end)
+
+	-- `-1` parses as a unary minus on the literal `1`, and `for i = #x, -1 do` never runs.
+	suite:case("suspiciousReverseLoopNegativeEnd", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+for i = #x, -1 do
+end
+for i = #x, (-1) do
+end
+for i = #x, -(0.5) do
+end
+]],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.suspicious_reverse_loop,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.suspicious_reverse_loop, count = 3 },
+				{ expectedOutput = "violator.luau:1:9-15", count = 1 },
+				{ expectedOutput = "violator.luau:3:9-17", count = 1 },
+				{ expectedOutput = "violator.luau:5:9-19", count = 1 },
+			},
 		})
 	end)
 
