@@ -10,11 +10,22 @@
 
 using MountsAliasMap = Luau::DenseHashMap<std::string, std::optional<std::string>>;
 
+// The paths that an `allowedTargets` list lets code outside a mount reach, lowercased. The mount root
+// is always reachable, so it is never stored.
+struct AllowedTargets
+{
+    // Every listed path, and every path on the way to one.
+    Luau::DenseHashSet<std::string> passable;
+    // Only the listed paths, which a require from outside may end on.
+    Luau::DenseHashSet<std::string> targets;
+};
+
 struct Mount
 {
     std::string key;
     std::optional<std::string> source = std::nullopt;
     MountsAliasMap aliases;
+    std::optional<AllowedTargets> allowedTargets = std::nullopt;
 };
 
 struct MountsFileError

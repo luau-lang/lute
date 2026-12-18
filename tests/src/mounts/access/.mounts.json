@@ -1,0 +1,23 @@
+{
+    "mounts": {
+        "Batteries": { "source": "./store/batteries", "allowedTargets": ["paths", "collections/deck", "CLI", "missing/target"] },
+        "Open": { "source": "./store/batteries", "aliases": { "Batteries": "@mounts/Batteries" } },
+        "Empty": { "source": "./store/batteries", "allowedTargets": [] },
+        "Consumer": {
+            "source": "./store/consumer",
+            "allowedTargets": [],
+            "aliases": { "Batteries": "@mounts/Batteries", "Private": "@mounts/Consumer/private" }
+        },
+        "Json": { "source": "./store/json.luau", "allowedTargets": ["anything"] }
+    },
+    "aliases": {
+        "Batteries": "@mounts/Batteries",
+        "Open": "@mounts/Open",
+        "Empty": "@mounts/Empty",
+        "Consumer": "@mounts/Consumer",
+        "Json": "@mounts/Json",
+        "Deck": "@mounts/Batteries/collections/deck",
+        "Math": "@mounts/Batteries/math",
+        "Nowhere": "@mounts/Batteries/nowhere"
+    }
+}

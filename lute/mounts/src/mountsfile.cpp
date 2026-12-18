@@ -127,6 +127,67 @@ static void checkAliasReferences(MountsFile& file, std::string_view contents, co
     }
 }
 
+static bool endsWith(std::string_view str, std::string_view suffix)
+{
+    return str.size() >= suffix.size() && str.compare(str.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+// An allowed target is one or more segments joined by '/', such as "collections/deck". It is a require
+// path, so the last segment can't name a file extension.
+static bool isValidAllowedTarget(std::string_view target)
+{
+    size_t start = 0;
+    while (true)
+    {
+        size_t slash = target.find('/', start);
+        std::string_view segment = target.substr(start, slash == std::string_view::npos ? std::string_view::npos : slash - start);
+        if (segment.empty() || segment == "." || segment == "..")
+            return false;
+
+        if (slash == std::string_view::npos)
+        {
+            std::string last = toLower(segment);
+            return !endsWith(last, ".luau") && !endsWith(last, ".lua");
+        }
+
+        start = slash + 1;
+    }
+}
+
+static bool readAllowedTargets(MountsFile& file, std::string_view contents, const JsonMember& member, const JsonValue& value, Mount& mount)
+{
+    if (value.kind != JsonValue::Kind::Array)
+    {
+        addError(file, contents, value.offset, "'allowedTargets' of mount '" + member.key + "' must be an array");
+        return false;
+    }
+
+    AllowedTargets allowedTargets;
+    bool valid = true;
+    for (const JsonValue& element : value.array)
+    {
+        if (element.kind != JsonValue::Kind::String || !isValidAllowedTarget(element.string))
+        {
+            std::string problem =
+                element.kind == JsonValue::Kind::String ? "has invalid target '" + element.string + "'" : "has a target that isn't a string";
+            addError(file, contents, element.offset, "'allowedTargets' of mount '" + member.key + "' " + problem);
+            valid = false;
+            continue;
+        }
+
+        std::string target = toLower(element.string);
+        allowedTargets.targets.insert(target);
+        for (size_t slash = target.find('/'); slash != std::string::npos; slash = target.find('/', slash + 1))
+            allowedTargets.passable.insert(target.substr(0, slash));
+        allowedTargets.passable.insert(target);
+    }
+
+    if (valid)
+        mount.allowedTargets = std::move(allowedTargets);
+
+    return valid;
+}
+
 static Mount readMount(MountsFile& file, std::string_view contents, const JsonMember& member)
 {
     Mount mount;
@@ -143,6 +204,13 @@ static Mount readMount(MountsFile& file, std::string_view contents, const JsonMe
         addError(file, contents, source ? source->offset : member.value.offset, "mount '" + member.key + "' must have a string 'source'");
     else
         mount.source = source->string;
+
+    // An invalid list makes the mount unusable, so that a mistake never exposes more than intended.
+    if (const JsonValue* allowedTargets = member.value.find("allowedTargets"))
+    {
+        if (!readAllowedTargets(file, contents, member, *allowedTargets, mount))
+            mount.source = std::nullopt;
+    }
 
     const JsonValue* aliases = member.value.find("aliases");
     if (!aliases)
