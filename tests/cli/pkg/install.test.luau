@@ -96,6 +96,51 @@ test.suite("LutePkgInstall", function(suite)
 		assert.that(fs.exists(path.join(workingDirectory, "pkg.lock.luau")))
 	end)
 
+	local lockfileCommands: { [string]: { string } } = {
+		install = { "install" },
+		lockedInstall = { "install", "--locked" },
+		run = { "run", "entry.luau" },
+	}
+	for name, args in lockfileCommands do
+		suite:case(`{name}ReadsLockfilesAsData`, function(assert)
+			writeConfig(workingDirectory, "root", "")
+			fs.writeStringToFile(path.join(workingDirectory, "entry.luau"), 'print("entry ran")')
+			local lockPath = path.join(workingDirectory, "pkg.lock.luau")
+			local command = { lutePath, "pkg", table.unpack(args) }
+			local options: process.ProcessRunOptions = { cwd = path.format(workingDirectory) }
+			local literal = [[return {
+	version = 5, -- lockfile version
+	dependencies = {}, ["\x70ackages"] = {},
+	extra = { ["a\"b@1.0"] = "a\\b", },
+}]]
+			fs.writeStringToFile(lockPath, literal)
+			local success = process.run(command, options)
+			assert.eq(success.exitcode, 0, success.stderr)
+
+			local invalidLockfiles = {
+				string.gsub(literal, "version = 5", "version = 2 + 3"),
+				string.gsub(literal, "extra = {", "extra = { [string.lower('X')] = true,"),
+				string.gsub(literal, "extra = {", "extra = { nested = { value = tostring(5) },"),
+				'print("lockfile ran")\n' .. literal,
+				"#!lute\n" .. literal,
+				literal .. ", {}",
+				literal .. "\nreturn {}",
+				literal .. "\0trailing bytes",
+			}
+			for _, invalid in invalidLockfiles do
+				fs.writeStringToFile(lockPath, invalid)
+				local result = process.run(command, options)
+				assert.eq(result.exitcode, 1)
+				assert.strContains(result.stderr, "Invalid lockfile")
+				assert.strContains(result.stderr, "pkg.lock.luau")
+				assert.strContains(result.stderr, "line ")
+				assert.strNotContains(result.stdout, "lockfile ran")
+				assert.strNotContains(result.stdout, "entry ran")
+				assert.eq(fs.readFileToString(lockPath), invalid)
+			end
+		end)
+	end
+
 	suite:case("installsSinglePathDependency", function(assert)
 		local libDir = path.join(workingDirectory, "lib")
 		fs.createDirectory(libDir)

@@ -1,17 +1,19 @@
 #include "lute/packagerun.h"
 
 #include "lute/common.h"
+#include "lute/lockfile.h"
 #include "lute/packagevfs.h"
 #include "lute/result.h"
 #include "lute/uvutils.h"
 
 #include "Luau/FileUtils.h"
-#include "Luau/LuauConfig.h"
 
 #include "uv.h"
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -99,16 +101,17 @@ Lute::Result<LockfileDependencies> getDependenciesFromLockfile(const std::string
 
     LUTE_ASSERT(isFile(lockfilePath));
 
-    std::optional<std::string> contents = readFile(lockfilePath);
-    if (!contents)
+    std::ifstream file(std::filesystem::u8path(lockfilePath), std::ios::binary | std::ios::ate);
+    const std::streamoff size = file.tellg();
+    if (size < 0)
+        return Result::failure("failed to read lockfile");
+    std::string contents(size, '\0');
+    if (!file.seekg(0).read(contents.data(), size))
         return Result::failure("failed to read lockfile");
 
-    std::string parseError;
-    std::optional<Luau::ConfigTable> configOpt = Luau::extractConfig(*contents, {}, &parseError);
-    if (!configOpt)
-        return Result::failure(std::move(parseError));
-
-    Luau::ConfigTable config = std::move(*configOpt);
+    Luau::ConfigTable config;
+    if (auto error = Lute::parseLockfile(contents, config))
+        return Result::failure(std::move(*error));
 
     if (!config.contains("packages"))
         return Result::failure("missing required field 'packages'");

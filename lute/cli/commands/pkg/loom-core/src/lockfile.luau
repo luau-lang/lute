@@ -1,5 +1,5 @@
 local fs = require("@std/fs")
-local luau = require("@std/luau")
+local luau = require("@lute/luau")
 local manifest = require("./manifest")
 local path = require("@std/path")
 local registryUrlUtil = require("./registryurl")
@@ -109,19 +109,20 @@ local function parseLockfile(t: any): Lockfile
 end
 
 local function parseFile(lockfilePath: string): Lockfile
-	local t = luau.loadModule(lockfilePath)
-	return parseLockfile(t)
+	local ok, result = pcall(function()
+		return parseLockfile(luau.parselockfile(fs.readFileToString(lockfilePath)))
+	end)
+	if not ok then
+		error(`Invalid lockfile '{lockfilePath}': {result}`, 0)
+	end
+	return result
 end
 
 local function tryParseFile(lockfilePath: string): Lockfile?
 	if not fs.exists(lockfilePath) then
 		return nil
 	end
-	local ok, result = pcall(parseFile, lockfilePath)
-	if not ok then
-		return nil
-	end
-	return result
+	return parseFile(lockfilePath)
 end
 
 local function serializeOverrides(overrides: { [string]: manifest.DependencySpec }): { [string]: string }

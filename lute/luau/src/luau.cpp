@@ -2,6 +2,7 @@
 
 #include "lute/common.h"
 #include "lute/configresolver.h"
+#include "lute/lockfile.h"
 #include "lute/runtime.h"
 #include "lute/tcmoduleresolver.h"
 #include "lute/type.h"
@@ -158,6 +159,7 @@ const char* const LuauLib::properties[] = {nullptr};
 const luaL_Reg LuauLib::lib[] = {
     {"compile", luau::compile_luau},
     {"load", luau::load_luau},
+    {"parselockfile", Lute::parseLockfile_luau},
     {"resolveModule", resolveModule_luau},
     {"typeofModule", luau::typeofModule_luau},
     {nullptr, nullptr},
