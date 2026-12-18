@@ -160,6 +160,8 @@ const luaL_Reg LuauLib::lib[] = {
     {"compile", luau::compile_luau},
     {"load", luau::load_luau},
     {"parselockfile", Lute::parseLockfile_luau},
+    {"parsemanifest", Lute::parseManifest_luau},
+    {"readmanifest", Lute::readManifest_luau},
     {"resolveModule", resolveModule_luau},
     {"typeofModule", luau::typeofModule_luau},
     {nullptr, nullptr},

@@ -11,6 +11,12 @@ LUTE_API int luaopen_luau(lua_State* L);
 // open the library as a table on top of the stack
 LUTE_API int luteopen_luau(lua_State* L);
 
+namespace Lute
+{
+int parseManifest_luau(lua_State* state);
+int readManifest_luau(lua_State* state);
+} // namespace Lute
+
 struct LuauLib : LuteLibrary<LuauLib>
 {
     static constexpr const char kName[] = "luau";

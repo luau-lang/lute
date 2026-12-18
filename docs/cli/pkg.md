@@ -10,6 +10,16 @@ lute pkg install --vendor
 lute pkg publish [--dry-run | --list]
 ```
 
+## Manifest imports
+
+A `pkg.luau` can compute metadata and import another `pkg.luau` (`pkg` is shorthand).
+Root and path packages may use relative or absolute paths, including paths outside the project.
+In every package, `pkg.luau` itself must be a regular file, not a symlink.
+A manifest in a Git dependency can import only from its own checkout, even when a local package imports it first.
+
+For `require("@shared/pkg")`, LPM may run `.config.luau` to look up `shared`, even if the alias is missing.
+The config runs without `require`. An alias changes how a path is found, not which files may be imported.
+
 ## Scoped exports
 
 Packages may declare a public import name for each supported entry point. The export name is independent of the module's path below the package content root:

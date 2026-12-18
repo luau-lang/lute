@@ -19,6 +19,14 @@ function luau.parselockfile(source: string): { [string | number]: unknown }
 	error("not implemented")
 end
 
+function luau.parsemanifest(source: string): { [string | number]: unknown }
+	error("not implemented")
+end
+
+function luau.readmanifest(path: string, checkoutDirectory: string?): { [string | number]: unknown }
+	error("not implemented")
+end
+
 --- Resolves the require path `path` relative to `fromchunkname`, returning the absolute path.
 function luau.resolveModule(path: string, fromchunkname: string): string
 	error("not implemented")

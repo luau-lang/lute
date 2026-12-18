@@ -1,4 +1,4 @@
-local luau = require("@std/luau")
+local luau = require("@lute/luau")
 local path = require("@std/path")
 
 export type SourceKind = "path" | "github" | "registry"
@@ -366,13 +366,13 @@ local function parseManifest(t: unknown, manifestDirectory: string): ProjectMani
 	})
 end
 
-local function parseFile(manifestPath: string): ProjectManifest
-	local manifestTable = luau.loadModule(manifestPath)
+local function parseFile(manifestPath: string, checkoutDirectory: string?): ProjectManifest
+	local manifestTable = luau.readmanifest(manifestPath, checkoutDirectory)
 	return parseManifest(manifestTable, path.dirname(path.format(path.resolve(manifestPath))))
 end
 
 local function parseString(contents: string): ProjectManifest
-	local manifestTable = luau.load(luau.compile(contents))()
+	local manifestTable = luau.parsemanifest(contents)
 	return parseManifest(manifestTable, ".")
 end
 

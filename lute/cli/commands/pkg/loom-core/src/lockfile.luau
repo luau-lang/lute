@@ -280,7 +280,7 @@ local function expectedSourceInstallPath(
 	if not fs.exists(manifestPath) or fs.type(manifestPath) ~= "file" then
 		return nil, `package '{pkg.name}' has no manifest`
 	end
-	local ok, packageManifest = pcall(manifest.parseFile, manifestPath)
+	local ok, packageManifest = pcall(manifest.parseFile, manifestPath, checkoutDirectory)
 	if not ok then
 		return nil, `package '{pkg.name}' has an invalid manifest`
 	end

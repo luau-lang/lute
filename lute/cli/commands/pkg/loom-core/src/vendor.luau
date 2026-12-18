@@ -73,10 +73,10 @@ end
 
 -- GitHub packages are filtered as when publishing: only the files under
 -- content_root that files selects, with content_root at the top.
-local function collectFilteredPackage(packageDirectory: string): { VendorFile }
+local function collectFilteredPackage(packageDirectory: string, checkoutDirectory: string): { VendorFile }
 	local manifestPath = path.format(path.join(packageDirectory, PACKAGE_MANIFEST))
 	assert(fs.exists(manifestPath), `Cannot vendor package: manifest not found: {manifestPath}`)
-	local package = manifest.parseFile(manifestPath).package
+	local package = manifest.parseFile(manifestPath, checkoutDirectory).package
 
 	local files: { VendorFile } = {}
 	for _, file in
@@ -105,7 +105,7 @@ local function collectEntry(key: string, pkg: lockfile.LockfileDependency): Vend
 		local packageDirectory = if pkg.target
 			then path.format(path.resolve(checkoutDirectory, pkg.target))
 			else checkoutDirectory
-		files = collectFilteredPackage(packageDirectory)
+		files = collectFilteredPackage(packageDirectory, checkoutDirectory)
 	else
 		error(`Cannot vendor unsupported source kind '{pkg.sourceKind}' for package '{key}'`)
 	end

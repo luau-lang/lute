@@ -88,6 +88,93 @@ test.suite("LutePkgInstall", function(suite)
 		assert.strContains(result.stdout, "Resolved 0 package(s).")
 	end)
 
+	suite:case("rejectsSymlinkedPathPackageManifest", function(assert)
+		local dependency = path.join(workingDirectory, "dependency")
+		fs.createDirectory(dependency)
+		fs.writeStringToFile(
+			path.join(dependency, "manifest.luau"),
+			[[return { package = { name = 'dependency', version = '1.0.0' } }]]
+		)
+		fs.symbolicLink("manifest.luau", path.join(dependency, "pkg.luau"))
+		writeConfig(workingDirectory, "root", [[dependency = { sourceKind = 'path', source = './dependency' }]])
+
+		local result = run(workingDirectory)
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "non-symlink")
+	end)
+
+	suite:case("usesCheckoutScopeRegardlessOfTheImportingManifest", function(assert)
+		local home = path.join(workingDirectory, "home")
+		local storeDirectory = path.join(home, ".loom", "store")
+		local key = store.getGitHubCheckoutKey("example/shared", "revision")
+		local checkout = path.join(storeDirectory, key)
+		local member = path.join(checkout, "member")
+		fs.createDirectory(member, { makeParents = true })
+		fs.writeStringToFile(
+			path.join(storeDirectory, ".config.luau"),
+			[[return { luau = { aliases = { version = './missing/pkg' } } }]]
+		)
+		fs.writeStringToFile(path.join(member, "pkg.luau"), [[return require('@version')]])
+		fs.writeStringToFile(path.join(checkout, "pkg.luau"), [[return require('./member/pkg')]])
+		local env = { HOME = path.format(home), USERPROFILE = path.format(home) }
+		local root = path.join(workingDirectory, "pkg.luau")
+		local localPackage = path.join(workingDirectory, "local")
+		fs.createDirectory(localPackage)
+		fs.writeStringToFile(path.join(localPackage, "pkg.luau"), `return require('../home/.loom/store/{key}/pkg')`)
+		local roots = {
+			[[return { package = { dependencies = { shared = { sourceKind = 'github', source = 'example/shared', rev = 'revision' } } } }]],
+			`return require('./home/.loom/store/{key}/pkg')`,
+			[[return { package = { dependencies = { shared = { sourceKind = 'path', source = './local' } } } }]],
+		}
+		for _, source in roots do
+			fs.writeStringToFile(root, source)
+			local result = runWithEnv(workingDirectory, env)
+			assert.eq(result.exitcode, 1)
+			assert.strContains(result.stderr, "manifest require: @version is not a valid alias")
+		end
+
+		local versions = path.join(checkout, "versions")
+		fs.createDirectory(versions)
+		writeConfig(versions, "shared", "")
+		fs.writeStringToFile(
+			path.join(checkout, ".config.luau"),
+			[[return { luau = { aliases = { version = './versions/pkg' } } }]]
+		)
+		for _, source in roots do
+			fs.writeStringToFile(root, source)
+			local result = runWithEnv(workingDirectory, env)
+			assert.eq(result.exitcode, 0, result.stderr)
+		end
+
+		local linkedMember = path.join(checkout, "linked-member")
+		fs.createDirectory(linkedMember)
+		fs.symbolicLink("../versions/pkg.luau", path.join(linkedMember, "pkg.luau"))
+		fs.writeStringToFile(root, `return require('./home/.loom/store/{key}/linked-member/pkg')`)
+		local result = runWithEnv(workingDirectory, env)
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "non-symlink")
+	end)
+
+	suite:case("checksGitMemberImportsAfterALocalManifestCachedTheTarget", function(assert)
+		local home = path.join(workingDirectory, "home")
+		local storeDirectory = path.join(home, ".loom", "store")
+		local key = store.getGitHubCheckoutKey("example/fruits", "revision")
+		local member = path.join(storeDirectory, key, "member")
+		local shared = path.join(storeDirectory, "shared")
+		fs.createDirectory(member, { makeParents = true })
+		fs.createDirectory(shared)
+		writeConfig(shared, "shared", "")
+		fs.writeStringToFile(path.join(member, "pkg.luau"), [[return require('../../shared/pkg')]])
+		fs.writeStringToFile(
+			path.join(workingDirectory, "pkg.luau"),
+			`assert(require('./home/.loom/store/shared/pkg').package.name == 'shared')\nreturn require('./home/.loom/store/{key}/member/pkg')`
+		)
+
+		local result = runWithEnv(workingDirectory, { HOME = path.format(home), USERPROFILE = path.format(home) })
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "manifest outside checkout")
+	end)
+
 	suite:case("writesLockfile", function(assert)
 		writeConfig(workingDirectory, "root", "")
 
