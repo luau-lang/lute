@@ -14,6 +14,7 @@ return {
 			ignores = {
 				"**/*.d.luau",
 				"**/*.snap.luau",
+				"tests/cli/format/stylua/**",
 				"tests/src/debug/*.luau",
 				"tests/src/packages/pkgrun_malformed_lockfile/invalid_syntax/*.luau",
 			},
@@ -24,8 +25,10 @@ return {
 				"**/generated-types.luau",
 				"definitions/syntax/mutablecst.luau",
 				"**/*unformatted*.luau",
+				"tests/cli/format/stylua/**",
 				"tests/parserExamples/**",
 				"tests/src/debug/*.luau",
+				"tests/src/packages/pkgrun_malformed_lockfile/invalid_syntax/*.luau",
 			},
 		},
 	},
