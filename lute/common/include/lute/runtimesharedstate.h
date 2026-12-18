@@ -7,7 +7,7 @@
 // use from any thread.
 struct RuntimeSharedState
 {
-    // Gives each loaded .mounts.json file an ID that no other file in the process uses, in any runtime.
+    // Gives each loaded .mounts.luau file an ID that no other file in the process uses, in any runtime.
     std::atomic<size_t> nextMountsFileId = 1;
 
     static std::shared_ptr<RuntimeSharedState> get();

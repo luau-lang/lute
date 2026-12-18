@@ -1,0 +1,5 @@
+return {
+	aliases = {
+		Here = "./here",
+	},
+}

@@ -1,0 +1,4 @@
+return {
+	aliases = {
+		sibling = "./sibling",
+	},

@@ -125,7 +125,7 @@ struct Runtime
 
     LuteReporter& reporter;
 
-    // .mounts.json files this runtime has loaded. A child runtime gets a copy of its parent's table. Declared before
+    // .mounts.luau files this runtime has loaded. A child runtime gets a copy of its parent's table. Declared before
     // the VM, so the require context the VM owns never outlives it.
     MountTable mounts;
 

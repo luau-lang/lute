@@ -7,7 +7,7 @@
 #include <string_view>
 
 // The part of a mounted chunkname after the "@", such as "(1) MySQL/src/init" for the file src/init.luau inside
-// the mount MySQL, from the .mounts.json file with ID 1.
+// the mount MySQL, from the .mounts.luau file with ID 1.
 struct MountIdentifier
 {
     size_t id = 0;

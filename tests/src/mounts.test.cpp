@@ -52,6 +52,7 @@ TEST_CASE_FIXTURE(LuteFixture, "mounts_runtime_scenarios")
              "missingSource",
              "configAboveMountsFileIsHidden",
              "childVm",
+             "mountsFileCannotBeRequired",
          })
     {
         CAPTURE(scenario);
@@ -119,15 +120,15 @@ TEST_CASE("mounts_resolve_sources_against_the_mounts_file")
 TEST_CASE("mounts_tables_share_inherited_entries_and_never_reuse_ids")
 {
     MountTable parent{RuntimeSharedState::get()};
-    const LoadedMountsFile& project = parent.load(getMountsFixture("project/.mounts.json"));
-    CHECK_EQ(&parent.load(getMountsFixture("project/.mounts.json")), &project);
+    const LoadedMountsFile& project = parent.load(getMountsFixture("project/.mounts.luau"));
+    CHECK_EQ(&parent.load(getMountsFixture("project/.mounts.luau")), &project);
 
     MountTable child = parent;
     CHECK_EQ(child.findById(project.id), &project);
-    CHECK_EQ(&child.load(getMountsFixture("project/.mounts.json")), &project);
+    CHECK_EQ(&child.load(getMountsFixture("project/.mounts.luau")), &project);
 
-    const LoadedMountsFile& loadedByChild = child.load(getMountsFixture("broken/.mounts.json"));
-    const LoadedMountsFile& loadedByParent = parent.load(getMountsFixture("initcase/.mounts.json"));
+    const LoadedMountsFile& loadedByChild = child.load(getMountsFixture("broken/.mounts.luau"));
+    const LoadedMountsFile& loadedByParent = parent.load(getMountsFixture("initcase/.mounts.luau"));
     CHECK_NE(loadedByChild.id, loadedByParent.id);
     CHECK_FALSE(parent.findById(loadedByChild.id));
     CHECK_FALSE(child.findById(loadedByParent.id));

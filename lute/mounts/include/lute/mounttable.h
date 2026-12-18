@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-static constexpr const char* kMountsFileName = ".mounts.json";
+static constexpr const char* kMountsFileName = ".mounts.luau";
 
 struct LoadedMountsFile
 {
@@ -19,7 +19,7 @@ struct LoadedMountsFile
     MountsFile file;
 };
 
-// The .mounts.json files one runtime has loaded, keyed by path and by the ID that mounted chunknames carry.
+// The .mounts.luau files one runtime has loaded, keyed by path and by the ID that mounted chunknames carry.
 // Each runtime owns its own table and only touches it from the thread running that runtime. IDs come from the
 // process-wide RuntimeSharedState, so an ID never names two different files, even across tables.
 //
