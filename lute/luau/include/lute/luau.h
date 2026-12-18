@@ -6,6 +6,18 @@
 #include "lua.h"
 #include "lualib.h"
 
+#include "Luau/LuauConfig.h"
+
+#include <optional>
+#include <string>
+
+namespace luau
+{
+
+std::optional<Luau::ConfigTable> extractConfig(const std::string& source, std::string* error);
+
+} // namespace luau
+
 // open the library as a standard global luau library
 LUTE_API int luaopen_luau(lua_State* L);
 // open the library as a table on top of the stack

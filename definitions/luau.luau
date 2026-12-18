@@ -92,4 +92,15 @@ function luau.typeofModule(modulepath: string): TypePack?
 	error("not implemented")
 end
 
+--- A value allowed in a configuration table returned by `luau.extractConfig`.
+export type ConfigValue = string | number | boolean | ConfigTable
+
+--- A configuration table returned by `luau.extractConfig`.
+export type ConfigTable = { [string | number]: ConfigValue }
+
+--- Evaluates Luau configuration `source` in a sandboxed environment and returns the resulting table.
+function luau.extractConfig(source: string): ConfigTable
+	error("not implemented")
+end
+
 return luau

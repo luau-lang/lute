@@ -1,6 +1,7 @@
 #include "lute/packagerun.h"
 
 #include "lute/common.h"
+#include "lute/luau.h"
 #include "lute/packagevfs.h"
 #include "lute/result.h"
 #include "lute/uvutils.h"
@@ -104,7 +105,7 @@ Lute::Result<LockfileDependencies> getDependenciesFromLockfile(const std::string
         return Result::failure("failed to read lockfile");
 
     std::string parseError;
-    std::optional<Luau::ConfigTable> configOpt = Luau::extractConfig(*contents, {}, &parseError);
+    std::optional<Luau::ConfigTable> configOpt = luau::extractConfig(*contents, &parseError);
     if (!configOpt)
         return Result::failure(std::move(parseError));
 

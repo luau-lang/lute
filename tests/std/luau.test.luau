@@ -298,3 +298,47 @@ test.suite("LuauRequiresSuite", function(suite)
 		assert.neq(results[1].requireExpr, nil)
 	end)
 end)
+
+test.suite("LuauConfigSuite", function(suite)
+	suite:case("extractConfig", function(assert)
+		local config = luau.extractConfig([[
+			return {
+				languagemode = "strict",
+				nested = { count = 3 },
+			}
+		]])
+
+		assert.eq(config.languagemode, "strict")
+		assert.eq((config.nested :: luau.ConfigTable).count, 3)
+	end)
+
+	suite:case("loadConfigReadsFromPathAndString", function(assert)
+		local configPath = path.join(tmpDir, "extract_config_test.luau")
+		fs.writeStringToFile(
+			configPath,
+			[[
+			return {
+				languagemode = "strict",
+				aliases = {
+					app = "./src",
+				},
+			}
+		]]
+		)
+
+		local fromPath = luau.loadConfig(configPath)
+		assert.eq(fromPath.languagemode, "strict")
+		assert.eq((fromPath.aliases :: luau.ConfigTable).app, "./src")
+
+		local fromString = luau.loadConfig(path.format(configPath))
+		assert.eq(fromString.languagemode, "strict")
+		assert.eq((fromString.aliases :: luau.ConfigTable).app, "./src")
+	end)
+
+	suite:case("loadConfigMissingFileErrors", function(assert)
+		local missingPath = path.join(tmpDir, "does_not_exist_extract_config.luau")
+		local ok, err = pcall(luau.loadConfig, missingPath)
+		assert.eq(ok, false)
+		assert.strContains(tostring(err), "Error opening file")
+	end)
+end)
