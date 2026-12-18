@@ -50,6 +50,31 @@ function luau.loadModule(requirePath: path.Pathlike, env: { [any]: any }?): any
 	return luau.load(migrationBytecode, requirePathStr, env)()
 end
 
+--- A value allowed in a configuration table returned by `luau.extractConfig` or `luau.loadConfig`.
+export type ConfigValue = luteLuau.ConfigValue
+
+--- A configuration table returned by `luau.extractConfig` or `luau.loadConfig`.
+export type ConfigTable = luteLuau.ConfigTable
+
+--- Evaluates Luau configuration `source` in a sandboxed environment and returns the resulting table.
+function luau.extractConfig(source: string): ConfigTable
+	return luteLuau.extractConfig(source)
+end
+
+--- Reads and evaluates the Luau configuration file at `configPath` in a sandboxed environment, returning the resulting table.
+function luau.loadConfig(configPath: path.Pathlike): ConfigTable
+	local configPathStr = if typeof(configPath) == "string" then configPath else path.format(configPath)
+
+	local handle = fs.open(configPathStr, "r")
+	local ok, source = pcall(fs.read, handle)
+	fs.close(handle)
+	if not ok then
+		error(source)
+	end
+
+	return luteLuau.extractConfig(source)
+end
+
 --- A Luau type pack, representing a sequence of types.
 export type TypePack = luteLuau.TypePack
 --- A Luau type, representing the type of a value or expression.

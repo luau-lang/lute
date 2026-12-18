@@ -8,9 +8,11 @@
 
 #include "Luau/Ast.h"
 #include "Luau/BuiltinDefinitions.h"
+#include "Luau/Common.h"
 #include "Luau/Compiler.h"
 #include "Luau/Frontend.h"
 #include "Luau/Location.h"
+#include "Luau/LuauConfig.h"
 #include "Luau/NotNull.h"
 #include "Luau/ParseOptions.h"
 #include "Luau/Parser.h"
@@ -20,10 +22,12 @@
 #include "lua.h"
 #include "lualib.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace luau
@@ -132,6 +136,88 @@ int typeofModule_luau(lua_State* L)
     return 1;
 }
 
+static constexpr int kDefaultConfigTimeoutMs = 2000;
+
+struct ConfigTimer
+{
+    std::chrono::steady_clock::time_point startTime;
+    std::chrono::steady_clock::duration timeoutDuration = std::chrono::milliseconds(kDefaultConfigTimeoutMs);
+
+    void start(int timeoutMs)
+    {
+        startTime = std::chrono::steady_clock::now();
+        timeoutDuration = std::chrono::milliseconds(timeoutMs);
+    }
+
+    bool isFinished() const
+    {
+        return (std::chrono::steady_clock::now() - startTime) >= timeoutDuration;
+    }
+};
+
+static void pushConfigTable(lua_State* L, const Luau::ConfigTable& table)
+{
+    if (!lua_checkstack(L, 3))
+        luaL_errorL(L, "stack overflow while pushing configuration table");
+
+    lua_createtable(L, 0, int(table.size()));
+
+    for (const auto& [k, v] : table)
+    {
+        if (const std::string* key = k.get_if<std::string>())
+            lua_pushlstring(L, key->data(), key->size());
+        else if (const double* key = k.get_if<double>())
+            lua_pushnumber(L, *key);
+        else
+            LUAU_UNREACHABLE();
+
+        if (const std::string* val = v.get_if<std::string>())
+            lua_pushlstring(L, val->data(), val->size());
+        else if (const double* val = v.get_if<double>())
+            lua_pushnumber(L, *val);
+        else if (const bool* val = v.get_if<bool>())
+            lua_pushboolean(L, *val);
+        else if (const Luau::ConfigTable* val = v.get_if<Luau::ConfigTable>())
+            pushConfigTable(L, *val);
+        else
+            LUAU_UNREACHABLE();
+
+        lua_rawset(L, -3);
+    }
+}
+
+int extractConfig_luau(lua_State* L)
+{
+    size_t sourceSize;
+    const char* source = luaL_checklstring(L, 1, &sourceSize);
+
+    ConfigTimer timer;
+    Luau::InterruptCallbacks callbacks;
+    callbacks.initCallback = [&timer](lua_State* configL)
+    {
+        timer.start(kDefaultConfigTimeoutMs);
+        lua_setthreaddata(configL, &timer);
+    };
+    callbacks.interruptCallback = [](lua_State* configL, int gc)
+    {
+        if (gc >= 0)
+            return;
+
+        ConfigTimer* timer = static_cast<ConfigTimer*>(lua_getthreaddata(lua_mainthread(configL)));
+        LUAU_ASSERT(timer);
+        if (timer->isFinished())
+            luaL_errorL(configL, "configuration execution timed out");
+    };
+
+    std::string extractError;
+    std::optional<Luau::ConfigTable> configTable = Luau::extractConfig(std::string(source, sourceSize), callbacks, &extractError);
+    if (!configTable)
+        luaL_errorL(L, "%s", extractError.c_str());
+
+    pushConfigTable(L, *configTable);
+    return 1;
+}
+
 // perform type mt registration, etc
 static int initLuauLibrary(lua_State* L)
 {
@@ -160,6 +246,7 @@ const luaL_Reg LuauLib::lib[] = {
     {"load", luau::load_luau},
     {"resolveModule", resolveModule_luau},
     {"typeofModule", luau::typeofModule_luau},
+    {"extractConfig", luau::extractConfig_luau},
     {nullptr, nullptr},
 };
 
