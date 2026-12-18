@@ -5,6 +5,7 @@ local process = require("@std/process")
 local system = require("@std/system")
 local test = require("@std/test")
 local task = require("@lute/task")
+local time = require("@std/time")
 
 local tmpdir = system.tmpdir()
 
@@ -239,6 +240,60 @@ test.suite("FsSuite", function(suite)
 
 		fs.removeDirectory(nestedDir)
 		fs.removeDirectory(path.join(tmpdir, "nested"))
+	end)
+
+	suite:case("createDirectoryMakeparentsConcurrent", function(assert)
+		local parent = path.join(tmpdir, "concurrent")
+		local count = 4
+		local done = 0
+		local errors = {}
+		if fs.exists(parent) then
+			fs.removeDirectory(parent, { recursive = true })
+		end
+
+		for i = 1, count do
+			task.spawn(function()
+				local success, err = pcall(function()
+					fs.createDirectory(path.join(parent, `child{i}`), { makeParents = true })
+
+					-- LUAUFIX: pcall's type is wrong, and we can mitigate that by returning nil from this function
+					return nil
+				end)
+				if not success then
+					table.insert(errors, tostring(err))
+				end
+				done += 1
+			end)
+		end
+
+		local start = time.now()
+
+		while done < count and time.since(start) < 5 do
+			task.wait()
+		end
+
+		assert.eq(count, done)
+		assert.eq("", table.concat(errors, "\n"))
+		for i = 1, count do
+			assert.that(fs.exists(path.join(parent, `child{i}`)))
+		end
+
+		fs.removeDirectory(parent, { recursive = true })
+	end)
+
+	suite:case("createDirectoryMakeparentsUnderFile", function(assert)
+		local file = path.join(tmpdir, "notadirectory.txt")
+		fs.writeStringToFile(file, "")
+		local success, err = pcall(function()
+			fs.createDirectory(path.join(file, "child"), { makeParents = true })
+
+			-- LUAUFIX: pcall's type is wrong, and we can mitigate that by returning nil from this function
+			return nil
+		end)
+		assert.neq(success, true)
+		assert.neq(err, nil)
+
+		fs.remove(file)
 	end)
 
 	suite:case("createDirectoryMakeparentsFalse", function(assert)
