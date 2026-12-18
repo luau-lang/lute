@@ -132,6 +132,7 @@ NavigationStatus UserlandVfs::resetToPath(const std::string& path)
 
     currentSubtree = std::nullopt;
     vfsType = VFSType::Disk;
+    exportNavigation = std::nullopt;
 
     return fileVfs.resetToPath(path);
 }
@@ -143,6 +144,7 @@ NavigationStatus UserlandVfs::jumpToAlias(const std::string& path)
 
     currentSubtree = std::nullopt;
     vfsType = VFSType::Disk;
+    exportNavigation = std::nullopt;
 
     return fileVfs.jumpToAlias(path);
 }
@@ -163,7 +165,16 @@ NavigationStatus UserlandVfs::toAliasFallback(std::string_view aliasUnprefixed)
     for (const Identifier& identifier : availableDependencies)
     {
         if (identifier.name == aliasUnprefixed)
-            return jumpToDependencySubtree(identifier);
+        {
+            NavigationStatus status = jumpToDependencySubtree(identifier);
+            if (status == NavigationStatus::Success)
+            {
+                LUTE_ASSERT(currentSubtree);
+                Info info = currentSubtree->getInfo();
+                exportNavigation = ExportNavigation{std::move(info), ""};
+            }
+            return status;
+        }
     }
 
     return NavigationStatus::NotFound;
@@ -190,12 +201,38 @@ NavigationStatus UserlandVfs::jumpToDependencySubtree(const Identifier& dependen
 
     currentSubtree = std::move(*st);
     vfsType = VFSType::Subtree;
+    exportNavigation = std::nullopt;
 
     return NavigationStatus::Success;
 }
 
+std::optional<Subtree> UserlandVfs::getExportSubtree() const
+{
+    if (!exportNavigation || exportNavigation->publicPath.empty())
+        return std::nullopt;
+
+    const auto it = exportNavigation->info.exports.find(exportNavigation->publicPath);
+    if (it == exportNavigation->info.exports.end())
+        return std::nullopt;
+
+    return Subtree::create(exportNavigation->info, it->second);
+}
+
 NavigationStatus UserlandVfs::toParent()
 {
+    if (exportNavigation)
+    {
+        if (exportNavigation->publicPath.empty())
+            return NavigationStatus::NotFound;
+
+        size_t slash = exportNavigation->publicPath.find_last_of('/');
+        if (slash == std::string::npos)
+            exportNavigation->publicPath.clear();
+        else
+            exportNavigation->publicPath.resize(slash);
+        return NavigationStatus::Success;
+    }
+
     NavigationStatus status = NavigationStatus::NotFound;
     switch (vfsType)
     {
@@ -213,6 +250,28 @@ NavigationStatus UserlandVfs::toParent()
 
 NavigationStatus UserlandVfs::toChild(const std::string& name)
 {
+    if (exportNavigation)
+    {
+        std::string candidate = exportNavigation->publicPath.empty()
+            ? name
+            : exportNavigation->publicPath + "/" + name;
+        bool isExact = false;
+        bool isPrefix = false;
+        for (const auto& [publicName, _] : exportNavigation->info.exports)
+        {
+            if (publicName == candidate)
+                isExact = true;
+            else if (publicName.size() > candidate.size() && publicName.compare(0, candidate.size(), candidate) == 0 && publicName[candidate.size()] == '/')
+                isPrefix = true;
+        }
+
+        if (!isExact && !isPrefix)
+            return NavigationStatus::NotFound;
+
+        exportNavigation->publicPath = std::move(candidate);
+        return NavigationStatus::Success;
+    }
+
     NavigationStatus status = NavigationStatus::NotFound;
     switch (vfsType)
     {
@@ -229,6 +288,14 @@ NavigationStatus UserlandVfs::toChild(const std::string& name)
 
 ConfigStatus UserlandVfs::getConfigStatus() const
 {
+    if (exportNavigation)
+    {
+        if (std::optional<Subtree> subtree = getExportSubtree())
+            return subtree->getConfigStatus();
+        if (!exportNavigation->publicPath.empty())
+            return ConfigStatus::Absent;
+    }
+
     ConfigStatus status = ConfigStatus::Ambiguous;
     switch (vfsType)
     {
@@ -245,6 +312,12 @@ ConfigStatus UserlandVfs::getConfigStatus() const
 
 std::optional<std::string> UserlandVfs::getConfig() const
 {
+    if (exportNavigation)
+    {
+        if (std::optional<Subtree> subtree = getExportSubtree())
+            return subtree->getConfig();
+    }
+
     std::optional<std::string> config;
     switch (vfsType)
     {
@@ -261,6 +334,14 @@ std::optional<std::string> UserlandVfs::getConfig() const
 
 bool UserlandVfs::isModulePresent() const
 {
+    if (exportNavigation)
+    {
+        if (std::optional<Subtree> subtree = getExportSubtree())
+            return subtree->isModulePresent();
+        if (!exportNavigation->publicPath.empty())
+            return false;
+    }
+
     bool isPresent = false;
     switch (vfsType)
     {
@@ -282,6 +363,14 @@ std::optional<std::string> UserlandVfs::getContents(const std::string& path) con
 
 std::string UserlandVfs::getCurrentPath() const
 {
+    if (exportNavigation)
+    {
+        if (std::optional<Subtree> subtree = getExportSubtree())
+            return subtree->getCurrentPath();
+        if (!exportNavigation->publicPath.empty())
+            return "";
+    }
+
     std::string path;
     switch (vfsType)
     {

@@ -888,6 +888,7 @@ test.suite("DevDependencies", function(suite)
 			source = "testlib",
 			installPath = "testlib",
 			dependencies = {},
+			exports = {},
 		})
 	end)
 
@@ -930,6 +931,7 @@ test.suite("DevDependencies", function(suite)
 			source = "lib",
 			installPath = "lib",
 			dependencies = {},
+			exports = {},
 		})
 		assert.eq(lock.packages["libtest"], nil)
 		assert.eq(lock.dependencies.libtest, nil)
@@ -1032,6 +1034,7 @@ test.suite("DevDependencies", function(suite)
 			source = "shared",
 			installPath = "shared",
 			dependencies = {},
+			exports = {},
 		})
 		assert.eq(lock.packages["lib"].dependencies.shared, "shared")
 		assert.eq(lock.packages["testlib"].dependencies.shared, "shared")
@@ -1128,6 +1131,7 @@ test.suite("DevDependencies", function(suite)
 			source = "lib",
 			installPath = "lib",
 			dependencies = {},
+			exports = {},
 		})
 		assert.eq(lock.dependencies.testlib, nil)
 		assert.eq(lock.packages["testlib"], nil)

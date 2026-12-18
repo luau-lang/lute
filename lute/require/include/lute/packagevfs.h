@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -45,6 +46,8 @@ struct Info
 {
     std::string rootDirectory;
     std::vector<Identifier> dependencies;
+    // External alias navigation is restricted to these public redirects.
+    std::unordered_map<std::string, std::string> exports;
 };
 
 class Subtree
@@ -97,6 +100,7 @@ private:
 
     const Identifier* findOwningDependency(const std::string& path) const;
     NavigationStatus jumpToDependencySubtree(const Identifier& dependency, std::optional<std::string_view> absolutePath = std::nullopt);
+    std::optional<Subtree> getExportSubtree() const;
 
     enum class VFSType
     {
@@ -108,6 +112,13 @@ private:
 
     FileVfs fileVfs;
     std::optional<Subtree> currentSubtree = std::nullopt;
+
+    struct ExportNavigation
+    {
+        Info info;
+        std::string publicPath;
+    };
+    std::optional<ExportNavigation> exportNavigation = std::nullopt;
 
     std::vector<Identifier> directDependencies;
     DependencyMap allDependencies;
