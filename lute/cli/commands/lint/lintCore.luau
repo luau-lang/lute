@@ -56,22 +56,17 @@ end
 
 local function registerRule(
 	rule: types.LintRule,
-	config: internalTypes.ComposedConfig,
-	rootLocation: string,
-	rules: { types.LintRule },
 	ruleConfigs: internalTypes.RuleConfigurations,
-	ruleIgnores: internalTypes.RuleIgnores,
-	-- rules turned off by `config`, which an override can turn back on
+	rules: { types.LintRule },
+	definitions: internalTypes.RuleDefinitions,
+	-- rules turned off at the top level, which an override can turn back on
 	offRules: { [string]: types.LintRule }
 )
-	local ruleConfig: internalTypes.RuleConfig = if config.ruleconfigs ~= nil
-		then config.ruleconfigs[rule.name] or {}
-		else {}
-	ruleConfigs[rule.name] = ruleConfig
-	if const ignores = ruleConfig.ignores then
-		ruleIgnores[rule.name] = parseIgnores.parseIgnoreContents(rootLocation, ignores)
+	definitions[rule.name] = rule
+	if ruleConfigs[rule.name] == nil then
+		ruleConfigs[rule.name] = {}
 	end
-	if ruleConfig.off then
+	if ruleConfigs[rule.name].off then
 		if offRules[rule.name] == nil then
 			offRules[rule.name] = rule
 		end
@@ -81,59 +76,53 @@ local function registerRule(
 	table.insert(rules, rule)
 end
 
-local function loadLintRules(
-	path: string,
-	config: internalTypes.ComposedConfig,
-	rootLocation: string,
-	loadErrors: { string },
-	offRules: { [string]: types.LintRule }
-): ({ types.LintRule }, internalTypes.RuleConfigurations, internalTypes.RuleIgnores)
-	assert(fs.exists(path), `Lint rule at path '{path}' does not exist`)
-
-	local rules, ruleConfigs: internalTypes.RuleConfigurations, ruleIgnores = {}, {}, {}
-
-	local queue: { string } = { path }
-	while #queue > 0 do
-		local currentPath = table.remove(queue, 1)
-		assert(currentPath, "We should never pop from an empty queue")
-
-		if fs.metadata(currentPath).type == "dir" then
-			local currentPathObj = pathLib.parse(currentPath)
-			local initPath = pathLib.format(pathLib.join(currentPathObj, "init.luau"))
-			if fs.exists(initPath) then
-				if const rule = loadLintRule(initPath, loadErrors) then
-					registerRule(rule, config, rootLocation, rules, ruleConfigs, ruleIgnores, offRules)
-				end
-			else
-				local entries = fs.listDirectory(currentPath)
-				local childPaths = tableext.map(entries, function(entry)
-					return pathLib.format(pathLib.join(currentPathObj, entry.name))
-				end)
-				tableext.extend(queue, childPaths)
+-- Lists the rule files under `path` depth-first in sorted order, so rules load in the same order on every machine
+local function collectRuleFiles(path: string, ruleFiles: { string })
+	if fs.metadata(path).type == "dir" then
+		local initPath = pathLib.format(pathLib.join(path, "init.luau"))
+		if fs.exists(initPath) then
+			table.insert(ruleFiles, initPath)
+		else
+			local names: { string } = {}
+			for _, entry in fs.listDirectory(path) do
+				table.insert(names, entry.name)
 			end
-		elseif pathLib.extname(currentPath) == ".luau" then
-			if const rule = loadLintRule(currentPath, loadErrors) then
-				registerRule(rule, config, rootLocation, rules, ruleConfigs, ruleIgnores, offRules)
+			table.sort(names)
+			for _, name in names do
+				collectRuleFiles(pathLib.format(pathLib.join(path, name)), ruleFiles)
 			end
 		end
+	elseif pathLib.extname(path) == ".luau" then
+		table.insert(ruleFiles, path)
 	end
-
-	return rules, ruleConfigs, ruleIgnores
 end
 
-local function loadDefaultRules(
-	config: internalTypes.ComposedConfig,
-	rootLocation: string,
-	offRules: { [string]: types.LintRule }
-): ({ types.LintRule }, internalTypes.RuleConfigurations, internalTypes.RuleIgnores)
-	local rules, ruleConfigs, ruleIgnores = {}, {}, {}
-	for _, ruleName in DEFAULT_RULES do
-		local path = `./rules/{ruleName}`
-		local rule: types.LintRule = require(path) :: any -- Anycast to silence error from dynamic require
-		assert(lintRuleError(rule) == nil, `Invalid default lint rule: {path}`)
-		registerRule(rule, config, rootLocation, rules, ruleConfigs, ruleIgnores, offRules)
+-- Returns a loader for rulepaths entries and --rules. Each rule file loads once, so a file reached
+-- through two entries is the same rule rather than two rules with the same name.
+local function ruleLoader(loadErrors: { string }): internalTypes.RuleLoader
+	const loaded: { [string]: types.LintRule | false } = {}
+	return function(path: string): { { rule: types.LintRule, file: string } }
+		assert(fs.exists(path), `Lint rule at path '{path}' does not exist`)
+		const ruleFiles = {}
+		collectRuleFiles(pathLib.format(pathLib.resolve(path)), ruleFiles)
+		const rules = {}
+		for _, ruleFile in ruleFiles do
+			if loaded[ruleFile] == nil then
+				loaded[ruleFile] = loadLintRule(ruleFile, loadErrors) or false
+			end
+			if const rule = loaded[ruleFile] then
+				table.insert(rules, { rule = rule, file = ruleFile })
+			end
+		end
+		return rules
 	end
-	return rules, ruleConfigs, ruleIgnores
+end
+
+local function loadDefaultRule(ruleName: string): types.LintRule
+	local path = `./rules/{ruleName}`
+	local rule: types.LintRule = require(path) :: any -- Anycast to silence error from dynamic require
+	assert(lintRuleError(rule) == nil, `Invalid default lint rule: {path}`)
+	return rule
 end
 
 local function loadOffByDefaultRule(ruleName: string): types.LintRule?
@@ -195,9 +184,13 @@ end
 local lintCore = {}
 
 -- Loads the config at `configPath` and flattens everything it extends
-function lintCore.loadConfig(configPath: pathLib.Pathlike, VERBOSE: boolean): internalTypes.ComposedConfig
+function lintCore.loadConfig(
+	configPath: pathLib.Pathlike,
+	VERBOSE: boolean,
+	loadRules: internalTypes.RuleLoader
+): internalTypes.ComposedConfig
 	if not fs.exists(configPath) then
-		return compose.compose({}, "config", nil)
+		return compose.compose({}, "config", nil, loadRules)
 	end
 
 	const absolutePath = pathLib.format(pathLib.resolve(configPath))
@@ -210,7 +203,7 @@ function lintCore.loadConfig(configPath: pathLib.Pathlike, VERBOSE: boolean): in
 	end
 
 	const lintConfig = configUtils.extractConfig(loadedConfig, absolutePath)
-	return compose.compose(lintConfig, pathLib.basename(absolutePath) or "config", absolutePath)
+	return compose.compose(lintConfig, pathLib.basename(absolutePath) or "config", absolutePath, loadRules)
 end
 
 local function mergeIgnoreData(
@@ -327,8 +320,32 @@ function lintCore.mergeConfigs(
 	base: internalTypes.ResolvedFileConfig,
 	override: internalTypes.ResolvedOverride
 ): internalTypes.ResolvedFileConfig
-	-- deep clone base; merge base with override (we don't want to effect the base table)
-	local clonedBase: internalTypes.ResolvedFileConfig = tableext.deepClone(base :: any)
+	-- clone base so merging doesn't affect it; rules are compared by identity, so they're not deep cloned
+	local clonedBase: internalTypes.ResolvedFileConfig = {
+		globals = tableext.deepClone(base.globals),
+		ignoreData = if base.ignoreData ~= nil then tableext.deepClone(base.ignoreData) else nil,
+		ruleIgnores = tableext.deepClone(base.ruleIgnores),
+		ruleConfigs = tableext.deepClone(base.ruleConfigs),
+		rules = table.clone(base.rules),
+		definitions = table.clone(base.definitions),
+	}
+
+	-- An override's custom rule replaces the bundled rule with the same name for the override's files.
+	-- Custom rules can't share a name, so the replaced rule is always a bundled one.
+	for _, rule in override.rules do
+		const replaced = clonedBase.definitions[rule.name]
+		if replaced ~= rule then
+			if replaced ~= nil then
+				if const index = table.find(clonedBase.rules, replaced) then
+					table.remove(clonedBase.rules, index)
+				end
+			end
+			clonedBase.definitions[rule.name] = rule
+		end
+		if not table.find(clonedBase.rules, rule) then
+			table.insert(clonedBase.rules, rule)
+		end
+	end
 
 	tableext.combine<<string, unknown>>(clonedBase.globals, override.globals or {})
 	clonedBase.ignoreData = mergeIgnoreData(clonedBase.ignoreData, override.ignoreData)
@@ -344,13 +361,18 @@ function lintCore.mergeConfigs(
 			tableext.combine(baseRuleConfig :: any, overrideRuleConfig :: any)
 		end
 	end
-	tableext.extend(clonedBase.rules, override.rules)
+	for _, rule in override.rules do
+		if clonedBase.ruleConfigs[rule.name] == nil then
+			clonedBase.ruleConfigs[rule.name] = {}
+		end
+	end
 
 	return clonedBase
 end
 
 function lintCore.resolveFileConfig(
 	file: pathLib.Pathlike,
+	lintRules: { types.LintRule },
 	configData: internalTypes.GlobalRuleConfigData
 ): internalTypes.ResolvedFileConfig
 	-- a file paths final rule config is:
@@ -367,7 +389,8 @@ function lintCore.resolveFileConfig(
 		ignoreData = nil,
 		ruleIgnores = tableext.deepClone(configData.ruleIgnores),
 		ruleConfigs = tableext.deepClone(configData.ruleConfigs),
-		rules = {},
+		rules = table.clone(lintRules),
+		definitions = table.clone(configData.definitions),
 	}
 
 	local isDirectory = fs.type(file) == "dir"
@@ -401,7 +424,7 @@ function lintCore.lintFile(
 	if verbose then
 		print(`Reading input file '{inputFilePath}'`)
 	end
-	local resolvedConfig = lintCore.resolveFileConfig(pathLib.format(inputFilePath), configData)
+	local resolvedConfig = lintCore.resolveFileConfig(pathLib.format(inputFilePath), lintRules, configData)
 	if
 		resolvedConfig.ignoreData ~= nil
 		and parseIgnores.isIgnored(resolvedConfig.ignoreData, pathLib.format(inputFilePath), false)
@@ -409,9 +432,6 @@ function lintCore.lintFile(
 		return {}, false
 	end
 
-	local resolvedRules = table.clone(lintRules)
-	tableext.extend(resolvedRules, resolvedConfig.rules)
-	resolvedConfig.rules = resolvedRules
 	local fileContent = fs.readFileToString(inputFilePath)
 
 	local violations, failed =
@@ -459,6 +479,7 @@ function lintCore.initialize(
 	{ types.LintRule },
 	internalTypes.GlobalRuleConfigData,
 	parseIgnores.GitignoreData,
+	{ string },
 	{ string }
 )
 	if passedConfigVal and fs.type(passedConfigVal) ~= "file" then
@@ -473,24 +494,92 @@ function lintCore.initialize(
 		then pathLib.format(pathLib.resolve(pathLib.dirname(configPath)))
 		else pathLib.format(process.cwd())
 
-	const lintConfig = lintCore.loadConfig(configPath, VERBOSE)
+	local loadErrors: { string } = {}
+	const loadRules = ruleLoader(loadErrors)
+	const lintConfig = lintCore.loadConfig(configPath, VERBOSE, loadRules)
+	const warnings: { string } = {}
+
+	-- --rules takes precedence over the config: its rules replace any rule with the same name, in overrides too
+	if rulePath then
+		if VERBOSE then
+			print(`Loading lint rule(s) from '{rulePath}'`)
+		end
+		for _, loaded in loadRules(rulePath) do
+			compose.addFinalRule(lintConfig, loaded.rule, `{loaded.file} (--rules)`, warnings)
+		end
+	end
 
 	local lintRules: { types.LintRule } = {}
 	local ruleConfigurations: internalTypes.RuleConfigurations = {}
 	local ruleIgnoreData: internalTypes.RuleIgnores = {}
-	local loadErrors: { string } = {}
+	const definitions: internalTypes.RuleDefinitions = {}
 	const offRules: { [string]: types.LintRule } = {}
+
+	for ruleName, ruleConfig in lintConfig.ruleconfigs do
+		ruleConfigurations[ruleName] = ruleConfig
+		if const ignores = ruleConfig.ignores then
+			ruleIgnoreData[ruleName] = parseIgnores.parseIgnoreContents(rootLocation, ignores)
+		end
+	end
+
+	-- A custom rule with the same name as a bundled rule replaces it
+	if noDefaults then
+		if VERBOSE then
+			print("Default lint rules have been disabled.")
+		end
+	else
+		for _, ruleName in DEFAULT_RULES do
+			if const custom = lintConfig.ruleSources[ruleName] then
+				table.insert(warnings, `rule '{ruleName}' from {custom.source} replaces the bundled rule`)
+			else
+				registerRule(loadDefaultRule(ruleName), ruleConfigurations, lintRules, definitions, offRules)
+			end
+		end
+	end
+
+	for _, rule in lintConfig.rules do
+		registerRule(rule, ruleConfigurations, lintRules, definitions, offRules)
+	end
+	for ruleName, ruleConfig in lintConfig.ruleconfigs do
+		if ruleConfig.off == false and definitions[ruleName] == nil then
+			if const rule = loadOffByDefaultRule(ruleName) then
+				registerRule(rule, ruleConfigurations, lintRules, definitions, offRules)
+			end
+		end
+	end
 
 	local globalIgnores = if lintConfig.ignores ~= nil then lintConfig.ignores else {}
 	local globalIgnoreData = parseIgnores.parseIgnoreContents(rootLocation, globalIgnores)
 	local overrides: { FlatOverride } = {}
 	flattenOverrides(lintConfig.overrides or {}, {}, overrides)
-	-- parse overrides into list of: { paths: { Glob } } & LintConfigData
-	-- would like to do this more "type" safely
+
+	-- Overrides compose separately from the top level, so names are checked across all of them here:
+	-- a file can match several overrides, so two custom rules can't share a name anywhere in the config
+	const customSources = table.clone(lintConfig.ruleSources)
+	for _, entry in overrides do
+		for ruleName, declared in entry.override.ruleSources do
+			if const existing = customSources[ruleName] then
+				if existing.rule ~= declared.rule then
+					error(`rule '{ruleName}' is defined by both {existing.source} and {declared.source}`, 0)
+				end
+			else
+				customSources[ruleName] = declared
+				if definitions[ruleName] ~= nil then
+					table.insert(
+						warnings,
+						`rule '{ruleName}' from {declared.source} replaces the bundled rule in the files it applies to`
+					)
+				end
+			end
+		end
+	end
+
 	local resolvedOverrides: { internalTypes.ResolvedOverride } = {}
 	for _, entry in overrides do
 		local override = entry.override
-		local overrideRules, overrideRuleConfigs, overrideRuleIgnores = {}, {}, {}
+		local overrideRules = table.clone(override.rules)
+		local overrideRuleConfigs: internalTypes.RuleConfigurations = {}
+		local overrideRuleIgnores: internalTypes.RuleIgnores = {}
 		local overrideIgnoreData = if override.ignores ~= nil
 			then parseIgnores.parseIgnoreContents(rootLocation, override.ignores)
 			else nil
@@ -506,34 +595,21 @@ function lintCore.initialize(
 				end)
 			)
 		end
-		-- for each override rulepath
-		-- consolidate into single function for reusability; this is repeated elsewhere in file
-		for _, path in override.rulepaths or {} do
-			local resolvedPath = pathLib.resolve(rootLocation, path)
-			local loadedRules, loadedConfigs, loadedIgnoreData =
-				loadLintRules(pathLib.format(resolvedPath), lintConfig, rootLocation, loadErrors, offRules)
-			tableext.extend(overrideRules, loadedRules)
-			tableext.combine(overrideRuleConfigs, loadedConfigs)
-			tableext.combine(overrideRuleIgnores, loadedIgnoreData)
-		end
-		for _, rule in override.rules or {} do
-			registerRule(
-				rule,
-				lintConfig,
-				rootLocation,
-				overrideRules,
-				overrideRuleConfigs,
-				overrideRuleIgnores,
-				offRules
-			)
-		end
-		for ruleName, ruleConfig in override.ruleconfigs or {} do
+
+		for ruleName, ruleConfig in override.ruleconfigs do
 			overrideRuleConfigs[ruleName] = ruleConfig
-			if ruleConfig.ignores ~= nil then
-				overrideRuleIgnores[ruleName] = mergeIgnoreData(
-					overrideRuleIgnores[ruleName],
-					parseIgnores.parseIgnoreContents(rootLocation, ruleConfig.ignores)
-				)
+			if const ignores = ruleConfig.ignores then
+				overrideRuleIgnores[ruleName] = parseIgnores.parseIgnoreContents(rootLocation, ignores)
+			end
+			-- `off = false` turns back on a rule that's off at the top level, or a bundled rule that's off by default
+			if ruleConfig.off == false and override.ruleSources[ruleName] == nil then
+				const rule = if definitions[ruleName] ~= nil
+					then offRules[ruleName]
+					elseif customSources[ruleName] == nil then loadOffByDefaultRule(ruleName)
+					else nil
+				if rule ~= nil and not table.find(overrideRules, rule) then
+					table.insert(overrideRules, rule)
+				end
 			end
 		end
 
@@ -550,89 +626,15 @@ function lintCore.initialize(
 		table.insert(resolvedOverrides, resolvedOverride)
 	end
 
-	if noDefaults then
-		if VERBOSE then
-			print("Default lint rules have been disabled.")
-		end
-	else
-		-- add path for each default rule to lintRulePaths
-		lintRules, ruleConfigurations, ruleIgnoreData = loadDefaultRules(lintConfig, rootLocation, offRules)
-	end
-
-	if rulePath then
-		if VERBOSE then
-			print(`Loading lint rule(s) from '{rulePath}'`)
-		end
-
-		local customRules, customConfigs, customIgnores =
-			loadLintRules(rulePath, lintConfig, rootLocation, loadErrors, offRules)
-		tableext.extend(lintRules, customRules)
-		tableext.combine(ruleConfigurations, customConfigs)
-		tableext.combine(ruleIgnoreData, customIgnores)
-	end
-
-	-- load local rules from config rules path
-	local configuredRulePaths: { pathLib.Pathlike } = if lintConfig.rulepaths then lintConfig.rulepaths else {}
-	for _, path in configuredRulePaths do
-		local resolvedPath = pathLib.resolve(rootLocation, path)
-		local loadedRules, loadedConfigs, loadedIgnoreData =
-			loadLintRules(pathLib.format(resolvedPath), lintConfig, rootLocation, loadErrors, offRules)
-		tableext.extend(lintRules, loadedRules)
-		tableext.combine(ruleConfigurations, loadedConfigs)
-		tableext.combine(ruleIgnoreData, loadedIgnoreData)
-	end
-
-	-- rules given as values by the config and the configs it extends
-	const loadedRuleNames: { [string]: boolean } = {}
-	for _, rule in lintRules do
-		loadedRuleNames[rule.name] = true
-	end
-	for _, rule in lintConfig.rules or {} do
-		if loadedRuleNames[rule.name] then
-			error(
-				`rule '{rule.name}' is defined by both {lintConfig.ruleSources[rule.name].source} and a default, --rules or rulepaths rule`,
-				0
-			)
-		end
-		registerRule(rule, lintConfig, rootLocation, lintRules, ruleConfigurations, ruleIgnoreData, offRules)
-		loadedRuleNames[rule.name] = true
-	end
-	for ruleName, ruleConfig in lintConfig.ruleconfigs or {} do
-		if ruleConfig.off == false and not loadedRuleNames[ruleName] then
-			if const rule = loadOffByDefaultRule(ruleName) then
-				registerRule(rule, lintConfig, rootLocation, lintRules, ruleConfigurations, ruleIgnoreData, offRules)
-			end
-		end
-	end
-
-	-- an override setting `off = false` turns a rule that's off at the top level back on for its files
-	const activeRuleNames: { [string]: boolean } = {}
-	for _, rule in lintRules do
-		activeRuleNames[rule.name] = true
-	end
-	for index, entry in overrides do
-		const overrideRules = resolvedOverrides[index].rules
-		for ruleName, ruleConfig in entry.override.ruleconfigs do
-			if const rule = offRules[ruleName] or loadOffByDefaultRule(ruleName) then
-				if
-					ruleConfig.off == false
-					and not activeRuleNames[ruleName]
-					and not table.find(overrideRules, rule)
-				then
-					table.insert(overrideRules, rule)
-				end
-			end
-		end
-	end
-
 	local configContextData: internalTypes.GlobalRuleConfigData = {
 		globals = if lintConfig.globals ~= nil then lintConfig.globals else {},
 		ruleConfigs = ruleConfigurations,
 		ruleIgnores = ruleIgnoreData,
 		overrides = resolvedOverrides,
+		definitions = definitions,
 	}
 
-	return lintRules, configContextData, globalIgnoreData, loadErrors
+	return lintRules, configContextData, globalIgnoreData, loadErrors, warnings
 end
 
 return table.freeze(lintCore)

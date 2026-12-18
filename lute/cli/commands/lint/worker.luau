@@ -10,6 +10,7 @@ local configData: internalTypes.GlobalRuleConfigData = {
 	ruleIgnores = {},
 	globals = {},
 	overrides = {},
+	definitions = {},
 }
 
 local worker = {}

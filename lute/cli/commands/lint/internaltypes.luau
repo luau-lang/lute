@@ -34,6 +34,8 @@ export type LintConfigOverrides = { LintConfigOverride }
 export type ResolvedFileConfig = RuleConfigData & {
 	ignoreData: parseIgnores.GitignoreData?,
 	rules: { types.LintRule },
+	-- every rule that applies to the file by name, including rules that are off
+	definitions: RuleDefinitions,
 }
 
 export type ResolvedOverride = RuleConfigData & {
@@ -48,15 +50,18 @@ export type ResolvedOverride = RuleConfigData & {
 
 export type LintConfig = LintConfigData & { overrides: LintConfigOverrides? }
 
--- A config with everything it extends applied, so its list and table fields are always present
+-- Loads the rules at a rulepaths entry in a stable order, each with the file it was loaded from
+export type RuleLoader = (path: string) -> { { rule: types.LintRule, file: string } }
+
+-- A config with everything it extends applied, so its list and table fields are always present.
+-- Its rules include those loaded from its rulepaths.
 export type ComposedConfig = {
 	ignores: { string },
 	globals: types.GlobalsConfig,
-	rulepaths: { path.Pathlike },
 	ruleconfigs: { [string]: RuleConfig? },
 	rules: { types.LintRule },
 	overrides: { ComposedOverride },
-	-- Each rule in `rules` by name, with where it was declared, for duplicate-name errors
+	-- Each rule in `rules` by name, with where it was declared, to name both sides when one replaces another
 	ruleSources: { [string]: { rule: types.LintRule, source: string } },
 }
 
@@ -66,6 +71,8 @@ export type RuleConfigurations = { [string]: RuleConfig }
 
 export type RuleIgnores = { [string]: parseIgnores.GitignoreData }
 
+export type RuleDefinitions = { [string]: types.LintRule }
+
 export type RuleConfigData = {
 	globals: types.GlobalsConfig,
 	ruleConfigs: RuleConfigurations,
@@ -74,6 +81,8 @@ export type RuleConfigData = {
 
 export type GlobalRuleConfigData = RuleConfigData & {
 	overrides: { ResolvedOverride },
+	-- every top-level rule by name, including rules that are off
+	definitions: RuleDefinitions,
 }
 
 export type fix = {

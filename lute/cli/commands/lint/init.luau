@@ -139,11 +139,15 @@ local function main(...: string)
 		end
 	end
 
-	const initialized, lintRules, configContextData, ignoreData, loadErrors =
+	const initialized, lintRules, configContextData, ignoreData, loadErrors, warnings =
 		pcall(lintCore.initialize, passedConfigVal, noDefaultLints, rulesPath, VERBOSE)
 	if not initialized then
 		io.ewrite(`{lintRules}\n`)
 		process.exit(EXIT_LINT_FAILED)
+	end
+
+	for _, warning in warnings do
+		io.ewrite(`warning: {warning}\n`)
 	end
 
 	for _, loadError in loadErrors do
