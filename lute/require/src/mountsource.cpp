@@ -66,3 +66,21 @@ std::optional<MountIdentifier> parseMountIdentifier(std::string_view identifier)
 
     return result;
 }
+
+bool isInsideMountSource(const LoadedMountsFile& entry, std::string_view path)
+{
+    std::string normalizedPath = normalizePath(path);
+
+    for (const auto& [_, mount] : entry.file.mounts)
+    {
+        std::optional<std::string> source = resolveMountSource(entry, mount);
+        if (!source)
+            continue;
+
+        std::string root = getMountRoot(*source);
+        if (normalizedPath.rfind(root + "/", 0) == 0 || getMountRoot(normalizedPath) == root)
+            return true;
+    }
+
+    return false;
+}

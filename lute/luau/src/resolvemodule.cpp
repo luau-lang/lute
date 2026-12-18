@@ -5,6 +5,7 @@
 #include "lute/lutevfs.h"
 #include "lute/modulepath.h"
 #include "lute/stdlibvfs.h"
+#include "lute/userlandvfs.h"
 
 #include "Luau/FileUtils.h"
 #include "Luau/RequireNavigator.h"
@@ -119,7 +120,12 @@ std::optional<std::string> FileVfsContext::getConfig() const
 
 struct LuteTypeCheckVfs
 {
-    FileVfs fileVfs;
+    explicit LuteTypeCheckVfs(MountTable& mountTable)
+        : userlandVfs(mountTable)
+    {
+    }
+
+    UserlandVfs userlandVfs;
     StdLibVfs stdLibVfs;
     LuteVfs luteVfs;
     BatteriesVfs batteriesVfs;
@@ -137,7 +143,7 @@ struct LuteTypeCheckVfs
     {
         if (vfsType == VFSType::Disk)
         {
-            return fileVfs.jumpToAlias(path);
+            return userlandVfs.jumpToAlias(path);
         }
         return resetToPath(path);
     }
@@ -165,7 +171,7 @@ struct LuteTypeCheckVfs
             std::string diskPath = path;
             if (!diskPath.empty() && diskPath[0] == '@')
                 diskPath = diskPath.substr(1);
-            return fileVfs.resetToPath(diskPath);
+            return userlandVfs.resetToPath(diskPath);
         }
     }
 
@@ -174,7 +180,7 @@ struct LuteTypeCheckVfs
         switch (vfsType)
         {
         case VFSType::Disk:
-            return fileVfs.toParent();
+            return userlandVfs.toParent();
         case VFSType::Std:
             return stdLibVfs.toParent();
         case VFSType::Lute:
@@ -190,7 +196,7 @@ struct LuteTypeCheckVfs
         switch (vfsType)
         {
         case VFSType::Disk:
-            return fileVfs.toChild(component);
+            return userlandVfs.toChild(component);
         case VFSType::Std:
             return stdLibVfs.toChild(component);
         case VFSType::Lute:
@@ -206,7 +212,7 @@ struct LuteTypeCheckVfs
         switch (vfsType)
         {
         case VFSType::Disk:
-            return fileVfs.getAbsoluteFilePath();
+            return userlandVfs.getCacheKey();
         case VFSType::Std:
             return stdLibVfs.getIdentifier();
         case VFSType::Lute:
@@ -232,7 +238,7 @@ struct LuteTypeCheckVfs
         case VFSType::Batteries:
             return batteriesVfs.getContents(identifier);
         default:
-            return readFile(identifier);
+            return userlandVfs.getContents(userlandVfs.getAbsoluteFilePath());
         }
     }
 };
@@ -240,8 +246,9 @@ struct LuteTypeCheckVfs
 class LuteTypeCheckContext : public Luau::Require::NavigationContext
 {
 public:
-    LuteTypeCheckContext(std::string requirerChunkname)
-        : requirerChunkname(std::move(requirerChunkname))
+    LuteTypeCheckContext(MountTable& mountTable, std::string requirerChunkname)
+        : vfs(mountTable)
+        , requirerChunkname(std::move(requirerChunkname))
     {
     }
 
@@ -267,28 +274,25 @@ public:
 
     NavigateResult toAliasOverride(const std::string& aliasUnprefixed) override
     {
-        if (aliasUnprefixed == "std")
-        {
-            vfs.vfsType = LuteTypeCheckVfs::VFSType::Std;
-            return convert(vfs.stdLibVfs.resetToPath("@std"));
-        }
-        else if (aliasUnprefixed == "lute")
-        {
-            vfs.vfsType = LuteTypeCheckVfs::VFSType::Lute;
-            return convert(vfs.luteVfs.resetToPath("@lute"));
-        }
-        else if (aliasUnprefixed == "batteries" && vfs.vfsType != LuteTypeCheckVfs::VFSType::Disk)
-        {
-            vfs.vfsType = LuteTypeCheckVfs::VFSType::Batteries;
-            return convert(vfs.batteriesVfs.resetToPath("@batteries"));
-        }
-        return NC::NavigateResult::NotFound;
+        return toBuiltin(aliasUnprefixed, "@" + aliasUnprefixed);
+    }
+
+    NavigateResult toAliasFallback(const std::string& aliasUnprefixed) override
+    {
+        if (vfs.vfsType != LuteTypeCheckVfs::VFSType::Disk)
+            return NC::NavigateResult::NotFound;
+
+        AliasFallbackResult result = vfs.userlandVfs.toAliasFallback(aliasUnprefixed);
+        if (result.builtin)
+            return toBuiltin(result.builtin->alias, result.builtin->path);
+
+        return convert(result.status);
     }
 
     ConfigStatus getConfigStatus() const override
     {
         if (vfs.vfsType == LuteTypeCheckVfs::VFSType::Disk)
-            return convert(vfs.fileVfs.getConfigStatus());
+            return convert(vfs.userlandVfs.getConfigStatus());
         return NC::ConfigStatus::Absent;
     }
 
@@ -300,8 +304,33 @@ public:
     std::optional<std::string> getConfig() const override
     {
         if (vfs.vfsType == LuteTypeCheckVfs::VFSType::Disk)
-            return vfs.fileVfs.getConfig();
+            return vfs.userlandVfs.getConfig();
         return std::nullopt;
+    }
+
+    // Enters the builtin library named by `alias`, or returns NotFound if the current requirer can't use it.
+    NavigateResult toBuiltin(std::string_view alias, std::string_view path)
+    {
+        if (alias == "std")
+        {
+            vfs.vfsType = LuteTypeCheckVfs::VFSType::Std;
+            return convert(vfs.stdLibVfs.resetToPath(std::string(path)));
+        }
+
+        if (alias == "lute")
+        {
+            vfs.vfsType = LuteTypeCheckVfs::VFSType::Lute;
+            return convert(vfs.luteVfs.resetToPath(std::string(path)));
+        }
+
+        // @batteries is internal, so disk modules can't use it.
+        if (alias == "batteries" && vfs.vfsType != LuteTypeCheckVfs::VFSType::Disk)
+        {
+            vfs.vfsType = LuteTypeCheckVfs::VFSType::Batteries;
+            return convert(vfs.batteriesVfs.resetToPath(std::string(path)));
+        }
+
+        return NC::NavigateResult::NotFound;
     }
 
     LuteTypeCheckVfs vfs;
@@ -348,7 +377,7 @@ std::optional<std::string> resolveModule(std::string requirePath, std::string re
     return absolutePath;
 }
 
-std::optional<ResolvedModule> resolveForTypeCheck(std::string requirePath, std::string requirerChunkname, std::string* error)
+std::optional<ResolvedModule> resolveForTypeCheck(MountTable& mountTable, std::string requirePath, std::string requirerChunkname, std::string* error)
 {
     if (requirerChunkname.empty() || requirerChunkname[0] != '@')
     {
@@ -357,7 +386,7 @@ std::optional<ResolvedModule> resolveForTypeCheck(std::string requirePath, std::
         return std::nullopt;
     }
 
-    LuteTypeCheckContext context{requirerChunkname};
+    LuteTypeCheckContext context{mountTable, requirerChunkname};
     ErrorCapturer errorCapturer{};
 
     Luau::Require::Navigator navigator{context, errorCapturer};

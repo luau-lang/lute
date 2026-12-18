@@ -99,8 +99,7 @@ named `mounts`. When `.config.luau` and `.mounts.json` define the same alias,
 
 A module inside a mount shows up in stack traces as `(1) MySQL-1/src/init.luau`.
 The number identifies the `.mounts.json` that declared the mount, and is assigned
-in the order Lute reads them during a run. `lute test` snapshots replace it with
-`(<MOUNT>)`.
+in the order Lute reads them during a run.
 
 ## Errors
 
@@ -109,7 +108,6 @@ broken entry raises an error when a require navigates into it. If the whole
 file fails to parse, aliases from it fail, but relative requires still work.
 
 `lute run` doesn't report problems in `.mounts.json` until a require reaches
-them.
+them. Run `lute check` to see every problem in each `.mounts.json` it reads.
 
-`lute check`, `lute compile` and `@std/luau.resolveModule` don't support mounts
-yet.
+`lute compile` and `@std/luau.resolveModule` don't support mounts yet.

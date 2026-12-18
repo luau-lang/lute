@@ -1,8 +1,11 @@
 #include "lute/tc.h"
 
 #include "lute/configresolver.h"
+#include "lute/mountsource.h"
+#include "lute/mounttable.h"
 #include "lute/result.h"
 #include "lute/tcmoduleresolver.h"
+#include "lute/userlandvfs.h"
 
 #include "Luau/BuiltinDefinitions.h"
 #include "Luau/Error.h"
@@ -85,7 +88,17 @@ static std::string getExtension(const std::string& path)
     return path.substr(dot);
 }
 
-std::vector<std::string> processSourceFiles(const std::vector<std::string>& sourceFilesInput)
+static bool isMountSourceFile(MountTable& mountTable, std::string_view path)
+{
+    UserlandVfs vfs{mountTable};
+    if (vfs.resetToPath(std::string(path)) != NavigationStatus::Success)
+        return false;
+
+    const LoadedMountsFile* entry = vfs.getMountsFile();
+    return entry && isInsideMountSource(*entry, vfs.getAbsoluteFilePath());
+}
+
+std::vector<std::string> processSourceFiles(MountTable& mountTable, const std::vector<std::string>& sourceFilesInput)
 {
     std::vector<std::string> files;
 
@@ -101,7 +114,7 @@ std::vector<std::string> processSourceFiles(const std::vector<std::string>& sour
                 {
                     std::string ext = getExtension(name);
 
-                    if (ext == ".lua" || ext == ".luau")
+                    if ((ext == ".lua" || ext == ".luau") && !isMountSourceFile(mountTable, name))
                         files.push_back(name);
                 }
             );
@@ -379,7 +392,8 @@ int typecheck(
     std::optional<unsigned int> threadCount
 )
 {
-    std::vector<std::string> sourceFiles = processSourceFiles(sourceFilesInput);
+    MountTable mountTable{RuntimeSharedState::get()};
+    std::vector<std::string> sourceFiles = processSourceFiles(mountTable, sourceFilesInput);
 
     if (sourceFiles.empty())
     {
@@ -392,8 +406,8 @@ int typecheck(
 
     Luau::FrontendOptions frontendOptions;
 
-    Luau::LuteTypeCheckModuleResolver fileResolver{reporter};
-    Luau::LuteConfigResolver configResolver(mode);
+    Luau::LuteTypeCheckModuleResolver fileResolver{reporter, mountTable};
+    Luau::LuteConfigResolver configResolver(mode, mountTable);
     Luau::Frontend frontend(Luau::SolverMode::New, &fileResolver, &configResolver, frontendOptions);
 
     Luau::registerBuiltinGlobals(frontend, frontend.globals);

@@ -1,0 +1,8 @@
+{
+    "mounts": {
+        "Lib": { "source": "./lib" }
+    },
+    "aliases": {
+        "Lib": "@mounts/Lib"
+    }
+}

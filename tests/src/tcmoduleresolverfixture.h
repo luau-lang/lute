@@ -15,6 +15,7 @@ class TCModuleResolverFixture : public LuteFixture
 public:
     TCModuleResolverFixture();
 
+    MountTable mountTable{RuntimeSharedState::get()};
     Luau::LuteTypeCheckModuleResolver resolver;
     Luau::ModuleInfo context;
     Luau::TypeCheckLimits limits;

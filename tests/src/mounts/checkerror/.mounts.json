@@ -1,0 +1,9 @@
+{
+    "mounts": {
+        "Lib": { "source": "../check/store/lib", "aliases": { "Dep": "@mounts/Dep" } },
+        "Dep": { "source": "../check/store/dep" }
+    },
+    "aliases": {
+        "Lib": "@mounts/Lib"
+    }
+}
