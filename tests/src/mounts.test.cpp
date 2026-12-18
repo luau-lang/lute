@@ -1,6 +1,7 @@
 #include "lute/climain.h"
 #include "lute/mountsource.h"
 #include "lute/mounttable.h"
+#include "lute/staticrequires.h"
 #include "lute/tc.h"
 #include "lute/userlandvfs.h"
 
@@ -53,6 +54,7 @@ TEST_CASE_FIXTURE(LuteFixture, "mounts_runtime_scenarios")
              "missingSource",
              "configAboveMountsFileIsHidden",
              "childVm",
+             "resolveModule",
          })
     {
         CAPTURE(scenario);
@@ -105,6 +107,12 @@ TEST_CASE_FIXTURE(LuteFixture, "mounts_typecheck")
     CHECK_EQ(typecheck({getMountsFixture("check")}, getReporter()), 0);
     CHECK_EQ(typecheck({getMountsFixture("malformed/main.luau")}, getReporter()), 1);
     CHECK_EQ(typecheck({getMountsFixture("broken/main.luau")}, getReporter()), 1);
+}
+
+TEST_CASE_FIXTURE(LuteFixture, "mounts_compile_is_not_supported")
+{
+    StaticRequireTracer tracer{getReporter()};
+    CHECK_FALSE(tracer.trace(getMountsFixture("check/main.luau")));
 }
 
 TEST_CASE("mounts_resolve_sources_against_the_mounts_file")

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lute/mounttable.h"
 #include "lute/reporter.h"
 
 #include "Luau/DenseHash.h"
@@ -15,7 +16,7 @@ public:
 
     // Trace dependencies starting from an entry point file
     // entryPoint: absolute path to entry point file
-    void trace(const std::string& entryPoint);
+    bool trace(const std::string& entryPoint);
 
     // Get discovered files as pairs of (bundlePath, absolutePath)
     // bundlePath is the absolute path with the lowest common prefix stripped
@@ -46,6 +47,7 @@ private:
     Luau::DenseHashMap<std::string, std::vector<std::string>> requireGraph; // Absolute paths
     Luau::DenseHashMap<std::string, std::string> luauConfigFiles;           // LCR-relative path -> content
     std::string lowestCommonRoot;
+    MountTable mountTable{RuntimeSharedState::get()};
 
     // Extract all require() paths from source code
     std::vector<std::string> extractRequires(const std::string& source);

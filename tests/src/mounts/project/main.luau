@@ -1,3 +1,6 @@
+local luau = require("@std/luau")
+local path = require("@std/path")
+
 local args = { ... }
 
 local function fails(message: string, ok: boolean, result: any)
@@ -102,6 +105,11 @@ end
 
 function scenarios.childVm()
 	assert(require("@Database").spawnWorker().hash() == "openssl3")
+end
+
+function scenarios.resolveModule()
+	local resolved = path.format(luau.resolveModule("@OpenSSL/hash", require("@Database").name))
+	assert(string.find(resolved, "store/OpenSSL-3.1.0/lib/hash.luau", 1, true), resolved)
 end
 
 local scenario = scenarios[args[2]]
