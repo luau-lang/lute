@@ -149,4 +149,41 @@ test.suite("LuteTaskSuite", function(suite)
 		assert.eq(status, "suspended")
 		coroutine.close(thread)
 	end)
+
+	suite:case("taskDeferClosedThreadWithArgsStaysDead", function(assert)
+		local co = coroutine.create(function()
+			coroutine.yield()
+		end)
+		coroutine.resume(co)
+		coroutine.close(co)
+
+		task.defer(co, "value")
+
+		assert.eq(coroutine.status(co), "dead")
+	end)
+
+	suite:case("taskDelayClosedThreadWithArgsStaysDead", function(assert)
+		local co = coroutine.create(function()
+			coroutine.yield()
+		end)
+		coroutine.resume(co)
+		coroutine.close(co)
+
+		task.delay(0.01, co, "value")
+
+		assert.eq(coroutine.status(co), "dead")
+		task.wait(0.05)
+	end)
+
+	suite:case("taskSpawnClosedThreadWithArgsErrors", function(assert)
+		local co = coroutine.create(function()
+			coroutine.yield()
+		end)
+		coroutine.resume(co)
+		coroutine.close(co)
+
+		assert.throws(function()
+			task.spawn(co, "value")
+		end)
+	end)
 end)

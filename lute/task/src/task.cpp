@@ -120,6 +120,13 @@ struct LuaThread
             lua_pushvalue(parent, 1);
             lua_remove(parent, 1);
             toPush--;
+
+            // Luau reports a dead thread with values on its stack as suspended, so a dead thread gets no arguments.
+            if (lua_costatus(parent, child) == LUA_COFIN)
+            {
+                toPush = 0;
+                numResumeArgs = 0;
+            }
         }
         else
         {
@@ -266,6 +273,10 @@ int lua_delay(lua_State* L)
     {
         passedLuaState = lua_tothread(L, 1);
         lua_remove(L, 1);
+
+        // Luau reports a dead thread with values on its stack as suspended, so a dead thread gets no arguments.
+        if (lua_costatus(L, passedLuaState) == LUA_COFIN)
+            lua_settop(L, 0);
     }
     else
     {
