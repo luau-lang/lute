@@ -48,4 +48,24 @@ test.suite("LuteCliCompile", function(suite)
 		fs.remove(compilerPath)
 		fs.remove(compileePath)
 	end)
+
+	suite:case("fflags", function(check)
+		local entryPath = path.join(tmpDir, "fflags.luau")
+		fs.writeStringToFile(entryPath, COMPILEE_CONTENTS)
+		local outputPath = path.join(tmpDir, "fflags")
+
+		local result = process.run({
+			path.format(lutePath),
+			"compile",
+			"--fflags=NotARealFlag",
+			path.format(entryPath),
+			"--output",
+			path.format(outputPath),
+		})
+		check.eq(result.exitcode, 0)
+		check.strContains(result.stderr, "unrecognized flag 'NotARealFlag'")
+
+		fs.remove(entryPath)
+		fs.remove(outputPath)
+	end)
 end)

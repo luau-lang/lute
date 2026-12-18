@@ -42,4 +42,6 @@ Sets the desired filename for the profile trace dump;
 
 Sets the frequency at which the profiler will sample the callstack.
 
+### `--fflags=<flags>`
 
+Comma-separated list of Luau flags to enable or disable, such as `--fflags=LuauFlag1=true,LuauFlag2=false`.
