@@ -104,6 +104,10 @@ function scenarios.childVm()
 	assert(require("@Database").spawnWorker().hash() == "openssl3")
 end
 
+function scenarios.mountsFileCannotBeRequired()
+	fails('could not resolve child component ".mounts"', pcall(require, "./.mounts"))
+end
+
 local scenario = scenarios[args[2]]
 assert(scenario, `unknown scenario {args[2]}`)
 scenario()

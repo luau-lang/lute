@@ -206,7 +206,7 @@ NavigationStatus ModulePath::toParent()
 
 NavigationStatus ModulePath::toChild(const std::string& name)
 {
-    if (name == ".config")
+    if (name == ".config" || name == ".mounts")
         return NavigationStatus::NotFound;
 
     if (modulePath.empty())

@@ -1,15 +1,47 @@
 #include "lute/mountsfile.h"
 
-#include "lute/json.h"
-
+#include "Luau/Common.h"
 #include "Luau/Config.h"
+#include "Luau/LuauConfig.h"
 
+#include "lua.h"
+#include "lualib.h"
+
+#include <algorithm>
+#include <chrono>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
-using Lute::JsonMember;
-using Lute::JsonValue;
+struct StringTableEntry
+{
+    const std::string* key;
+    const Luau::ConfigValue* value;
+};
+
+struct MountsConfigTimer
+{
+    std::chrono::steady_clock::time_point startTime;
+    std::optional<std::chrono::steady_clock::duration> timeoutDuration;
+
+    void start(int timeoutMs)
+    {
+        startTime = std::chrono::steady_clock::now();
+        if (timeoutMs < 0)
+            timeoutDuration = std::nullopt;
+        else
+            timeoutDuration = std::chrono::milliseconds(timeoutMs);
+    }
+
+    bool isFinished() const
+    {
+        if (!timeoutDuration)
+            return false;
+        return (std::chrono::steady_clock::now() - startTime) >= *timeoutDuration;
+    }
+};
 
 std::string toLower(std::string_view str)
 {
@@ -22,58 +54,68 @@ std::string toLower(std::string_view str)
     return result;
 }
 
-static void addError(MountsFile& file, std::string_view contents, size_t offset, std::string message)
+static std::vector<StringTableEntry> getSortedStringEntries(const Luau::ConfigTable& table, bool* hasNonStringKey = nullptr)
 {
-    size_t line = 1;
-    size_t column = 1;
-    for (size_t i = 0; i < offset && i < contents.size(); i++)
+    std::vector<StringTableEntry> entries;
+    for (const auto& [k, v] : table)
     {
-        if (contents[i] == '\n')
-        {
-            line++;
-            column = 1;
-        }
-        else
-        {
-            column++;
-        }
+        if (const std::string* key = k.get_if<std::string>())
+            entries.push_back({key, &v});
+        else if (hasNonStringKey)
+            *hasNonStringKey = true;
     }
-    file.errors.emplace_back(line, column, std::move(message));
+
+    std::sort(
+        entries.begin(),
+        entries.end(),
+        [](const StringTableEntry& a, const StringTableEntry& b)
+        {
+            return *a.key < *b.key;
+        }
+    );
+    return entries;
 }
 
-static void readAliases(MountsFile& file, std::string_view contents, const JsonValue& value, MountsAliasMap& aliases)
+static void readAliases(MountsFile& file, const Luau::ConfigTable& table, MountsAliasMap& aliases)
 {
-    for (const JsonMember& member : value.object)
+    bool hasNonStringKey = false;
+    std::vector<StringTableEntry> entries = getSortedStringEntries(table, &hasNonStringKey);
+    if (hasNonStringKey)
+        file.errors.emplace_back("alias keys must be strings");
+
+    for (const StringTableEntry& entry : entries)
     {
-        std::string name = toLower(member.key);
+        const std::string& key = *entry.key;
+        std::string name = toLower(key);
 
         if (name == "mounts")
         {
-            addError(file, contents, member.offset, "alias 'mounts' is reserved");
+            file.errors.emplace_back("alias 'mounts' is reserved");
             continue;
         }
 
-        if (!Luau::isValidAlias(member.key))
+        if (!Luau::isValidAlias(key))
         {
-            addError(file, contents, member.offset, "invalid alias '" + member.key + "'");
+            file.errors.emplace_back("invalid alias '" + key + "'");
             continue;
         }
 
         if (aliases.contains(name))
         {
-            addError(file, contents, member.offset, "duplicate alias '" + member.key + "'");
+            file.errors.emplace_back("duplicate alias '" + key + "'");
             aliases[name] = std::nullopt;
             continue;
         }
 
-        if (member.value.kind != JsonValue::Kind::String)
+        const std::string* value = entry.value->get_if<std::string>();
+        if (!value)
         {
-            addError(file, contents, member.value.offset, "alias '" + member.key + "' must be a string");
+            file.errors.emplace_back("alias '" + key + "' must be a string");
             aliases[name] = std::nullopt;
             continue;
         }
 
-        aliases[name] = member.value.string;
+        aliases[name] = *value;
     }
 }
 
@@ -111,129 +153,174 @@ static std::optional<std::string> findReferenceError(const MountsFile& file, con
     return std::nullopt;
 }
 
-static void checkAliasReferences(MountsFile& file, std::string_view contents, const JsonValue& value, MountsAliasMap& aliases)
+static void checkAliasReferences(MountsFile& file, const Luau::ConfigTable& table, MountsAliasMap& aliases)
 {
-    for (const JsonMember& member : value.object)
+    for (const StringTableEntry& entry : getSortedStringEntries(table))
     {
-        std::optional<std::string>* aliasValue = aliases.find(toLower(member.key));
-        if (!aliasValue || !*aliasValue || member.value.kind != JsonValue::Kind::String)
+        std::optional<std::string>* aliasValue = aliases.find(toLower(*entry.key));
+        if (!aliasValue || !*aliasValue || !entry.value->get_if<std::string>())
             continue;
 
         if (std::optional<std::string> error = findReferenceError(file, aliases, **aliasValue))
         {
-            addError(file, contents, member.value.offset, "alias '" + member.key + "' " + *error);
+            file.errors.emplace_back("alias '" + *entry.key + "' " + *error);
             *aliasValue = std::nullopt;
         }
     }
 }
 
-static Mount readMount(MountsFile& file, std::string_view contents, const JsonMember& member)
+static Mount readMount(MountsFile& file, const std::string& key, const Luau::ConfigValue& value)
 {
     Mount mount;
-    mount.key = member.key;
+    mount.key = key;
 
-    if (member.value.kind != JsonValue::Kind::Object)
+    const Luau::ConfigTable* table = value.get_if<Luau::ConfigTable>();
+    if (!table)
     {
-        addError(file, contents, member.value.offset, "mount '" + member.key + "' must be an object");
+        file.errors.emplace_back("mount '" + key + "' must be a table");
         return mount;
     }
 
-    const JsonValue* source = member.value.find("source");
-    if (!source || source->kind != JsonValue::Kind::String)
-        addError(file, contents, source ? source->offset : member.value.offset, "mount '" + member.key + "' must have a string 'source'");
+    const Luau::ConfigValue* sourceValue = table->find("source");
+    const std::string* source = sourceValue ? sourceValue->get_if<std::string>() : nullptr;
+    if (!source)
+        file.errors.emplace_back("mount '" + key + "' must have a string 'source'");
     else
-        mount.source = source->string;
+        mount.source = *source;
 
-    const JsonValue* aliases = member.value.find("aliases");
-    if (!aliases)
+    const Luau::ConfigValue* aliasesValue = table->find("aliases");
+    if (!aliasesValue)
         return mount;
 
-    if (aliases->kind != JsonValue::Kind::Object)
+    const Luau::ConfigTable* aliases = aliasesValue->get_if<Luau::ConfigTable>();
+    if (!aliases)
     {
-        addError(file, contents, aliases->offset, "'aliases' of mount '" + member.key + "' must be an object");
+        file.errors.emplace_back("'aliases' of mount '" + key + "' must be a table");
         mount.source = std::nullopt;
         return mount;
     }
 
-    readAliases(file, contents, *aliases, mount.aliases);
+    readAliases(file, *aliases, mount.aliases);
     return mount;
 }
 
-static void readMounts(MountsFile& file, std::string_view contents, const JsonValue& value)
+static void readMounts(MountsFile& file, const Luau::ConfigTable& table)
 {
-    for (const JsonMember& member : value.object)
-    {
-        std::string key = toLower(member.key);
+    bool hasNonStringKey = false;
+    std::vector<StringTableEntry> entries = getSortedStringEntries(table, &hasNonStringKey);
+    if (hasNonStringKey)
+        file.errors.emplace_back("mount keys must be strings");
 
-        if (!Luau::isValidAlias(member.key))
+    for (const StringTableEntry& entry : entries)
+    {
+        const std::string& rawKey = *entry.key;
+        std::string key = toLower(rawKey);
+
+        if (!Luau::isValidAlias(rawKey))
         {
-            addError(file, contents, member.offset, "invalid mount key '" + member.key + "'");
+            file.errors.emplace_back("invalid mount key '" + rawKey + "'");
             continue;
         }
 
         if (Mount* existing = file.mounts.find(key))
         {
-            addError(file, contents, member.offset, "duplicate mount key '" + member.key + "'");
+            file.errors.emplace_back("duplicate mount key '" + rawKey + "'");
             existing->source = std::nullopt;
             continue;
         }
 
-        file.mounts[key] = readMount(file, contents, member);
+        file.mounts[key] = readMount(file, rawKey, *entry.value);
     }
 
     Luau::DenseHashSet<std::string> checked;
-    for (const JsonMember& member : value.object)
+    for (const StringTableEntry& entry : entries)
     {
-        std::string key = toLower(member.key);
+        std::string key = toLower(*entry.key);
         Mount* mount = file.mounts.find(key);
         if (!mount || checked.contains(key))
             continue;
 
         checked.insert(key);
-        if (const JsonValue* aliases = member.value.find("aliases"); aliases && aliases->kind == JsonValue::Kind::Object)
-            checkAliasReferences(file, contents, *aliases, mount->aliases);
+        if (const Luau::ConfigTable* mountTable = entry.value->get_if<Luau::ConfigTable>())
+        {
+            if (const Luau::ConfigValue* aliasesValue = mountTable->find("aliases"))
+            {
+                if (const Luau::ConfigTable* aliases = aliasesValue->get_if<Luau::ConfigTable>())
+                    checkAliasReferences(file, *aliases, mount->aliases);
+            }
+        }
     }
 }
 
-MountsFile parseMountsFile(std::string_view contents)
+MountsFile parseMountsFile(std::string_view contents, int timeoutMs)
 {
     MountsFile file;
 
-    Lute::Result<JsonValue, Lute::JsonError> parsed = Lute::parseJson(contents);
-    if (!parsed.ok())
+    MountsConfigTimer timer;
+    Luau::InterruptCallbacks callbacks;
+    callbacks.initCallback = [&timer, timeoutMs](lua_State* L)
     {
-        addError(file, contents, parsed.error().offset, parsed.error().message);
+        timer.start(timeoutMs);
+        lua_setthreaddata(L, &timer);
+    };
+    callbacks.interruptCallback = [](lua_State* L, int gc)
+    {
+        if (gc >= 0)
+            return;
+
+        MountsConfigTimer* timer = static_cast<MountsConfigTimer*>(lua_getthreaddata(lua_mainthread(L)));
+        LUAU_ASSERT(timer);
+        if (timer->isFinished())
+            luaL_errorL(L, "configuration execution timed out");
+    };
+
+    std::string extractError;
+    std::optional<Luau::ConfigTable> parsed = Luau::extractConfig(std::string(contents), callbacks, &extractError);
+    if (!parsed)
+    {
+        file.errors.push_back(std::move(extractError));
         return file;
     }
 
-    const JsonValue& root = parsed.value();
-    if (root.kind != JsonValue::Kind::Object)
+    const Luau::ConfigTable& root = *parsed;
+    for (const auto& [k, _] : root)
     {
-        addError(file, contents, root.offset, "expected an object");
-        return file;
+        if (!k.get_if<std::string>())
+        {
+            file.errors.emplace_back("configuration keys must be strings");
+            return file;
+        }
     }
 
-    const JsonValue* mounts = root.find("mounts");
-    if (mounts && mounts->kind != JsonValue::Kind::Object)
+    const Luau::ConfigTable* mounts = nullptr;
+    if (const Luau::ConfigValue* mountsValue = root.find("mounts"))
     {
-        addError(file, contents, mounts->offset, "'mounts' must be an object");
-        return file;
+        mounts = mountsValue->get_if<Luau::ConfigTable>();
+        if (!mounts)
+        {
+            file.errors.emplace_back("'mounts' must be a table");
+            return file;
+        }
     }
 
-    const JsonValue* aliases = root.find("aliases");
-    if (aliases && aliases->kind != JsonValue::Kind::Object)
+    const Luau::ConfigTable* aliases = nullptr;
+    if (const Luau::ConfigValue* aliasesValue = root.find("aliases"))
     {
-        addError(file, contents, aliases->offset, "'aliases' must be an object");
-        return file;
+        aliases = aliasesValue->get_if<Luau::ConfigTable>();
+        if (!aliases)
+        {
+            file.errors.emplace_back("'aliases' must be a table");
+            return file;
+        }
     }
 
     if (mounts)
-        readMounts(file, contents, *mounts);
+        readMounts(file, *mounts);
 
     if (aliases)
     {
-        readAliases(file, contents, *aliases, file.aliases);
-        checkAliasReferences(file, contents, *aliases, file.aliases);
+        readAliases(file, *aliases, file.aliases);
+        checkAliasReferences(file, *aliases, file.aliases);
     }
 
     return file;

@@ -1,5 +1,4 @@
--- Each entry in .mounts.json is malformed in exactly one way. The comments
--- live here because the mounts file is JSON, which has no comments.
+-- Each entry in .mounts.luau is malformed in exactly one way.
 
 local function fails(alias: string)
 	local ok, err = pcall(require, alias)
