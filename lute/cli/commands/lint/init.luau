@@ -22,7 +22,9 @@ local EXIT_LINT_FAILED = 2
 
 local function printHelp(args: cli.Parser)
 	print(args:usage("lute lint"))
-	print("\nLint the specified Luau file using the specified lint rules or using the default rules.\n")
+	print(
+		"\nLint the specified Luau files using the default rules, plus any rules given with --rules or in the lint config.\n"
+	)
 	print(args:help())
 	print([[
 
@@ -92,7 +94,7 @@ local function main(...: string)
 		{ help = "Write lint violation or JSON output to the specified file instead of stdout", aliases = { "o" } }
 	)
 	args:add("rules", "option", {
-		help = "Path to a single lint rule or a folder containing lint rules. If a folder is provided, any subfolders containing init.luau files will be treated as modules exporting lint rules, while all other .luau files will be treated as individual lint rules. If unspecified, the default lint rules are used",
+		help = "Path to a single lint rule or a folder containing lint rules. If a folder is provided, any subfolders containing init.luau files will be treated as modules exporting lint rules, while all other .luau files will be treated as individual lint rules. These rules run alongside the default rules, unless --no-default-lints is passed.",
 		aliases = { "r" },
 	})
 	args:add(
