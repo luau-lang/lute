@@ -82,6 +82,16 @@ TEST_CASE_FIXTURE(LuteFixture, "mounts_allowed_targets_limit_requires_from_outsi
     CHECK_EQ(runMountsFixture(*this, "access/main.luau"), 0);
 }
 
+TEST_CASE_FIXTURE(LuteFixture, "mounts_luau_file_works_like_the_json_file")
+{
+    CHECK_EQ(runMountsFixture(*this, "luau/main.luau"), 0);
+}
+
+TEST_CASE_FIXTURE(LuteFixture, "mounts_folder_with_both_files_is_broken")
+{
+    CHECK_EQ(runMountsFixture(*this, "both/main.luau"), 0);
+}
+
 TEST_CASE_FIXTURE(LuteFixture, "mounts_discovery_follows_config_discovery")
 {
     CHECK_EQ(runMountsFixture(*this, "initcase/init.luau"), 0);
@@ -114,6 +124,9 @@ TEST_CASE_FIXTURE(LuteFixture, "mounts_typecheck")
     CHECK_EQ(typecheck({getMountsFixture("broken/main.luau")}, getReporter()), 1);
     CHECK_EQ(typecheck({getMountsFixture("access/checkallowed.luau")}, getReporter()), 0);
     CHECK_EQ(typecheck({getMountsFixture("access/checkblocked.luau")}, getReporter()), 1);
+    CHECK_EQ(typecheck({getMountsFixture("luau/main.luau")}, getReporter()), 0);
+    CHECK_EQ(typecheck({getMountsFixture("luauerror/main.luau")}, getReporter()), 1);
+    CHECK_EQ(typecheck({getMountsFixture("both/main.luau")}, getReporter()), 1);
 }
 
 TEST_CASE_FIXTURE(LuteFixture, "mounts_compile_is_not_supported")

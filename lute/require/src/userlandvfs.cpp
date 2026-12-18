@@ -44,9 +44,12 @@ static const LoadedMountsFile* findGoverningMountsFile(MountTable& mounts, std::
     std::optional<std::string> directory = getParentPath(modulePath->getPotentialConfigPath(kMountsFileName));
     while (directory)
     {
-        std::string candidate = joinPaths(*directory, kMountsFileName);
-        if (Lute::isFile(candidate))
-            return &mounts.load(candidate);
+        for (const char* name : {kMountsFileName, kMountsLuauFileName})
+        {
+            std::string candidate = joinPaths(*directory, name);
+            if (Lute::isFile(candidate))
+                return &mounts.load(candidate);
+        }
 
         directory = getParentPath(*directory);
     }

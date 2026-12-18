@@ -8,6 +8,7 @@
 #include "lute/userlandvfs.h"
 
 #include "Luau/BuiltinDefinitions.h"
+#include "Luau/ConfigResolver.h"
 #include "Luau/Error.h"
 #include "Luau/FileUtils.h"
 #include "Luau/Frontend.h"
@@ -385,6 +386,70 @@ private:
     Luau::VecDeque<std::function<void()>> tasks;
 };
 
+// The schema of .mounts.luau, which matches .mounts.json. Lute's own checks still catch what a type can't say,
+// such as allowedTargets syntax and keys that differ only in case.
+//
+// The type checker doesn't yet check a table literal inside an optional field, so a nested typo such as `sorce` is
+// only caught by Lute's own checks. Making the fields required would catch it, but would also reject valid files
+// that build an optional field in a helper.
+static constexpr const char* kMountsLuauPrelude = "type MountAliases = { [string]: string } "
+                                                  "type Mount = { source: string, aliases: MountAliases?, allowedTargets: { string }? } "
+                                                  "type MountsFile = { mounts: { [string]: Mount }?, aliases: MountAliases? } "
+                                                  "local function mountsFile(): MountsFile ";
+
+struct MountsLuauFileResolver : Luau::FileResolver
+{
+    std::string name;
+    std::string source;
+
+    std::optional<Luau::SourceCode> readSource(const Luau::ModuleName& requested) override
+    {
+        if (requested != name)
+            return std::nullopt;
+
+        return Luau::SourceCode{source, Luau::SourceCode::Module};
+    }
+};
+
+// Type checks the table a .mounts.luau file returns, without the file needing an annotation. The file's code becomes
+// the body of a function whose return type is the mounts schema. The prelude shares the file's first line, so every
+// line number stays the same.
+static int checkMountsLuauTypes(const std::string& path, LuteReporter& reporter)
+{
+    std::optional<std::string> contents = readFile(path);
+    if (!contents)
+        return 0;
+
+    MountsLuauFileResolver fileResolver;
+    fileResolver.name = path;
+    fileResolver.source = std::string(kMountsLuauPrelude) + *contents + "\nend\nreturn mountsFile()\n";
+
+    Luau::NullConfigResolver configResolver;
+    configResolver.defaultConfig.mode = Luau::Mode::Strict;
+
+    Luau::Frontend frontend(Luau::SolverMode::New, &fileResolver, &configResolver, Luau::FrontendOptions{});
+    Luau::registerBuiltinGlobals(frontend, frontend.globals);
+    Luau::freeze(frontend.globals.globalTypes);
+
+    Luau::CheckResult result = frontend.check(path);
+    unsigned int preludeLength = unsigned(std::char_traits<char>::length(kMountsLuauPrelude));
+    int failures = 0;
+    for (Luau::TypeError error : result.errors)
+    {
+
+        for (Luau::Position* position : {&error.location.begin, &error.location.end})
+        {
+            if (position->line == 0)
+                position->column = position->column >= preludeLength ? position->column - preludeLength : 0;
+        }
+
+        reportError(frontend, error, reporter);
+        failures++;
+    }
+
+    return failures;
+}
+
 int typecheck(
     const std::vector<std::string>& sourceFilesInput,
     LuteReporter& reporter,
@@ -456,6 +521,14 @@ int typecheck(
 
     for (const Luau::ModuleName& name : checkedModules)
         failed += !reportModuleResult(frontend, name, reporter);
+
+    for (const LoadedMountsFile* entry : mountTable.loadedFiles())
+    {
+        // A folder with both files is already an error, so its .mounts.luau isn't checked.
+        bool isLuau = entry->path == joinPaths(entry->directory, kMountsLuauFileName);
+        if (isLuau && !isFile(joinPaths(entry->directory, kMountsFileName)))
+            failed += checkMountsLuauTypes(entry->path, reporter);
+    }
 
     if (!configResolver.configErrors.empty())
     {

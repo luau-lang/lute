@@ -50,4 +50,7 @@ struct MountsFile
 };
 
 MountsFile parseMountsFile(std::string_view contents);
+// Runs a .mounts.luau script in the same sandbox as .config.luau, and reads the table it returns with the same
+// schema as .mounts.json. The table has no source positions, so errors point at the start of the file.
+MountsFile parseMountsLuau(std::string_view contents);
 std::string toLower(std::string_view str);

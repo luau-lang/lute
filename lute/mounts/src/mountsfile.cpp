@@ -3,13 +3,19 @@
 #include "lute/json.h"
 
 #include "Luau/Config.h"
+#include "Luau/LuauConfig.h"
 
+#include <algorithm>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <string_view>
 
 using Lute::JsonMember;
 using Lute::JsonValue;
+
+// Values converted from a .mounts.luau table carry this offset, because a returned table has no source positions.
+static constexpr size_t kNoOffset = size_t(-1);
 
 std::string toLower(std::string_view str)
 {
@@ -26,6 +32,12 @@ static void addError(MountsFile& file, std::string_view contents, size_t offset,
 {
     size_t line = 1;
     size_t column = 1;
+    if (offset == kNoOffset)
+    {
+        file.errors.emplace_back(line, column, std::move(message));
+        return;
+    }
+
     for (size_t i = 0; i < offset && i < contents.size(); i++)
     {
         if (contents[i] == '\n')
@@ -156,7 +168,9 @@ static bool isValidAllowedTarget(std::string_view target)
 
 static bool readAllowedTargets(MountsFile& file, std::string_view contents, const JsonMember& member, const JsonValue& value, Mount& mount)
 {
-    if (value.kind != JsonValue::Kind::Array)
+    // An empty Luau table can't say whether it is an array or an object, so it counts as either.
+    bool emptyLuauTable = value.offset == kNoOffset && value.kind == JsonValue::Kind::Object && value.object.empty();
+    if (value.kind != JsonValue::Kind::Array && !emptyLuauTable)
     {
         addError(file, contents, value.offset, "'allowedTargets' of mount '" + member.key + "' must be an array");
         return false;
@@ -263,6 +277,38 @@ static void readMounts(MountsFile& file, std::string_view contents, const JsonVa
     }
 }
 
+static void readRoot(MountsFile& file, std::string_view contents, const JsonValue& root)
+{
+    if (root.kind != JsonValue::Kind::Object)
+    {
+        addError(file, contents, root.offset, "expected an object");
+        return;
+    }
+
+    const JsonValue* mounts = root.find("mounts");
+    if (mounts && mounts->kind != JsonValue::Kind::Object)
+    {
+        addError(file, contents, mounts->offset, "'mounts' must be an object");
+        return;
+    }
+
+    const JsonValue* aliases = root.find("aliases");
+    if (aliases && aliases->kind != JsonValue::Kind::Object)
+    {
+        addError(file, contents, aliases->offset, "'aliases' must be an object");
+        return;
+    }
+
+    if (mounts)
+        readMounts(file, contents, *mounts);
+
+    if (aliases)
+    {
+        readAliases(file, contents, *aliases, file.aliases);
+        checkAliasReferences(file, contents, *aliases, file.aliases);
+    }
+}
+
 MountsFile parseMountsFile(std::string_view contents)
 {
     MountsFile file;
@@ -274,35 +320,98 @@ MountsFile parseMountsFile(std::string_view contents)
         return file;
     }
 
-    const JsonValue& root = parsed.value();
-    if (root.kind != JsonValue::Kind::Object)
+    readRoot(file, contents, parsed.value());
+    return file;
+}
+
+static std::optional<size_t> toArrayIndex(const Luau::ConfigTableKey& key)
+{
+    const double* number = key.get_if<double>();
+    if (!number || *number < 1 || std::floor(*number) != *number)
+        return std::nullopt;
+
+    return size_t(*number);
+}
+
+// Turns a table returned by a .mounts.luau script into the JSON value the same file would hold as .mounts.json.
+// A table whose keys are exactly 1 to n is an array. Any other table is an object, and its keys that aren't
+// strings become strings, so they fail later with the same errors as bad JSON keys.
+static JsonValue toJsonValue(const Luau::ConfigValue& value)
+{
+    JsonValue result;
+    result.offset = kNoOffset;
+
+    if (const std::string* str = value.get_if<std::string>())
     {
-        addError(file, contents, root.offset, "expected an object");
+        result.kind = JsonValue::Kind::String;
+        result.string = *str;
+    }
+    else if (const double* number = value.get_if<double>())
+    {
+        result.kind = JsonValue::Kind::Number;
+        result.number = *number;
+    }
+    else if (const bool* boolean = value.get_if<bool>())
+    {
+        result.kind = JsonValue::Kind::Boolean;
+        result.boolean = *boolean;
+    }
+    else if (const Luau::ConfigTable* table = value.get_if<Luau::ConfigTable>())
+    {
+        bool isArray = table->size() > 0;
+        for (const auto& [key, _] : *table)
+        {
+            std::optional<size_t> index = toArrayIndex(key);
+            if (!index || *index > table->size())
+                isArray = false;
+        }
+
+        if (isArray)
+        {
+            result.kind = JsonValue::Kind::Array;
+            result.array.resize(table->size());
+            for (const auto& [key, element] : *table)
+                result.array[*toArrayIndex(key) - 1] = toJsonValue(element);
+        }
+        else
+        {
+            result.kind = JsonValue::Kind::Object;
+            for (const auto& [key, element] : *table)
+            {
+                JsonMember member;
+                member.key = key.toString();
+                member.offset = kNoOffset;
+                member.value = toJsonValue(element);
+                result.object.push_back(std::move(member));
+            }
+
+            // Table iteration order is arbitrary, so sort the keys to report errors in a stable order.
+            std::sort(
+                result.object.begin(),
+                result.object.end(),
+                [](const JsonMember& a, const JsonMember& b)
+                {
+                    return a.key < b.key;
+                }
+            );
+        }
+    }
+
+    return result;
+}
+
+MountsFile parseMountsLuau(std::string_view contents)
+{
+    MountsFile file;
+
+    std::string error;
+    std::optional<Luau::ConfigTable> table = Luau::extractConfig(std::string(contents), Luau::InterruptCallbacks{}, &error);
+    if (!table)
+    {
+        file.errors.emplace_back(1, 1, error);
         return file;
     }
 
-    const JsonValue* mounts = root.find("mounts");
-    if (mounts && mounts->kind != JsonValue::Kind::Object)
-    {
-        addError(file, contents, mounts->offset, "'mounts' must be an object");
-        return file;
-    }
-
-    const JsonValue* aliases = root.find("aliases");
-    if (aliases && aliases->kind != JsonValue::Kind::Object)
-    {
-        addError(file, contents, aliases->offset, "'aliases' must be an object");
-        return file;
-    }
-
-    if (mounts)
-        readMounts(file, contents, *mounts);
-
-    if (aliases)
-    {
-        readAliases(file, contents, *aliases, file.aliases);
-        checkAliasReferences(file, contents, *aliases, file.aliases);
-    }
-
+    readRoot(file, contents, toJsonValue(Luau::ConfigValue{std::move(*table)}));
     return file;
 }
