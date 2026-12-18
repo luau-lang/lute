@@ -69,6 +69,24 @@ TEST_CASE("mountsfile_enforces_sandbox_restrictions")
     CHECK_EQ(timedOut.errors[0], "configuration execution timed out");
     CHECK(timedOut.mounts.empty());
     CHECK(timedOut.aliases.empty());
+
+    MountsFile coroutineTimedOut = parseMountsFile(
+        R"(
+        local co = coroutine.create(function()
+            while true do end
+        end)
+        local ok, err = coroutine.resume(co)
+        if not ok then
+            error(err)
+        end
+        return {}
+    )",
+        10
+    );
+    REQUIRE_EQ(coroutineTimedOut.errors.size(), 1);
+    CHECK(coroutineTimedOut.errors[0].find("configuration execution timed out") != std::string::npos);
+    CHECK(coroutineTimedOut.mounts.empty());
+    CHECK(coroutineTimedOut.aliases.empty());
 }
 
 TEST_CASE("mountsfile_accepts_any_config_values_and_ignores_unknown_fields")

@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 struct StringTableEntry
@@ -264,7 +265,10 @@ MountsFile parseMountsFile(std::string_view contents, int timeoutMs)
     };
     callbacks.interruptCallback = [](lua_State* L, int gc)
     {
-        MountsConfigTimer* timer = static_cast<MountsConfigTimer*>(lua_getthreaddata(L));
+        if (gc >= 0)
+            return;
+
+        MountsConfigTimer* timer = static_cast<MountsConfigTimer*>(lua_getthreaddata(lua_mainthread(L)));
         LUAU_ASSERT(timer);
         if (timer->isFinished())
             luaL_errorL(L, "configuration execution timed out");
