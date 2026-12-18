@@ -186,11 +186,8 @@ static void pushConfigTable(lua_State* L, const Luau::ConfigTable& table)
     }
 }
 
-int extractConfig_luau(lua_State* L)
+std::optional<Luau::ConfigTable> extractConfig(const std::string& source, std::string* error)
 {
-    size_t sourceSize;
-    const char* source = luaL_checklstring(L, 1, &sourceSize);
-
     ConfigTimer timer;
     Luau::InterruptCallbacks callbacks;
     callbacks.initCallback = [&timer](lua_State* configL)
@@ -209,8 +206,16 @@ int extractConfig_luau(lua_State* L)
             luaL_errorL(configL, "configuration execution timed out");
     };
 
+    return Luau::extractConfig(source, callbacks, error);
+}
+
+int extractConfig_luau(lua_State* L)
+{
+    size_t sourceSize;
+    const char* source = luaL_checklstring(L, 1, &sourceSize);
+
     std::string extractError;
-    std::optional<Luau::ConfigTable> configTable = Luau::extractConfig(std::string(source, sourceSize), callbacks, &extractError);
+    std::optional<Luau::ConfigTable> configTable = extractConfig(std::string(source, sourceSize), &extractError);
     if (!configTable)
         luaL_errorL(L, "%s", extractError.c_str());
 

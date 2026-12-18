@@ -96,6 +96,63 @@ test.suite("LutePkgInstall", function(suite)
 		assert.that(fs.exists(path.join(workingDirectory, "pkg.lock.luau")))
 	end)
 
+	local lockfileCommands: { [string]: { string } } = {
+		install = { "install" },
+		lockedInstall = { "install", "--locked" },
+		run = { "run", "entry.luau" },
+	}
+	for name, args in lockfileCommands do
+		suite:case(`{name}SandboxesLockfileLoading`, function(assert)
+			writeConfig(workingDirectory, "root", "")
+			fs.writeStringToFile(path.join(workingDirectory, "entry.luau"), 'print("entry ran")')
+			local lockPath = path.join(workingDirectory, "pkg.lock.luau")
+			local markerPath = path.join(workingDirectory, "lockfile-marker")
+			local command = { lutePath, "pkg", table.unpack(args) }
+			local options: process.ProcessRunOptions = { cwd = path.format(workingDirectory) }
+			local validLockfile = [[return {
+	version = 5,
+	dependencies = {},
+	packages = {},
+}]]
+			fs.writeStringToFile(lockPath, validLockfile)
+			local success = process.run(command, options)
+			assert.eq(success.exitcode, 0, success.stderr)
+
+			local invalidLockfiles = {
+				string.format(
+					'local fs = require("@std/fs")\nfs.writeStringToFile(%q, "ran")\n%s',
+					path.format(markerPath),
+					validLockfile
+				),
+				"return { version = 5, dependencies = {}, packages = {}, extra = function() end }",
+				'return "not a table"',
+				validLockfile .. ", {}",
+			}
+			for _, invalid in invalidLockfiles do
+				fs.writeStringToFile(lockPath, invalid)
+				local result = process.run(command, options)
+				assert.eq(result.exitcode, 1)
+				assert.strContains(result.stderr, "Invalid lockfile")
+				assert.strContains(result.stderr, "pkg.lock.luau")
+				assert.that(not fs.exists(markerPath))
+				assert.strNotContains(result.stdout, "entry ran")
+				assert.eq(fs.readFileToString(lockPath), invalid)
+			end
+		end)
+	end
+
+	suite:case("runTimesOutOnInfiniteLoopLockfile", function(assert)
+		writeConfig(workingDirectory, "root", "")
+		fs.writeStringToFile(path.join(workingDirectory, "entry.luau"), 'print("entry ran")')
+		fs.writeStringToFile(path.join(workingDirectory, "pkg.lock.luau"), "while true do end")
+
+		local result = process.run({ lutePath, "pkg", "run", "entry.luau" }, { cwd = path.format(workingDirectory) })
+		assert.eq(result.exitcode, 1)
+		assert.strContains(result.stderr, "Invalid lockfile")
+		assert.strContains(result.stderr, "configuration execution timed out")
+		assert.strNotContains(result.stdout, "entry ran")
+	end)
+
 	suite:case("installsSinglePathDependency", function(assert)
 		local libDir = path.join(workingDirectory, "lib")
 		fs.createDirectory(libDir)
