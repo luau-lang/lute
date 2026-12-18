@@ -4,6 +4,7 @@
 
 #include "Luau/FileUtils.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -27,14 +28,37 @@ const LoadedMountsFile& MountTable::load(std::string_view mountsFilePath)
     entry->path = path;
     entry->directory = getParentPath(path).value_or("");
 
-    if (std::optional<std::string> contents = readFile(path))
-        entry->file = parseMountsFile(*contents);
+    // A folder with both files is broken, so neither one can quietly win.
+    std::string jsonPath = joinPaths(entry->directory, kMountsFileName);
+    std::string luauPath = joinPaths(entry->directory, kMountsLuauFileName);
+    bool isLuau = path == luauPath;
+    if (isFile(jsonPath) && isFile(luauPath))
+        entry->file.errors.emplace_back(1, 1, std::string("both ") + kMountsFileName + " and " + kMountsLuauFileName + " exist");
+    else if (std::optional<std::string> contents = readFile(path))
+        entry->file = isLuau ? parseMountsLuau(*contents) : parseMountsFile(*contents);
     else
         entry->file.errors.emplace_back(1, 1, "could not read file");
 
     filesByPath[path] = entry;
     filesById[entry->id] = entry;
     return *entry;
+}
+
+std::vector<const LoadedMountsFile*> MountTable::loadedFiles() const
+{
+    std::vector<const LoadedMountsFile*> files;
+    for (const auto& [_, entry] : filesById)
+        files.push_back(entry.get());
+
+    std::sort(
+        files.begin(),
+        files.end(),
+        [](const LoadedMountsFile* a, const LoadedMountsFile* b)
+        {
+            return a->id < b->id;
+        }
+    );
+    return files;
 }
 
 const LoadedMountsFile* MountTable::findById(size_t id) const

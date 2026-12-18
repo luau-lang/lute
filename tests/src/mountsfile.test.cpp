@@ -240,3 +240,61 @@ TEST_CASE("mountsfile_allows_dots_inside_allowed_target_segments")
     MountsFile file = parseMountsFile(R"({ "mounts": { "Lib": { "source": "./lib", "allowedTargets": [".hidden", "v1.2/api", "a.luaux"] } } })");
     CHECK(file.errors.empty());
 }
+
+TEST_CASE("mountsfile_reads_luau_with_the_json_schema")
+{
+    MountsFile file = parseMountsLuau(R"(
+        -- Comments and helpers are allowed.
+        local function mount(source: string)
+            return { source = source, allowedTargets = { "a/b", "c" } }
+        end
+
+        return {
+            mounts = { Lib = mount("./store/lib"), Closed = { source = "./store/lib", allowedTargets = {} } },
+            aliases = { Lib = "@mounts/Lib" },
+        }
+    )");
+
+    CHECK(file.errors.empty());
+
+    const Mount* lib = file.mounts.find("lib");
+    REQUIRE(lib);
+    CHECK_EQ(lib->source, "./store/lib");
+    REQUIRE(lib->allowedTargets);
+    CHECK(lib->allowedTargets->targets.contains("a/b"));
+    CHECK(lib->allowedTargets->targets.contains("c"));
+    CHECK(lib->allowedTargets->passable.contains("a"));
+
+    const Mount* closed = file.mounts.find("closed");
+    REQUIRE(closed);
+    REQUIRE(closed->allowedTargets);
+    CHECK_EQ(closed->allowedTargets->targets.size(), 0);
+
+    CHECK_EQ(*file.aliases.find("lib"), "@mounts/Lib");
+}
+
+TEST_CASE("mountsfile_reports_luau_values_json_cant_hold")
+{
+    // A function can't be converted, so the whole file is broken, the same as a JSON syntax error.
+    CHECK_EQ(parseMountsLuau("return { mounts = { Lib = { source = function() end } } }").errors.size(), 1);
+
+    // A table with keys other than 1 to n is an object, so it fails where an array is expected.
+    MountsFile mixed = parseMountsLuau(R"(return { mounts = { Lib = { source = "./lib", allowedTargets = { "a", x = "b" } } } })");
+    REQUIRE_EQ(mixed.errors.size(), 1);
+    CHECK_EQ(mixed.errors[0].message, "'allowedTargets' of mount 'Lib' must be an array");
+    CHECK_FALSE(mixed.mounts.find("lib")->source);
+
+    // A numeric key in "mounts" becomes the key "1", which is a valid name, but its value is not a mount.
+    CHECK_EQ(parseMountsLuau(R"(return { mounts = { "./lib" } })").errors.size(), 1);
+}
+
+TEST_CASE("mountsfile_treats_luau_runtime_errors_as_a_broken_file")
+{
+    MountsFile file = parseMountsLuau("error('nope')");
+    REQUIRE_EQ(file.errors.size(), 1);
+    CHECK_EQ(file.errors[0].line, 1);
+    CHECK(file.mounts.empty());
+
+    CHECK_EQ(parseMountsLuau("return 5").errors.size(), 1);
+    CHECK_EQ(parseMountsLuau("return require('x')").errors.size(), 1);
+}

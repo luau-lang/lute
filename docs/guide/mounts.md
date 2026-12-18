@@ -44,11 +44,41 @@ version of `OpenSSL`. Both `MySQL` mounts read from one folder:
 | `src/foo.luau` in `MySQL-2` | `require("../assets/certs")` | `assets/certs` in `MySQL-2` |
 | `MySQL-1` | `require("@ServiceA")` | an error, because top-level aliases aren't visible inside mounts |
 
+## Writing mounts in Luau
+
+A `.mounts.luau` file can replace `.mounts.json`. It returns the same table,
+with the same fields, so it can use comments and local helpers:
+
+```luau
+-- Both services read MySQL from the same folder.
+local function mysql(openssl: string)
+    return { source = "./store/MySQL-8.0.0", aliases = { OpenSSL = `@mounts/{openssl}/lib` } }
+end
+
+return {
+    mounts = {
+        ["MySQL-1"] = mysql("OpenSSL-3"),
+        ["MySQL-2"] = mysql("OpenSSL-1"),
+        ["OpenSSL-3"] = { source = "./store/OpenSSL-3.1.0" },
+        ["OpenSSL-1"] = { source = "./store/OpenSSL-1.1.1" },
+    },
+    aliases = { Database = "@mounts/MySQL-1/src" },
+}
+```
+
+The script runs in the same sandbox as `.config.luau`, so it can't require
+modules, read files, or see anything about the machine. It always returns the
+same table. Tools edit `.mounts.json` and never write `.mounts.luau`.
+
+Everything else in this guide applies to both files. A folder that holds both
+`.mounts.json` and `.mounts.luau` is an error.
+
 ## Finding `.mounts.json`
 
 Each module looks for `.mounts.json` the same way it looks for `.config.luau`,
 starting from the folder that contains it and walking up. Lute uses the first
-`.mounts.json` it finds. A `.mounts.json` inside a mount is ignored.
+`.mounts.json` or `.mounts.luau` it finds. If that folder holds both, Lute stops
+there and treats the folder as broken. A mounts file inside a mount is ignored.
 
 A project usually has one `.mounts.json` at its root. Modules in different
 projects can still require each other, and each one uses the `.mounts.json`
@@ -146,5 +176,10 @@ file fails to parse, aliases from it fail, but relative requires still work.
 
 `lute run` doesn't report problems in `.mounts.json` until a require reaches
 them. Run `lute check` to see every problem in each `.mounts.json` it reads.
+
+A `.mounts.luau` that fails to run is broken in the same way as a
+`.mounts.json` that fails to parse. Its table has no source positions, so Lute
+reports problems in it at the start of the file. `lute check` also type checks
+the returned table, and reports type errors at their line.
 
 `lute compile` doesn't support mounts yet, and fails when a require uses one.
