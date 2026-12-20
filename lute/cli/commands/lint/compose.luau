@@ -120,8 +120,9 @@ local composeOverride: ComposeOverride
 -- files that also match its paths
 function composeOverride(override: unknown, trail: { string }, file: string?, state: State): ComposedOverride
 	const composed = newComposed()
-	-- Overrides compose independently of the top-level layers
-	const overrideState: State = { applied = {}, visiting = {}, loaded = state.loaded }
+	-- Overrides compose independently of the top-level layers, but an override that
+	-- extends a config it's nested in is still a cycle
+	const overrideState: State = { applied = {}, visiting = state.visiting, loaded = state.loaded }
 	applyLayer(override, trail, file, composed, overrideState, true)
 	return {
 		-- validation requires paths in an override
