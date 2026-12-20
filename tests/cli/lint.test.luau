@@ -477,6 +477,40 @@ end
 		})
 	end)
 
+	-- The fix replaces both statements, so a comment between their first and last tokens would be deleted. A comment
+	-- before the first statement or after the second stays where it is.
+	suite:case("almostSwappedAutoFixKeepsComments", function(assert)
+		lintTestHelper(assert, {
+			content = [=[
+a = b -- note
+b = a
+
+c = d
+--[[ mid ]] d = c
+
+-- before
+e = f
+f = e -- after
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.almost_swapped,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.almost_swapped, count = 2 },
+			},
+			expectedAutofixContents = [=[
+a = b -- note
+b = a
+
+c = d
+--[[ mid ]] d = c
+
+-- before
+e, f = f, e -- after
+]=],
+		})
+	end)
+
 	suite:case("luteLintCustomRulesDir", function(assert)
 		-- Setup
 		fs.createDirectory(rulesDir)
@@ -1747,6 +1781,53 @@ until 5 == 5
 		})
 	end)
 
+	-- Replacing the group drops the trivia of its parentheses, so a group holding a comment keeps its parentheses. A
+	-- comment after the closing parenthesis is outside the group and stays.
+	suite:case("parenthesizedConditionsAutoFixKeepsComments", function(assert)
+		lintTestHelper(assert, {
+			content = [=[
+if ( -- why
+	x) then
+	print(1)
+elseif (y --[[ note ]]) then
+	print(2)
+end
+
+while (--[[ wait ]] z) do
+	print(3)
+end
+
+if (w) -- after
+then
+	print(4)
+end
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.parenthesized_conditions,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.parenthesized_conditions, count = 3 },
+			},
+			expectedAutofixContents = [=[
+if ( -- why
+	x) then
+	print(1)
+elseif (y --[[ note ]]) then
+	print(2)
+end
+
+while (--[[ wait ]] z) do
+	print(3)
+end
+
+if w -- after
+then
+	print(4)
+end
+]=],
+		})
+	end)
+
 	suite:case("reportViolationsRemainingAfterAutoFix", function(assert)
 		lintTestHelper(assert, {
 			content = [[
@@ -1861,6 +1942,35 @@ local c = next(t) == nil
 local d = next(t) == nil
 local e = next(t) ~= nil
 ]],
+		})
+	end)
+
+	-- The fix replaces the whole comparison, so a comparison holding a comment keeps it. A comment before the
+	-- comparison stays where it is and isn't copied into the fix.
+	suite:case("constantTableComparisonAutoFixKeepsComments", function(assert)
+		lintTestHelper(assert, {
+			content = [=[
+local a = t == -- empty?
+	{}
+local b =
+	-- before
+	t == {}
+local c = {} ~= t -- after
+]=],
+			expectedExitCode = 1,
+			rulePath = defaultRulesPaths.constant_table_comparison,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.constant_table_comparison, count = 1 },
+			},
+			expectedAutofixContents = [=[
+local a = t == -- empty?
+	{}
+local b =
+	-- before
+	next(t) == nil
+local c = next(t) ~= nil -- after
+]=],
 		})
 	end)
 
