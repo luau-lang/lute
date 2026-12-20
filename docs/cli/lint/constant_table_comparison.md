@@ -16,9 +16,9 @@ Since the table is newly created (and there wasn't even the chance to reassign `
 
 ```luau
 if x == {} then
-    ...
+    print("empty")
 elseif x ~= {} then
-    ...
+    print("not empty")
 end
 ```
 
@@ -26,9 +26,9 @@ You should instead do:
 
 ```luau
 if next(x) == nil then
-    ...
+    print("empty")
 elseif next(x) ~= nil then
-    ...
+    print("not empty")
 end
 ```
 

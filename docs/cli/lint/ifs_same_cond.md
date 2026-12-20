@@ -30,7 +30,7 @@ elseif state == "paused" then
 end
 ```
 
-The same applies to an `if` expression:
+`ifs_same_cond` also warns on an `if` expression:
 
 ```luau
 local label = if state == "idle" then "Start" elseif state == "idle" then "Resume" else "Wait"

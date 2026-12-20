@@ -12,7 +12,7 @@ Although there is no semantic difference, the parentheses are unidiomatic and ma
 
 ```luau
 if (x > 5) then
-    ...
+    print("big")
 end
 ```
 
@@ -20,7 +20,7 @@ You should instead do:
 
 ```luau
 if x > 5 then
-    ...
+    print("big")
 end
 ```
 
