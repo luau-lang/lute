@@ -64,6 +64,10 @@ struct Runtime
     Runtime(LuteReporter& reporter, MountTable mounts, bool debugMode = false);
     ~Runtime();
 
+    // Creates a worker runtime whose own run loop thread may drop the last reference to it.
+    // The destructor joins that thread, so in that case it runs on a helper thread instead.
+    static std::shared_ptr<Runtime> createShared(LuteReporter& reporter, MountTable mounts);
+
     bool runToCompletion();
     RuntimeStep runOnce();
 
@@ -162,6 +166,7 @@ struct Runtime
     bool runUncaughtExceptionCompletion(lua_State* L);
 
 private:
+    bool isRunLoopThread();
     bool runThreadCompletionHandler(lua_State* L, int status);
     void clearThreadCompletionHandler(lua_State* L);
 
