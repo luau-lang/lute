@@ -427,10 +427,8 @@ test.suite("FsSuite", function(suite)
 		local foundFiles = {}
 
 		local it = fs.walk(baseDir, { recursive = true })
-		local p = it()
-		while p do
+		while local p = it() do
 			table.insert(foundFiles, tostring(p))
-			p = it()
 		end
 
 		for _, expected in expectedPaths do

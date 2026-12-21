@@ -1,3 +1,4 @@
+-- lute-lint-global-ignore(empty_loop)
 for index = 1, 10 do
 	call(index)
 end

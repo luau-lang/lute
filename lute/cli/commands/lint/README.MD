@@ -60,7 +60,7 @@ Adding a new rule needs to touch four different places in the codebase:
 1. **The rule:** `lute/cli/commands/lint/rules/<rule>.luau`.
 2. **The default list:** add the name to `DEFAULT_RULES` in `lintCore.luau`, but only if the rule should be on by default (see below).
 3. **Tests:** in `tests/cli/lint.test.luau`, add the rule to `defaultRulesPaths` and its message to `LINT_RULE_MESSAGES`, then add its cases, or add snapshot cases.
-4. **Docs:** `docs/cli/lint/<rule>.md`, titled with the rule's name. Describe what it checks, add a "Why this is discouraged" section, document any options, and show example violations next to the code to write instead.
+4. **Docs:** `docs/cli/lint/<rule>.md`. Start with a `# <rule>` heading and do not set a frontmatter `title`. Describe what it checks, add a "Why this is discouraged" section, document any options, and show example violations next to the code to write instead. `tests/cli/lint/rule_docs.test.luau` checks that every rule page has that heading and those two sections.
 
 #### The shape of a rule
 
@@ -99,7 +99,7 @@ Each violation sets `lintname`, `location`, `message`, `severity`, `sourcepath` 
 
 A default rule runs on all code with no lute lint configs. It should only fire on code that is wrong, or almost always unintended.
 
-A rule that also fires on idiomatic Luau, such as reassigning a parameter (`reassigned_parameter`) or using `any` (`no_any`), can still ship in `rules/` with its docs. It just stays out of `DEFAULT_RULES`, and users turn it on with `-r` or `rulepaths`.
+A rule that also fires on idiomatic Luau, such as reassigning a parameter (`reassigned_parameter`) or using `any` (`no_any`), can still ship in `rules/` with its docs. It just stays out of `DEFAULT_RULES`, and users turn it on by setting `off = false` in `ruleconfigs`.
 
 If you're not sure, leave it out of `DEFAULT_RULES` and say why in the PR.
 

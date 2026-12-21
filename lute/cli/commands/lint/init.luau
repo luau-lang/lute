@@ -2,6 +2,7 @@ local cli = require("@batteries/cli")
 local files = require("./lib/files")
 local fs = require("@std/fs")
 local internalTypes = require("@self/internaltypes")
+const io = require("@std/io")
 local json = require("@std/json")
 local lint = require("@self/lint")
 local lintCore = require("@self/lintCore")
@@ -21,7 +22,9 @@ local EXIT_LINT_FAILED = 2
 
 local function printHelp(args: cli.Parser)
 	print(args:usage("lute lint"))
-	print("\nLint the specified Luau file using the specified lint rules or using the default rules.\n")
+	print(
+		"\nLint the specified Luau files using the default rules, plus any rules given with --rules or in the lint config.\n"
+	)
 	print(args:help())
 	print([[
 
@@ -31,7 +34,7 @@ PATHS:
 EXIT CODES:
   0  No lint violations were found. With --json, linting completed.
   1  A lint rule reported a violation. Not used with --json.
-  2  Linting did not complete: a lint rule errored, a file could not be linted, or a lint rule could not be loaded.
+  2  Linting did not complete: the lint config could not be loaded, a lint rule errored, a file could not be linted, or a lint rule could not be loaded.
 
 EXAMPLES:
   lute lint -r examples/lints/almost_swapped.luau bad_swap.luau
@@ -49,7 +52,7 @@ type Job = {
 local function lintPaths(
 	inputFilePaths: { string },
 	lintRules: { types.LintRule },
-	configData: internalTypes.RuleConfigData,
+	configData: internalTypes.GlobalRuleConfigData,
 	rulesPath: string?,
 	noDefaults: boolean,
 	passedConfigVal: string?,
@@ -91,7 +94,7 @@ local function main(...: string)
 		{ help = "Write lint violation or JSON output to the specified file instead of stdout", aliases = { "o" } }
 	)
 	args:add("rules", "option", {
-		help = "Path to a single lint rule or a folder containing lint rules. If a folder is provided, any subfolders containing init.luau files will be treated as modules exporting lint rules, while all other .luau files will be treated as individual lint rules. If unspecified, the default lint rules are used",
+		help = "Path to a single lint rule or a folder containing lint rules. If a folder is provided, any subfolders containing init.luau files will be treated as modules exporting lint rules, while all other .luau files will be treated as individual lint rules. These rules run alongside the default rules, unless --no-default-lints is passed.",
 		aliases = { "r" },
 	})
 	args:add(
@@ -136,8 +139,12 @@ local function main(...: string)
 		end
 	end
 
-	local lintRules, configContextData, ignoreData, loadErrors =
-		lintCore.initialize(passedConfigVal, noDefaultLints, rulesPath, VERBOSE)
+	const initialized, lintRules, configContextData, ignoreData, loadErrors =
+		pcall(lintCore.initialize, passedConfigVal, noDefaultLints, rulesPath, VERBOSE)
+	if not initialized then
+		io.ewrite(`{lintRules}\n`)
+		process.exit(EXIT_LINT_FAILED)
+	end
 
 	for _, loadError in loadErrors do
 		print(loadError)

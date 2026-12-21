@@ -84,6 +84,19 @@ local function sortedDependencyAliases(dependencies: { [string]: manifest.Depend
 	return aliases
 end
 
+local function appendExports(lines: { string }, exports: manifest.Exports)
+	local names: { string } = {}
+	for name in exports do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	table.insert(lines, "\t\texports = {")
+	for _, name in names do
+		table.insert(lines, `\t\t\t{formatKey(name)} = {quote(exports[name])},`)
+	end
+	table.insert(lines, "\t\t},")
+end
+
 local function appendRegistryDependency(
 	lines: { string },
 	indent: string,
@@ -182,6 +195,7 @@ local function flattenPackage(package: manifest.PackageManifest, registry: strin
 	table.insert(lines, "\t\tdev_dependencies = {")
 	appendDependencies(lines, package.devDependencies, "\t\t\t", true)
 	table.insert(lines, "\t\t},")
+	appendExports(lines, package.exports)
 	if package.metadata ~= nil then
 		local metadata = serializeMetadataValue(package.metadata, "\t\t", {})
 		table.insert(lines, `\t\tmetadata = {metadata},`)
