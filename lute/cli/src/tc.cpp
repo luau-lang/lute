@@ -404,7 +404,10 @@ int typecheck(
         return 1;
 
     for (const std::string& path : sourceFiles)
+    {
+        fileResolver.addCommandLineModule(path);
         frontend.queueModuleCheck(path);
+    }
 
     std::vector<Luau::ModuleName> checkedModules;
     try

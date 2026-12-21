@@ -22,7 +22,13 @@ struct LuteTypeCheckModuleResolver : Luau::FileResolver
     std::optional<Luau::ModuleInfo> resolveModule(const Luau::ModuleInfo* context, Luau::AstExpr* node, const TypeCheckLimits& limits) override;
     std::string getHumanReadableModuleName(const Luau::ModuleName& name) const override;
 
+    // Registers a file passed on the command line, so that a require of the same file resolves to this name
+    // and the frontend checks and reports the file once.
+    void addCommandLineModule(const Luau::ModuleName& name);
+
     Luau::DenseHashMap<std::string, std::string> sourceCache;
+    // Maps the absolute path of each file passed on the command line to the name it was passed as.
+    Luau::DenseHashMap<std::string, Luau::ModuleName> commandLineModules;
     LuteReporter& reporter;
 };
 

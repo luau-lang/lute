@@ -55,12 +55,33 @@ std::optional<Luau::ModuleInfo> LuteTypeCheckModuleResolver::resolveModule(
             return std::nullopt;
         }
 
+        if (const Luau::ModuleName* commandLineName = commandLineModules.find(resolved->path))
+            return Luau::ModuleInfo{*commandLineName};
+
         sourceCache[resolved->path] = resolved->source;
 
         return Luau::ModuleInfo{resolved->path};
     }
 
     return std::nullopt;
+}
+
+void LuteTypeCheckModuleResolver::addCommandLineModule(const Luau::ModuleName& name)
+{
+    if (name == "-")
+        return;
+
+    std::string path = name;
+    if (!isAbsolutePath(path))
+    {
+        std::optional<std::string> cwd = getCurrentWorkingDirectory();
+        if (!cwd)
+            return;
+
+        path = *cwd + "/" + path;
+    }
+
+    commandLineModules[normalizePath(path)] = name;
 }
 
 std::string LuteTypeCheckModuleResolver::getHumanReadableModuleName(const Luau::ModuleName& name) const
