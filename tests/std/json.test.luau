@@ -100,6 +100,11 @@ test.suite("JSONParsingTestSuite", function(suite)
 		assert.throwsWith("Incomplete surrogate pair around 1", json.deserialize, [["\ud800\x"]])
 	end)
 
+	suite:case("deserializeRejectsMissingCommaInObject", function(assert)
+		assert.throwsWith("Expected ',' or '}' after object value around 8", json.deserialize, [[{"a":1 "b":2}]])
+		assert.throwsWith("Expected ',' or '}' after object value around 8", json.deserialize, [[{"a":{}"b":2}]])
+	end)
+
 	suite:case("asciiStringsRoundTrip", function(assert)
 		for byte = 0, 127 do
 			local value = `a{string.char(byte)}n`
