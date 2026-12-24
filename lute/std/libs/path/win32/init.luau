@@ -306,8 +306,7 @@ function win32.resolve(...: Pathlike): Path
 			continue
 		end
 
-		joinHelper(segment, path)
-		path = segment
+		path = win32.join(segment, path)
 	end
 
 	if not win32.isAbsolute(path) then

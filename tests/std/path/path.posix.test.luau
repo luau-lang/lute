@@ -509,6 +509,15 @@ test.suite("PathPosixResolveSuite", function(suite)
 		assert.eq(result.parts[3], "more")
 	end)
 
+	suite:case("resolveDoesNotModifyPathArguments", function(assert)
+		local root = path.posix.parse("/home")
+		local base = path.posix.parse("user/documents")
+		assert.eq(path.posix.format(path.posix.resolve(root, base, "a.txt")), "/home/user/documents/a.txt")
+		assert.eq(path.posix.format(path.posix.resolve(root, base, "b.txt")), "/home/user/documents/b.txt")
+		assert.eq(path.posix.format(root), "/home")
+		assert.eq(path.posix.format(base), "user/documents")
+	end)
+
 	suite:case("resolveNoArguments", function(assert)
 		-- Should return normalized current working directory
 		local result = path.posix.resolve()

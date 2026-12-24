@@ -688,6 +688,15 @@ test.suite("PathWin32ResolveSuite", function(suite)
 		assert.eq(result.parts[3], "folder")
 	end)
 
+	suite:case("resolveDoesNotModifyPathArguments", function(assert)
+		local root = path.win32.parse("C:\\Users")
+		local base = path.win32.parse("username\\Documents")
+		assert.eq(path.win32.format(path.win32.resolve(root, base, "a.txt")), "C:\\Users\\username\\Documents\\a.txt")
+		assert.eq(path.win32.format(path.win32.resolve(root, base, "b.txt")), "C:\\Users\\username\\Documents\\b.txt")
+		assert.eq(path.win32.format(root), "C:\\Users")
+		assert.eq(path.win32.format(base), "username\\Documents")
+	end)
+
 	suite:case("resolveNoArguments", function(assert)
 		-- Should return normalized current working directory
 		local result = path.win32.resolve()
