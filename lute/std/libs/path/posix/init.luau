@@ -197,8 +197,7 @@ function posix.resolve(...: Pathlike): Path
 			continue
 		end
 
-		joinHelper(segment, path)
-		path = segment
+		path = posix.join(segment, path)
 	end
 
 	if not posix.isAbsolute(path) then
