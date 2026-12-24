@@ -555,8 +555,11 @@ local function deserializeObject(state: DeserializerState): Object
 		if currentByte(state) == string.byte(",") then
 			expectingValue = true
 			state.cursor += 1
-		else
+		elseif currentByte(state) == string.byte("}") then
 			expectingValue = false
+			break
+		else
+			return deserializerError(state, "Expected ',' or '}' after object value")
 		end
 	end
 
