@@ -4953,6 +4953,27 @@ end
 		})
 	end)
 
+	suite:case("globalFunctionInScopeAllowsForwardDeclaredLocal", function(assert)
+		lintTestHelper(assert, {
+			content = [[
+local function outer()
+	local inner
+	if true then
+		function inner()
+		end
+	end
+	return inner
+end
+]],
+			expectedExitCode = 0,
+			rulePath = defaultRulesPaths.global_function_in_scope,
+			disableDefaultLints = true,
+			outputExpectations = {
+				{ expectedOutput = LINT_RULE_MESSAGES.global_function_in_scope, count = 0 },
+			},
+		})
+	end)
+
 	suite:case("globalFunctionInScopeAllowsLocalFunctionNested", function(assert)
 		lintTestHelper(assert, {
 			content = [[

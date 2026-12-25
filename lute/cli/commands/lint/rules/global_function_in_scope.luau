@@ -29,7 +29,7 @@ local function lint(
 
 	function visitor.visitStatFunction(stat: syntax.CstStatFunction)
 		-- depth > 1 means we're inside a nested block (not the top-level block)
-		if depth > 1 and stat.name.tag ~= "indexname" then
+		if depth > 1 and stat.name.tag == "global" then
 			table.insert(violations, {
 				lintname = name,
 				location = stat.location,
