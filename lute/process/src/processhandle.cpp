@@ -1,5 +1,6 @@
 #include "lute/processhandle.h"
 
+#include "lute/os_signal.h"
 #include "lute/uvutils.h"
 
 #include "lua.h"
@@ -348,10 +349,13 @@ void ProcessHandle::completeProcessExecution()
     {
         int64_t finalExitCode = state.getExitCode();
         int finalTermSignal = state.getTermSignal();
+        // A process killed by a signal has no exit code of its own, so report what a shell would.
+        if (finalTermSignal != 0 && finalExitCode == 0)
+            finalExitCode = 128 + finalTermSignal;
         // TODO: should we put any leftover stdin data into the output here?
         std::string finalStdout = state.stdoutData;
         std::string finalStderr = state.stderrData;
-        std::string finalSignalStr = finalTermSignal ? std::to_string(finalTermSignal) : "";
+        std::string finalSignalStr = finalTermSignal ? getSignalName(finalTermSignal) : "";
         bool finalTimedOut = timedOut;
         resumeToken->complete(
             [=](lua_State* L)

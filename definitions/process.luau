@@ -39,7 +39,9 @@ export type ProcessResult = {
 	stderr: string,
 
 	ok: boolean,
+	--- The exit code of the process, or 128 plus the signal number if a signal killed it.
 	exitcode: number,
+	--- The name of the signal that killed the process, such as `"SIGSEGV"`.
 	signal: string?,
 	timedOut: boolean?,
 }
