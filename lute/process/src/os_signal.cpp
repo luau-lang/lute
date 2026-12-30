@@ -12,6 +12,7 @@
 #include <csignal>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <unordered_set>
 
@@ -106,6 +107,83 @@ static int resolveSignal(lua_State* L, const char* name)
 #endif
 
     luaL_errorL(L, "unknown signal: %s", name);
+}
+
+std::string getSignalName(int signum)
+{
+    switch (signum)
+    {
+#ifdef SIGHUP
+    case SIGHUP:
+        return "SIGHUP";
+#endif
+    case SIGINT:
+        return "SIGINT";
+#ifdef SIGQUIT
+    case SIGQUIT:
+        return "SIGQUIT";
+#endif
+    case SIGILL:
+        return "SIGILL";
+#ifdef SIGTRAP
+    case SIGTRAP:
+        return "SIGTRAP";
+#endif
+    case SIGABRT:
+        return "SIGABRT";
+#ifdef SIGBUS
+    case SIGBUS:
+        return "SIGBUS";
+#endif
+    case SIGFPE:
+        return "SIGFPE";
+#ifdef SIGKILL
+    case SIGKILL:
+        return "SIGKILL";
+#endif
+#ifdef SIGUSR1
+    case SIGUSR1:
+        return "SIGUSR1";
+#endif
+    case SIGSEGV:
+        return "SIGSEGV";
+#ifdef SIGUSR2
+    case SIGUSR2:
+        return "SIGUSR2";
+#endif
+#ifdef SIGPIPE
+    case SIGPIPE:
+        return "SIGPIPE";
+#endif
+#ifdef SIGALRM
+    case SIGALRM:
+        return "SIGALRM";
+#endif
+    case SIGTERM:
+        return "SIGTERM";
+#ifdef SIGXCPU
+    case SIGXCPU:
+        return "SIGXCPU";
+#endif
+#ifdef SIGXFSZ
+    case SIGXFSZ:
+        return "SIGXFSZ";
+#endif
+#ifdef SIGVTALRM
+    case SIGVTALRM:
+        return "SIGVTALRM";
+#endif
+#ifdef SIGPROF
+    case SIGPROF:
+        return "SIGPROF";
+#endif
+#ifdef SIGSYS
+    case SIGSYS:
+        return "SIGSYS";
+#endif
+    default:
+        return std::to_string(signum);
+    }
 }
 
 SignalHandle::SignalHandle(uv_loop_t* loop, int signum, std::function<void()> callback)

@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 
 struct Runtime;
 
@@ -26,6 +27,9 @@ private:
     bool isClosed = false;
     std::unique_ptr<uv_signal_t> uvHandle;
 };
+
+// Returns the name of a signal, such as "SIGSEGV", or its number as a string if it has no portable name.
+std::string getSignalName(int signum);
 
 int signalFunc(lua_State* L);
 

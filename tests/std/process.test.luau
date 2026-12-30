@@ -101,6 +101,20 @@ test.suite("ProcessSuite", function(suite)
 		})
 	end)
 
+	suite:case("runReportsSignalThatKilledProcess", function(assert)
+		if system.win32 then
+			return
+		end
+
+		local exitcodes: { [string]: number } = { SEGV = 139, KILL = 137, TERM = 143 }
+		for name, exitcode in exitcodes do
+			local r = process.run({ "sh", "-c", `kill -{name} $$` })
+			assert.eq(r.ok, false)
+			assert.eq(r.exitcode, exitcode)
+			assert.eq(r.signal, `SIG{name}`)
+		end
+	end)
+
 	suite:case("processRunOptionsErrorCases", function(assert)
 		assert.throwsWith("process.run requires a non-empty table of arguments", function()
 			process.run({})
