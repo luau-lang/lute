@@ -479,6 +479,60 @@ int handleRunCommand(int argc, char** argv, int argOffset, bool packageAwareness
     return success ? 0 : 1;
 }
 
+// Drops the files that match `lute.check.ignores`. Config lookup and glob matching live in the Luau CLI library, so this runs them from there.
+// Returns nullopt, after reporting the error, if the config can't be used.
+static std::optional<std::vector<std::string>> removeIgnoredFiles(const std::vector<std::string>& files, LuteReporter& reporter)
+{
+    std::optional<CliCommandResult> script = getCliCommand("lib/isIgnoredByCheck");
+    if (!script)
+        return files; // Builds without the embedded Luau sources (LUTE_STDLESS) can't read ignores.
+
+    std::vector<std::string> kept;
+    bool failed = false;
+
+    // Called with the script's result, which is a function that takes a file and returns whether it is ignored, or with its error.
+    auto onFinish = [&](lua_State* L, int status)
+    {
+        for (size_t i = 0; status == LUA_OK && i < files.size(); i++)
+        {
+            lua_pushvalue(L, -1);
+            lua_pushlstring(L, files[i].data(), files[i].size());
+            status = lua_pcall(L, 1, 1, 0);
+
+            if (status == LUA_OK)
+            {
+                if (!lua_toboolean(L, -1))
+                    kept.push_back(files[i]);
+                lua_pop(L, 1);
+            }
+        }
+
+        if (status != LUA_OK)
+        {
+            const char* message = lua_tostring(L, -1);
+            reporter.formatError("Error: %s", message ? message : "Failed to apply lute.check.ignores.");
+            failed = true;
+        }
+    };
+
+    Runtime runtime{reporter, MountTable{RuntimeSharedState::get()}};
+    setupCliCommandState(runtime);
+    bool ran = runtime.runBytecode(
+        Luau::compile(std::string(script->contents), copts()),
+        "@" + script->path,
+        0,
+        nullptr,
+        [&](lua_State* L)
+        {
+            runtime.addThreadCompletionHandler(L, {onFinish});
+        }
+    );
+
+    if (!ran || failed)
+        return std::nullopt;
+    return kept;
+}
+
 int handleCheckCommand(int argc, char** argv, int argOffset, LuteReporter& reporter)
 {
     std::vector<std::string> files;
@@ -525,6 +579,18 @@ int handleCheckCommand(int argc, char** argv, int argOffset, LuteReporter& repor
         reporter.reportError("Error: No files specified for 'check' command.");
         reporter.reportOutput(CHECK_HELP_STRING);
         return 1;
+    }
+
+    files = processSourceFiles(files);
+    if (!files.empty())
+    {
+        std::optional<std::vector<std::string>> kept = removeIgnoredFiles(files, reporter);
+        if (!kept)
+            return 1;
+        if (kept->empty())
+            return 0;
+
+        files = std::move(*kept);
     }
 
     return typecheck(files, reporter, std::nullopt, threadCount);
