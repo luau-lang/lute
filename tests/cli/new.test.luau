@@ -50,6 +50,14 @@ test.suite("LuteNew", function(suite)
 		assert.that(fs.exists(configPath))
 		local contents = fs.readFileToString(configPath)
 		assert.strContains(contents, "strict")
+		local versionResult = process.run({ lutePath, "--version" })
+		assert.eq(versionResult.exitcode, 0)
+		local version = string.match(versionResult.stdout, "%S+") or ""
+		assert.that(version ~= "")
+		local relativePath = `~/.lute/typedefs/{version}`
+		assert.strContains(contents, `"{relativePath}/std"`)
+		assert.strContains(contents, `"{relativePath}/lute"`)
+		assert.that(fs.exists(pathlib.join(process.homedir(), ".lute", "typedefs", version)))
 	end)
 
 	suite:case("printSuccessMessage", function(assert)
