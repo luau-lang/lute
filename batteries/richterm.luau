@@ -21,6 +21,8 @@ local function format(s: string, open: string, close: string, replace: string): 
 			index = string.find(s, close, cursor, true)
 		end
 
+		table.insert(middleTbl, string.sub(s, cursor))
+
 		middle = table.concat(middleTbl, replace)
 	end
 
