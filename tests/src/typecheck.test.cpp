@@ -1,10 +1,33 @@
+#include "lute/luauflags.h"
 #include "lute/tc.h"
 
+#include "Luau/Common.h"
 #include "Luau/FileUtils.h"
 
 #include "doctest.h"
 #include "lutefixture.h"
 #include "luteprojectroot.h"
+
+LUAU_FASTINT(LuauTarjanChildLimit)
+
+TEST_CASE("typecheck_cli_uses_bounded_tarjan_child_limit")
+{
+    const int previousLimit = FInt::LuauTarjanChildLimit.value;
+
+    FInt::LuauTarjanChildLimit.value = 10000;
+    setLuauFlags();
+    CHECK(FInt::LuauTarjanChildLimit.value == 15000);
+
+    FInt::LuauTarjanChildLimit.value = 20000;
+    setLuauFlags();
+    CHECK(FInt::LuauTarjanChildLimit.value == 20000);
+
+    FInt::LuauTarjanChildLimit.value = 0;
+    setLuauFlags();
+    CHECK(FInt::LuauTarjanChildLimit.value == 0);
+
+    FInt::LuauTarjanChildLimit.value = previousLimit;
+}
 
 TEST_CASE_FIXTURE(LuteFixture, "typecheck_uses_new_solver")
 {

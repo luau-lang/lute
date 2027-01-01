@@ -6,6 +6,8 @@
 #include <stdexcept>
 #include <string_view>
 
+LUAU_FASTINT(LuauTarjanChildLimit)
+
 static void enableAllLuauFlags()
 {
     for (Luau::FValue<bool>* flag = Luau::FValue<bool>::list; flag; flag = flag->next)
@@ -32,6 +34,10 @@ static void enableAllLuauFlags()
 void setLuauFlags()
 {
     enableAllLuauFlags();
+
+    // Match luau-lsp's bounded limit for large API definition files.
+    if (FInt::LuauTarjanChildLimit > 0 && FInt::LuauTarjanChildLimit < 15000)
+        FInt::LuauTarjanChildLimit.value = 15000;
 
     // Individual flags can be overridden here as needed, e.g.:
     // setLuauFlag("LuauSomeFlagThatCausedARegression", false);
