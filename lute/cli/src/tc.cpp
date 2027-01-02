@@ -15,36 +15,74 @@
 #include <condition_variable>
 #include <functional>
 #include <mutex>
+#include <optional>
+#include <string_view>
 #include <thread>
 
-static void report(const char* name, const Luau::Location& loc, const char* type, const char* message, LuteReporter& reporter)
+static int firstLineEndColumn(std::string_view source, unsigned line)
+{
+    unsigned current = 0;
+    size_t start = 0;
+
+    for (size_t i = 0; i <= source.size(); ++i)
+    {
+        if (i == source.size() || source[i] == '\n')
+        {
+            if (current == line)
+                return int(i - start);
+
+            if (i == source.size())
+                break;
+
+            current++;
+            start = i + 1;
+        }
+    }
+
+    return 100;
+}
+
+static std::string_view moduleSource(const std::optional<Luau::SourceCode>& sourceCode)
+{
+    return sourceCode ? std::string_view(sourceCode->source) : std::string_view{};
+}
+
+static void report(
+    const char* name,
+    const Luau::Location& loc,
+    const char* type,
+    const char* message,
+    std::string_view source,
+    LuteReporter& reporter
+)
 {
     // fprintf(stderr, "%s(%d,%d): %s: %s\n", name, loc.begin.line + 1, loc.begin.column + 1, type, message);
-    int columnEnd = (loc.begin.line == loc.end.line) ? loc.end.column : 100;
+    int columnEnd = (loc.begin.line == loc.end.line) ? loc.end.column : firstLineEndColumn(source, loc.begin.line);
 
     // Use stdout to match luacheck behavior
     reporter.formatOutput("%s:%d:%d-%d: (W0) %s: %s\n", name, loc.begin.line + 1, loc.begin.column + 1, columnEnd, type, message);
 }
 
-static void reportError(const Luau::Frontend& frontend, const Luau::TypeError& error, LuteReporter& reporter)
+static void reportError(const Luau::Frontend& frontend, const Luau::TypeError& error, std::string_view source, LuteReporter& reporter)
 {
     std::string humanReadableName = frontend.fileResolver->getHumanReadableModuleName(error.moduleName);
 
     if (const Luau::SyntaxError* syntaxError = Luau::get_if<Luau::SyntaxError>(&error.data))
-        report(humanReadableName.c_str(), error.location, "SyntaxError", syntaxError->message.c_str(), reporter);
+        report(humanReadableName.c_str(), error.location, "SyntaxError", syntaxError->message.c_str(), source, reporter);
     else
         report(
             humanReadableName.c_str(),
             error.location,
             "TypeError",
             Luau::toString(error, Luau::TypeErrorToStringOptions{frontend.fileResolver}).c_str(),
+            source,
             reporter
         );
 }
 
-static void reportWarning(const char* name, const Luau::LintWarning& warning, LuteReporter& reporter)
+static void reportWarning(const char* name, const Luau::LintWarning& warning, std::string_view source, LuteReporter& reporter)
 {
-    report(name, warning.location, Luau::LintWarning::getName(warning.code), warning.text.c_str(), reporter);
+    report(name, warning.location, Luau::LintWarning::getName(warning.code), warning.text.c_str(), source, reporter);
 }
 
 static bool reportModuleResult(Luau::Frontend& frontend, const Luau::ModuleName& name, LuteReporter& reporter)
@@ -63,14 +101,17 @@ static bool reportModuleResult(Luau::Frontend& frontend, const Luau::ModuleName&
         return false;
     }
 
+    std::optional<Luau::SourceCode> sourceCode = frontend.fileResolver->readSource(name);
+    std::string_view source = moduleSource(sourceCode);
+
     for (auto& error : cr->errors)
-        reportError(frontend, error, reporter);
+        reportError(frontend, error, source, reporter);
 
     std::string humanReadableName = frontend.fileResolver->getHumanReadableModuleName(name);
     for (auto& error : cr->lintResult.errors)
-        reportWarning(humanReadableName.c_str(), error, reporter);
+        reportWarning(humanReadableName.c_str(), error, source, reporter);
     for (auto& warning : cr->lintResult.warnings)
-        reportWarning(humanReadableName.c_str(), warning, reporter);
+        reportWarning(humanReadableName.c_str(), warning, source, reporter);
 
     return cr->errors.empty() && cr->lintResult.errors.empty();
 }
@@ -428,11 +469,13 @@ int typecheck(
         std::string humanReadableName = frontend.fileResolver->getHumanReadableModuleName(moduleName);
 
         Luau::TypeError error(location, moduleName, Luau::InternalError{ice.message});
+        std::optional<Luau::SourceCode> sourceCode = frontend.fileResolver->readSource(moduleName);
         report(
             humanReadableName.c_str(),
             location,
             "InternalCompilerError",
             Luau::toString(error, Luau::TypeErrorToStringOptions{frontend.fileResolver}).c_str(),
+            moduleSource(sourceCode),
             reporter
         );
         return 1;
